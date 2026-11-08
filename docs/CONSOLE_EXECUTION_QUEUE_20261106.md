@@ -168,3 +168,26 @@ Frontend is live after page refresh. Existing Web/Tunnel and Runtime Key remain
 unchanged. Future detached workers load the new settlement logic on launch;
 actual native terminal/active-refusal decisions were covered by injected native
 RPC fixtures. No new real computer operation was submitted just to test it.
+
+## 2026-11-08 — Recover a missing session after Gateway replacement
+
+The retained Drama Studio operation `drama_synthetic_full_stack_e2e_20261106_01`
+ended with a nonzero CLI exit and an inconclusive effects receipt. Its runner
+PID 66810 had exited. The exact Gateway session lookup returned `session: null`,
+so the existing terminal-session recovery refused to release the reservation.
+
+Local reviewed recovery now accepts that exact missing-session result for a
+non-timeout, non-truncated CLI failure when the same verified loopback Gateway
+process brackets the lookup and started strictly after the receipt finished.
+Inspect and resolve must agree on the Gateway PID, start time, original receipt
+digest and reservation. Active sessions, absent evidence, unchanged Gateway
+generation and unrelated failure types still block this path.
+
+The live review verified Gateway PID 68511 started at 20:21:07 Asia/Shanghai,
+after the original runner finished at 20:19:22 on November 6. The audited resolve
+released only that operation's reservation and preserved its original receipt
+SHA-256 `95e6ead530987977ab22944f92bbfadb9d9228e5a66686a328d66eeb239390cb`.
+MCP readback confirmed zero admitted or waiting jobs. The R27 Git review had
+already ended with `local_inference_queue_timeout`, before starting inference.
+A separate MCP `project_inspect` read the Git state without that lane.
+The Node regression suite passed all 1418 tests.
