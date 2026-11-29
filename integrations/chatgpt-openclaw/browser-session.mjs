@@ -9,6 +9,7 @@ import {createHash} from 'node:crypto';
 import {executionEnvironment} from './project-execution-command.mjs';
 import {ComputerTaskStore,operationId} from './computer-task-store.mjs';
 import {EXECUTION_PARENT} from './project-execution-policy.mjs';
+import {EXECUTION_HISTORY_LIMIT} from './project-execution-store.mjs';
 import {loadWorkspaceAccess} from './workspace-access.mjs';
 const exec=promisify(execFile);
 export async function browserSessionCommand(action){
@@ -34,7 +35,7 @@ export async function openclawCapabilities(input,{load=loadWorkspaceAccess,statu
  const access=checks[0].status==='fulfilled'?checks[0].value:null;
  return {state:'capabilities',readOnly:true,modelInferenceInvoked:false,
   repositoryTasks:{implemented:true,workspaceAccessConfigured:!!access,projectConnectForNewRepositories:true,
-   executionHistory:{hotLimit:500,archiveLookupVersion:1,archiveControl:'local_console',retainsOperationClaims:true},
+   executionHistory:{hotLimit:EXECUTION_HISTORY_LIMIT,archiveLookupVersion:1,archiveControl:'local_console',retainsOperationClaims:true},
    workspaceModes:['current','in_place','isolated'],defaultWorkspaceMode:'current',execution:'deterministic_async',
    catalogRequirement:'If project_execute has no workspace_mode parameter, refresh the plugin tools; verify current mode is present; never create a separate checkout unless the user explicitly requests one.',
    requiresChromeDebug:false,requiresComputerControl:false,requiresLocalModel:false,

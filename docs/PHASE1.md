@@ -1,3 +1,7 @@
+## MCP recent receipt limit (2026-11-09)
+
+The fixed executor and capability response use one per-project limit of 1,000 recent receipts. The console displays the limit from its backend. The full suite passed 1,418 tests, including admission at 999 receipts, refusal at 1,000 and verified readback after archiving 900. The local status command reports NetScale at 100 of 1,000. The operator approved the Web and Tunnel restart. The previous console closed its listener and diagnostic session and its Tunnel exited, but the old Node process hung during libuv exit. Its identity and shutdown were verified before retiring it. New Web PID 68320 reports the 1,000 limit for all ten registered projects. NetScale shows 100 recent, 800 archived and 900 available. After the operator entered the Runtime Key privately and started the channel, Tunnel PID 68739 reached ready. A live MCP capabilities call reported hotLimit=1000, archiveLookupVersion=1 and retainsOperationClaims=true.
+
 ## MCP history runtime acceptance (2026-11-02)
 
 New Web and archive-aware MCP are running after explicit operator restart/key entry. The first real local-console archive preserved all500 Alice receipts/reports while moving400 to archive and freeing400 hot slots. Actual cloud result/log readback matched before/after; no task was re-executed. Phase-1 and business/game scopes remain unchanged. See MCP_EXECUTION_HISTORY_20261102.md for complete evidence and legacy Worker test-timing limitations.
@@ -487,3 +491,44 @@ Actual workflow/WinCat actions advertise it enabled. Caller catalog Refresh is
 still required because this Chat's cached schema lacks the action/branch field.
 No WinCat branches were deleted. See
 [deletion deployment record](DELETE_BRANCH_CHECKPOINT_20261106.md).
+
+
+## Local Qwen3-VL MCP computer model (2026-11-21)
+
+The operator requested the SoWhat MCP Agent migration after controlled local visual tests. The bridge now supports an explicitly configured local Qwen3-VL Instruct model alongside legacy Gemma, with exact invocation and terminal receipt checks. The 1,423-test regression passed. Native package and live rollout evidence are tracked in [MCP_QWEN_VL_20261121.md](MCP_QWEN_VL_20261121.md); source or readiness alone does not prove desktop effects. Existing unrelated local edits and all other Agent permissions are preserved.
+
+## 2026-11-29: orphan running fixed-runner recovery
+
+See [reviewed recovery and live verification](ORPHAN_RUNNER_RECOVERY_20261129.md).
+The explicit Clip operation's original receipt/log are preserved, its exact
+lease is reviewed/released, and actual MCP inspect confirms idle/clean/same HEAD.
+Running runner exit is now surfaced as review-required; command group identity
+is persisted on spawn. No task replay or Clip code/data changes.49 focused checks
+passed; full1437/1438 with an independently reproduced unchanged Stage2 feedback
+fixture failure. Working-tree infrastructure source is loaded, not Git-delivered.
+
+## 2026-11-29: native desktop task companion
+
+See [native companion guide](../desktop/task-monitor/README.md). Installed own
+`~/Applications/OpenClaw Tasks.app`; no replacement of official OpenClaw.app and
+no login service or MCP/Tunnel/Gateway restart. Current lease-only status reads
+exclude historical running receipts. Verified live Clip task, step count, elapsed,
+last activity and Stop button with native UI; final idle/MCP-connected state seen.
+Interruptions/stale status and long/quiet/deadline warnings reveal the nonactivating
+panel. Confirmed scoped stop uses verified process identities, audited TERM/KILL,
+immutable before-copies and existing reviewed lock release. No production task
+was cancelled in development.59 focused checks and11 stop/monitor checks passed;
+full1448/1449 retains the known unchanged Stage2 feedback fixture failure.
+Built/installed from existing dirty checkout; no Git commit/push claimed.
+
+## 2026-11-29: Git delivery requested
+
+The operator explicitly requested committing and pushing all code/documentation.
+Pending model policy/lane audit, local chat integrations, recovery/status, native
+companion and scoped stop source/tests/docs/task history are included in this
+delivery. Earlier working-tree-only statements above describe their original
+runtime validation checkpoints. Private execution receipts, logs, credentials,
+compiled app bundles and local verification reports remain outside Git. Existing
+full1448/1449 (known unchanged Stage2 feedback failure),59 focused and11 stop/monitor
+checks are retained as evidence; this publication does not restart any service or
+repeat business tasks. The delivered revision is available from main Git history.

@@ -8,7 +8,7 @@ import {EXECUTION_PARENT} from './project-execution-policy.mjs';
 
 const FINAL=new Set(['passed','failed','blocked','inconclusive']);
 export const finalExecution=state=>FINAL.has(state);
-export const EXECUTION_HISTORY_LIMIT=500;
+export const EXECUTION_HISTORY_LIMIT=1000;
 export async function privateExecutionPath(path,directory=false){
  const s=await lstat(path);
  if((directory?!s.isDirectory():!s.isFile())||s.isSymbolicLink()||s.uid!==process.getuid()||

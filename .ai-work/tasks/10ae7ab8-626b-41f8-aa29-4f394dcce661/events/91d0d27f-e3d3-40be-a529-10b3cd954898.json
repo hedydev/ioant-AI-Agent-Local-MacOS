@@ -1,0 +1,29 @@
+{
+  "schema_version": 2,
+  "event_id": "91d0d27f-e3d3-40be-a529-10b3cd954898",
+  "task_id": "10ae7ab8-626b-41f8-aa29-4f394dcce661",
+  "event_type": "validation_recorded",
+  "occurred_at": "2026-11-29T01:53:38.574846+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "150cc43a"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": null,
+  "message": "Live MCP review-required before exact audited release; idle/clean/same HEAD after. 49 focused passed; full1437/1438, unchanged Stage2 fixture fails alone. Original receipt/log hashes preserved. Infrastructure working-tree source deployed; existing overlapping changes not committed. Awaiting human acceptance.",
+  "changes": {
+    "status": {
+      "from": "in_progress",
+      "to": "validation"
+    }
+  },
+  "evidence": [
+    {
+      "type": "document",
+      "path": "docs/ORPHAN_RUNNER_RECOVERY_20261129.md"
+    }
+  ],
+  "supersedes_event_id": null
+}

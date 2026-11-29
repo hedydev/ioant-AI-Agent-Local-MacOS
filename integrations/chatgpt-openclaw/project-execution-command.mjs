@@ -14,7 +14,7 @@ export function redactExecutionOutput(text){
  return String(text).replace(/-----BEGIN [^-\r\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)/g,'[REDACTED PRIVATE KEY]')
   .split('\n').map(line=>redactFeedback(line)).join('\n');
 }
-export async function executionCommand(file,args,{cwd,timeout=45000,env=executionEnvironment(),limit=262144,onOutput}={}){
+export async function executionCommand(file,args,{cwd,timeout=45000,env=executionEnvironment(),limit=262144,onOutput,onSpawn}={}){
  return new Promise(done=>{
   let stdout='',stderr='',truncated=false,timedOut=false,settled=false,killTimer;
   let outputQueue=Promise.resolve(),outputFailed=false,streamBytes=0;
@@ -45,6 +45,13 @@ export async function executionCommand(file,args,{cwd,timeout=45000,env=executio
   };
   const child=spawn(file,args,{cwd,env,shell:false,detached:true,stdio:['ignore','pipe','pipe']});
   const stop=signal=>{try{if(child.pid)process.kill(-child.pid,signal);}catch{}};
+  // Persist the detached command group while it is alive, before queued output.
+  // A metadata write failure stops this command and retains uncertain effects.
+  child.once('spawn',()=>{
+   outputQueue=outputQueue.then(()=>onSpawn?.({processId:child.pid})).catch(()=>{
+    outputFailed=true;if(!settled){stop('SIGTERM');killTimer=setTimeout(()=>stop('SIGKILL'),2000);}
+   });
+  });
   const timer=setTimeout(()=>{timedOut=true;stop('SIGTERM');killTimer=setTimeout(()=>stop('SIGKILL'),2000);},timeout);
   const collect=stream=>chunk=>{
    const text=streams[stream].decoder.write(chunk);

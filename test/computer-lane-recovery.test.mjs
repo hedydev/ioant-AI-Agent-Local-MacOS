@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {mkdtemp,realpath,rm,readFile} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';import {createHash} from 'node:crypto';
+import {mkdtemp,realpath,rm,readFile,writeFile} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';import {createHash} from 'node:crypto';
+import {computerTaskResult} from '../integrations/chatgpt-openclaw/computer-agent.mjs';
 import {ComputerTaskStore} from '../integrations/chatgpt-openclaw/computer-task-store.mjs';
 import {InferenceLane} from '../integrations/chatgpt-openclaw/inference-lane.mjs';
 import {recoverComputerLane,reviewedNativeSettlement} from '../integrations/chatgpt-openclaw/computer-lane-recovery.mjs';
@@ -21,6 +22,14 @@ test('reviewed native settlement releases only the exact lane and preserves orig
  const r=await recoverComputerLane({mode:'resolve',operationId:f.operationId,reviewDigest:review.reviewDigest},f.options);
  assert.equal(r.state,'released');assert.equal(r.effectsVerified,false);assert.equal(r.executionInvoked,false);assert.equal(await readFile(f.store.path(f.operationId),'utf8'),before);assert.equal((await f.lane.snapshot()).admittedJobs,1);assert.equal((await f.lane.read('slot-'+waiting.slot+'.json')).operationId,'other_queue_0001');
  const audit=JSON.parse(await readFile(join(f.store.dir,'lane-recovery',f.operationId+'.audit.json'),'utf8'));assert.equal(audit.state,'released');assert.equal(audit.nativeCompletion,'timeout');
+ const view=await computerTaskResult({operation_id:f.operationId},{store:f.store});
+ assert.equal(view.state,'inconclusive');assert.equal(view.receiptInferenceLaneHeld,true);assert.equal(view.inferenceLaneHeld,false);assert.equal(view.laneReconciliation.effectsVerified,false);
+});
+test('a malformed or changed release audit cannot hide an original lane hold',async t=>{
+ const f=await fixture(t);const review=await recoverComputerLane({mode:'inspect',operationId:f.operationId},f.options);
+ await recoverComputerLane({mode:'resolve',operationId:f.operationId,reviewDigest:review.reviewDigest},f.options);
+ const path=join(f.store.dir,'lane-recovery',f.operationId+'.audit.json'),a=JSON.parse(await readFile(path,'utf8'));a.evidence.receiptSha='0'.repeat(64);await writeFile(path,JSON.stringify(a),{mode:0o600});
+ const view=await computerTaskResult({operation_id:f.operationId},{store:f.store});assert.equal(view.inferenceLaneHeld,true);assert.equal(view.laneReconciliation.state,'unverified');
 });
 test('live runners and active or missing native evidence never release a lease',async t=>{
  const f=await fixture(t);

@@ -1,5 +1,6 @@
 // Local maintainer review only. Never retries work or changes its original outcome.
 import {basename} from 'node:path';
+import {createHash} from 'node:crypto';
 import {executionCommand,executionEnvironment} from './project-execution-command.mjs';
 import {executionPolicy} from './project-execution-policy.mjs';
 import {inspectExecutionRepository} from './execution-repository.mjs';
@@ -25,9 +26,11 @@ export async function probeRepositoryTask(record,policy,{command=executionComman
   if(/^p\d+$/.test(line))pid=Number(line.slice(1));
   if(line.startsWith('n')&&(line.slice(1)===policy.repo||line.slice(1).startsWith(policy.repo+'/'))&&pid&&!excluded.has(pid))scoped.add(pid);
  }
- const compilers=rows.filter(r=>!excluded.has(r.pid)&&/^(cargo(?:-.*)?|rustc|rust-lld|rust-objcopy|clang(?:\+\+)?|ld|codesign|hdiutil|xcodebuild)$/.test(r.name));
+ const compilers=rows.filter(r=>!excluded.has(r.pid)&&/^(cargo(?:-.*)?|rustc|rust-lld|rust-objcopy|clang(?:\+\+)?|ld|codesign|hdiutil|xcodebuild|XCBBuildService|swift(?:c|-frontend|-build|-test|-driver)?|ninja|make|cmake)$/.test(r.name));
  const groups=record.steps.map(s=>s.processId).filter(p=>Number.isSafeInteger(p)&&p>1);
- const groupAbsent=groups.every(p=>absent(-p));
+ const groupAbsent=groups.every(p=>absent(-p)&&!rows.some(r=>r.pgid===p));
+ const runnerProcessGroupAbsent=absent(-record.runnerPid)&&!rows.some(r=>r.pgid===record.runnerPid);
+ const runnerChildProcessIds=rows.filter(r=>r.ppid===record.runnerPid).map(r=>r.pid).sort((a,b)=>a-b);
  const reviewedCwdProcesses=[];
  if(reviewedCwdPids.length){
   const taskCreatedAt=Date.parse(record.createdAt);
@@ -48,16 +51,19 @@ export async function probeRepositoryTask(record,policy,{command=executionComman
   }
  }
  return {runnerExited:true,scopedProcessIds:[...scoped].sort((a,b)=>a-b),compilerProcessIds:compilers.map(r=>r.pid).sort((a,b)=>a-b),
-  recordedProcessGroupsAbsent:groupAbsent,legacyProcessEvidence:groups.length===0,...(reviewedCwdProcesses.length?{reviewedCwdProcesses}:{})};
+  ...(scoped.size?{scopedProcessDetails:rows.filter(r=>scoped.has(r.pid)).map(({pid,ppid,pgid,name})=>({pid,ppid,pgid,name}))}:{}),
+  recordedProcessGroupsAbsent:groupAbsent,runnerProcessGroupAbsent,runnerChildProcessIds,
+  legacyProcessEvidence:groups.length<record.steps.length,...(reviewedCwdProcesses.length?{reviewedCwdProcesses}:{})};
 }
 
 const recovery={directory:'task-reconciliation',decision:'reviewed_local_task_ended_effects_unverified'};
 export async function reconcileRepositoryTask(args,{binding,store,policyLoad=executionPolicy,probe=probeRepositoryTask,now=Date.now,reviewedCwdPids=[]}={}){
  if(reviewedCwdPids.length>64||new Set(reviewedCwdPids).size!==reviewedCwdPids.length||reviewedCwdPids.some(pid=>!Number.isSafeInteger(pid)||pid<2))throw Error('invalid_reviewed_cwd_pids');
  reviewedCwdPids=[...reviewedCwdPids].sort((a,b)=>a-b);
- const applicable=r=>r&&r.state==='inconclusive'&&r.reason==='command_outcome_requires_review'&&r.input.action==='repository_task'&&
+ const applicable=r=>r&&(r.state==='running'||r.state==='inconclusive'&&r.reason==='command_outcome_requires_review')&&r.input.action==='repository_task'&&
   r.input.workspace_mode==='current'&&r.input.task_file!==ALICE_RESTART_TASK&&!r.lifecycleApproval&&!r.lifecycle&&
-  r.steps.length>0&&r.steps.at(-1).capability==='script'&&r.steps.at(-1).timedOut===true&&r.steps.slice(0,-1).every(s=>s.state==='passed');
+  r.steps.length>0&&r.steps.at(-1).capability==='script'&&
+  (r.state==='running'?r.steps.at(-1).state==='running':r.steps.at(-1).timedOut===true)&&r.steps.slice(0,-1).every(s=>s.state==='passed');
  const snapshot=async r=>{
   const p=await policyLoad(binding,{action:'repository_task'});if(!p)throw Error('task_recovery_policy_unavailable');
   const repo=await inspectExecutionRepository(p,{allowDirty:true,requireRegisteredBranch:false,requireIdle:true});
@@ -65,8 +71,16 @@ export async function reconcileRepositoryTask(args,{binding,store,policyLoad=exe
   const plan=await loadRepositoryTask(p,repo.head,r.input.task_file);
   for(const item of plan.steps)await verifyTaskScript(p,plan,item);
   const evidence=await probe(r,p,{reviewedCwdPids});
-  if(evidence.runnerExited!==true||evidence.recordedProcessGroupsAbsent!==true||!Array.isArray(evidence.scopedProcessIds)||!Array.isArray(evidence.compilerProcessIds)||evidence.scopedProcessIds.length||evidence.compilerProcessIds.length)throw Error('task_processes_not_quiescent');
-  return {repo:{head:repo.head,branch:repo.branch,dirty:repo.dirty},definitionSha256:plan.definitionSha256,evidence};
+  if(evidence.runnerExited!==true||evidence.recordedProcessGroupsAbsent!==true||
+   r.state==='running'&&(evidence.runnerProcessGroupAbsent!==true||!Array.isArray(evidence.runnerChildProcessIds)||evidence.runnerChildProcessIds.length)||
+   !Array.isArray(evidence.scopedProcessIds)||!Array.isArray(evidence.compilerProcessIds)||evidence.scopedProcessIds.length||evidence.compilerProcessIds.length)throw Object.assign(Error('task_processes_not_quiescent'),{processEvidence:evidence});
+  let originalLog;
+  try{
+   const text=await store.readStored(r.operationId,r.operationId+'.log',262144);
+   originalLog={bytes:Buffer.byteLength(text),sha256:createHash('sha256').update(text).digest('hex')};
+  }catch(e){if(e.code!=='ENOENT'||r.state==='running')throw e;}
+  return {repo:{head:repo.head,branch:repo.branch,dirty:repo.dirty},definitionSha256:plan.definitionSha256,evidence,
+   ...(originalLog?{originalLog}:{}),...(r.state==='running'?{recoveryKind:'orphan_running_runner',runnerPid:r.runnerPid}:{})};
  };
  return reviewExecutionRecovery(args,{store,applicable,snapshot,now,...recovery});
 }

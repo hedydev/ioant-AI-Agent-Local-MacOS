@@ -29,15 +29,24 @@ async function seed(ctx,id,state='passed'){
   input:{action:'repository_task'},steps:[],createdAt:'2026-01-01T00:00:00Z',finishedAt:'2026-01-01T00:00:01Z'};
  await writeFile(ctx.store.path(id),JSON.stringify(record)+'\n',{mode:0o600});
 }
-test('500 hot receipts can be archived without forgetting old claims or reports; new admissions resume',async t=>{
+test('1,000 hot receipts can be archived without forgetting old claims or reports; new admissions resume',async t=>{
  const ctx=await fixture(t),policy=await finished(ctx);
- await Promise.all(Array.from({length:499},(_,i)=>seed(ctx,'bulk_task_'+String(i).padStart(8,'0'))));
- assert.equal((await historyStatus(ctx.store)).hotCount,500);
+ for(let start=0;start<998;start+=50){
+  const count=Math.min(50,998-start);
+  await Promise.all(Array.from({length:count},(_,i)=>seed(ctx,'bulk_task_'+String(start+i).padStart(8,'0'))));
+ }
+ const before=await historyStatus(ctx.store);
+ assert.equal(before.limit,1000);assert.equal(before.hotCount,999);assert.equal(before.remaining,1);
+ const last=await ctx.store.begin({...input,operation_id:'last_hot_task'},'c'.repeat(64));
+ assert.equal(last.created,true);
+ await ctx.store.save({...last.record,state:'passed',finishedAt:'2026-01-01T00:00:01Z'});
+ await ctx.store.release(last.record.operationId,last.record.digest);
+ assert.equal((await historyStatus(ctx.store)).hotCount,1000);
  let launches=0;const next={...input,operation_id:'new_task_after_archive'};
  assert.equal((await projectExecution('openclaw_project_execute',next,{...ctx,policy,launch:async()=>launches++})).reason,'execution_history_full');
  const original=await ctx.store.get(input.operation_id),originalText=await readFile(ctx.store.path(input.operation_id),'utf8');
- const r=await archiveHistory(request('archive_full_0001',100),ctx);assert.equal(r.archivedCount,400);
- const s=await historyStatus(ctx.store);assert.equal(s.hotCount,100);assert.equal(s.archivedCount,400);assert.equal(s.remaining,400);
+ const r=await archiveHistory(request('archive_full_0001',100),ctx);assert.equal(r.archivedCount,900);
+ const s=await historyStatus(ctx.store);assert.equal(s.hotCount,100);assert.equal(s.archivedCount,900);assert.equal(s.remaining,900);
  assert.deepEqual(await ctx.store.get(input.operation_id),original);
  assert.equal(await readFile(join(ctx.store.dir,'archive',input.operation_id,input.operation_id+'.json'),'utf8'),originalText);
  assert.equal((await ctx.store.report(input.operation_id)).logText.length,4000);

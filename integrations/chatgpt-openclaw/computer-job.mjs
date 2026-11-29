@@ -1,12 +1,13 @@
 // Detached one-job runner. A durable runner claim prevents duplicate inference.
 import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
-import {computerProjectStore,computerAdmissionPolicy,performComputerTask,computerSessionKey} from './computer-agent.mjs';
+import {computerProjectStore,computerAdmissionPolicy,performComputerTask,computerSessionKey,configuredAgentComputerModel} from './computer-agent.mjs';
+import {expectedComputerReceiptModel} from './computer-model.mjs';
 import {nativeSessionStatus} from './computer-lane-recovery.mjs';
 import {InferenceLane} from './inference-lane.mjs';
 import {modelResidency} from './model-residency.mjs';
 export async function runComputerJob(binding,id,{store=computerProjectStore(binding),lane=new InferenceLane(store.parent),
- policy=()=>computerAdmissionPolicy(binding),perform=performComputerTask,residency=modelResidency,settlement=nativeSessionStatus,sleep=delay,now=Date.now,queueWaitMs=300000}={}){
+ policy=()=>computerAdmissionPolicy(binding),perform=performComputerTask,residency=modelResidency,resolveModel=()=>configuredAgentComputerModel(binding),settlement=nativeSessionStatus,sleep=delay,now=Date.now,queueWaitMs=300000}={}){
  let record=await store.get(id);if(!record?.job||record.job.project!==binding.projectKey||record.job.agent!==binding.agentId)return;
  const x=record.job.input,expected=createHash('sha256').update(JSON.stringify([binding.projectKey,binding.agentId,x?.conversation_key,x?.message])).digest('hex');
  if(x?.operation_id!==id||expected!==record.digest)throw Error('computer_job_identity_changed');
@@ -23,8 +24,9 @@ export async function runComputerJob(binding,id,{store=computerProjectStore(bind
    if(!await policy())result={state:'blocked',reason:'project_computer_permission_changed',modelInferenceInvoked:false};
    else{
     const memory=await residency();
+    const configured=expectedComputerReceiptModel(await resolveModel());
     await store.progress(id,record.digest,'agent_running',{runnerPid:process.pid,modelInferenceInvoked:true,agentStartedAt:new Date(now()).toISOString(),
-     modelResidentAtStart:memory.state==='observed'?memory.models.some(m=>m.name==='gemma4:26b-a4b'):null,agentTimeoutSeconds:300});
+     modelResidentAtStart:memory.state==='observed'&&configured?memory.models.some(m=>m.name===configured.model):null,agentTimeoutSeconds:300});
     // Set uncertainty BEFORE invocation: a crash must never release this lane.
     terminal=false;const outcome=await perform(record.job.input,{binding});
     terminal=outcome.terminal;result=outcome.result;

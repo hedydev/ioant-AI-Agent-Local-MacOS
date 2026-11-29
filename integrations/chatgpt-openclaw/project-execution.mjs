@@ -14,7 +14,9 @@ import {branchName} from './repository-delete-branch.mjs';
 import {repositoryTaskRecoveryReceipt} from './repository-task-recovery.mjs';
 import {gitFetchRecoveryReceipt,GIT_FETCH_TIMEOUT_MS} from './git-fetch-recovery.mjs';
 import {ALICE_RESTART_TASK,PRIOR_DENIED_RESTART,aliceLifecycleApproval} from './alice-lifecycle-policy.mjs';
-import {reconciliationTool,reconcileAliceLifecycle,lifecycleRecoveryReceipt} from './alice-lifecycle-recovery.mjs';
+import {lifecycleRecoveryReceipt} from './alice-lifecycle-recovery.mjs';
+import {reconciliationTool,reconcileProjectExecution} from './project-recovery.mjs';
+import {currentExecutionStatus} from './execution-status.mjs';
 
 const props={operation_id:{type:'string',pattern:'^[A-Za-z0-9][A-Za-z0-9_-]{7,79}$'}};
 export const executionTools=[{
@@ -69,12 +71,15 @@ export async function projectExecution(name,args,{binding,store=new ProjectExecu
  policy=executionPolicy,launch=launchExecution,lifecycleApproval=aliceLifecycleApproval}={}){
  try{
   if(!args||typeof args!=='object'||Array.isArray(args))throw Error('invalid_project_execution_input');
-  if(name==='openclaw_project_reconcile')return reconcileAliceLifecycle(args,{binding,store});
-  if(name==='openclaw_project_inspect')return inspectProjectRepository(args,{binding,policy});
+  const receipt=async(r,cached=true)=>({...publicReceipt(r,cached),...(r?.reason==='project_execution_busy'||r?.state==='running'?{currentExecution:await currentExecutionStatus(store)}:{})});
+  if(name==='openclaw_project_reconcile')return await reconcileProjectExecution(args,{binding,store});
+  if(name==='openclaw_project_inspect')return {...await inspectProjectRepository(args,{binding,policy}),currentExecution:await currentExecutionStatus(store)};
   if(name==='openclaw_project_actions'){
    if(Object.keys(args).length)throw Error('invalid_project_execution_input');
    const result=executionCatalog(binding,Boolean(await policy(binding)));
    result.inspectionTool='openclaw_project_inspect';
+   result.currentExecution=await currentExecutionStatus(store);
+   result.repositoryTaskRecovery={tool:'openclaw_project_reconcile',modes:['inspect','resolve'],modelInferenceRequired:false,independentOfProjectExecutionLock:true,originalReceiptPreserved:true,effectsVerified:false,resolveRequiresEffectsAcknowledgment:true};
    const generic=await policy(binding,{action:'repository_task'});
    if(generic?.action==='repository_task')result.actions.push({action:'repository_task',enabled:true,
     repository:generic.repository,branch:generic.branch,expectedCommitRequired:true,taskFileRequired:true,
@@ -103,7 +108,7 @@ export async function projectExecution(name,args,{binding,store=new ProjectExecu
    const r=await store.get(args.operation_id);
    if(!r)return {state:'not_found',operationId:args.operation_id};
    const recovery=await gitFetchRecoveryReceipt(store,args.operation_id)??await repositoryTaskRecoveryReceipt(store,args.operation_id)??await lifecycleRecoveryReceipt(store,args.operation_id);
-   return {...publicReceipt(r),...(recovery?{reconciliation:recovery}:{})};
+   return {...await receipt(r),...(recovery?{reconciliation:recovery}:{})};
   }
   if(name!=='openclaw_project_execute'||!validExecutionInput(args))throw Error('invalid_project_execution_input');
   const previous=await store.get(args.operation_id);
@@ -115,7 +120,7 @@ export async function projectExecution(name,args,{binding,store=new ProjectExecu
    args.operation_id,args.conversation_key,args.action,args.expected_commit,
    ...(args.action==='repository_delete_branch'?[args.branch,args.expected_branch_commit]:[]),
    ...(args.action==='repository_task'?[args.task_file,...(['isolated','current'].includes(mode)?[mode]:[])]:[])])).digest('hex');
-  if(previous)return previous.digest===digest?publicReceipt(previous):{state:'blocked',reason:'operation_id_conflict'};
+  if(previous)return previous.digest===digest?await receipt(previous):{state:'blocked',reason:'operation_id_conflict'};
   if(await projectRetired(binding.projectKey))return {state:'blocked',reason:'project_retired'};
   const p=await policy(binding,{action:args.action});
   if(!p||p.action!==args.action)return {state:'blocked',reason:'project_action_not_enabled'};
@@ -127,7 +132,7 @@ export async function projectExecution(name,args,{binding,store=new ProjectExecu
   }
   const input=args.action==='repository_task'?{...args,workspace_mode:mode}:args;
   const claim=await store.begin(input,digest);
-  if(!claim.created)return claim.record.digest===digest?publicReceipt(claim.record):{state:'blocked',reason:'operation_id_conflict'};
+  if(!claim.created)return claim.record.digest===digest?await receipt(claim.record):{state:'blocked',reason:'operation_id_conflict'};
   if(lifecycle){claim.record.lifecycleApproval={approvalSha256:lifecycle.approvalSha256,reference:lifecycle.authorization.reference,platformReviewRequired:true};await store.save(claim.record);}
   try{await launch(binding,args.operation_id);}
   catch{

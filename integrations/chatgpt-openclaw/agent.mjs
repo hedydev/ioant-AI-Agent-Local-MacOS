@@ -1,6 +1,7 @@
 // Initial direct MCP acceptance targets the existing no-tools local advisor.
 // No Worker, browser polling, remote delivery, model selection or shell input.
 import {fullProjectToolPolicy} from './project-access-policy.mjs';
+import {configuredComputerModel} from './computer-model.mjs';
 import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {homedir} from 'node:os';
@@ -15,9 +16,6 @@ const AGENT='openclaw-dev';
 const MODEL='ollama/gemma4:26b-a4b';
 const KEY=/^[a-zA-Z0-9][a-zA-Z0-9_-]{7,63}$/;
 const model=x=>typeof x==='string'?x:x?.primary;
-const noFallback=x=>!x||typeof x==='string'||
- (typeof x==='object'&&(!Object.hasOwn(x,'fallbacks')||
-   Array.isArray(x.fallbacks)&&x.fallbacks.length===0));
 
 export function spawnAgentWithoutTransportSecrets(file,args,options,spawnImpl=spawn){
  const env={...options.env};
@@ -30,16 +28,12 @@ const invokeDirectCli=(args,body)=>invokeDevCli(args,body,
  {spawnImpl:spawnAgentWithoutTransportSecrets});
 
 export function localModelPolicy(config,agentId){
- const defaults=config?.agents?.defaults;
- const a=config?.agents?.entries?.[agentId];
- const p=config?.models?.providers?.ollama;
- return model(a?.model)===MODEL&&noFallback(a.model)&&noFallback(defaults?.model)&&
-  p?.baseUrl==='http://127.0.0.1:11435'&&p?.api==='ollama';
+ return configuredComputerModel(config,agentId)!==null;
 }
 
 export function directAgentPolicy(config,agentId=AGENT){
  const a=config?.agents?.entries?.[agentId];
- return localModelPolicy(config,agentId)&&
+ return model(a?.model)===MODEL&&localModelPolicy(config,agentId)&&
   a?.tools?.deny?.includes('*')===true&&a?.tools?.exec?.mode==='deny';
 }
 export function projectComputerPolicy(c,binding=projectBinding()){

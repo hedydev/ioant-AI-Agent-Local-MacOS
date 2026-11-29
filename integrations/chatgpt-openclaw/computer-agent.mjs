@@ -10,9 +10,10 @@ import {AGENT_TIMEOUT_SECONDS,interpretAgentResult} from './agent-result.mjs';
 import {projectComputerPolicy,spawnAgentWithoutTransportSecrets} from './agent.mjs';
 import {ComputerTaskStore,operationId} from './computer-task-store.mjs';
 import {projectBinding,inspectProjectWorkspace} from './project-binding.mjs';
+import {configuredComputerModel} from './computer-model.mjs';
+import {computerLaneRecoveryReceipt} from './computer-lane-audit.mjs';
 
 
-const MODEL='ollama/gemma4:26b-a4b';
 const KEY=/^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/;
 const invoke=(args,body)=>invokeDevCli(args,body,{spawnImpl:spawnAgentWithoutTransportSecrets,timeoutMs:335000});
 const INSTRUCTION=`You are the local computer executor collaborating with ChatGPT.
@@ -37,6 +38,9 @@ function validInput(x){
 }
 export const computerProjectStore=b=>new ComputerTaskStore(join(homedir(),
  'Library/Application Support/ioant-openclaw-ops','direct-computer-'+b.projectKey));
+export async function configuredAgentComputerModel(binding,load=()=>readPrivateJson(join(homedir(),'.openclaw/openclaw.json'))){
+ return configuredComputerModel(await load(),binding.agentId);
+}
 export async function computerAdmissionPolicy(binding,{load=()=>readPrivateJson(join(homedir(),'.openclaw/openclaw.json')),workspace=()=>inspectProjectWorkspace(binding)}={}){
  return !await projectRetired(binding.projectKey)&&!['OPENCLAW_PROFILE','OPENCLAW_CONFIG_PATH','OPENCLAW_STATE_DIR'].some(k=>process.env[k])&&projectComputerPolicy(await load(),binding)&&await workspace(binding.agentId)==='present_private';
 }
@@ -64,16 +68,19 @@ export async function runComputerTask(input,{binding=projectBinding(),store=comp
   return {state:claim?.created?'inconclusive':'blocked',reason:'task_admission_unavailable',operationId:id,doNotRepeat:true};
  }
 }
-export async function performComputerTask(input,{binding,call=invoke}={}){
+export async function performComputerTask(input,{binding,call=invoke,load=()=>readPrivateJson(join(homedir(),'.openclaw/openclaw.json'))}={}){
  const id=input.operation_id,key=computerSessionKey(input,binding),started=performance.now();
+ let selectedModel;
  try{
+  selectedModel=await configuredAgentComputerModel(binding,load);
+  if(!selectedModel)return {result:{state:'blocked',reason:'project_computer_model_not_configured',modelInferenceInvoked:false},terminal:true};
   const reply=await call(['agent','--agent',binding.agentId,'--session-key',key,
-   '--model',MODEL,'--thinking','off','--message-file','/dev/stdin','--timeout','300','--json'],INSTRUCTION+input.message);
-  const result=interpretAgentResult(reply,{operationId:id,binding,durationMs:performance.now()-started,agentTimeoutSeconds:300});
+   '--model',selectedModel,'--thinking','off','--message-file','/dev/stdin','--timeout','300','--json'],INSTRUCTION+input.message);
+  const result=interpretAgentResult(reply,{operationId:id,binding,durationMs:performance.now()-started,agentTimeoutSeconds:300,expectedModel:selectedModel});
   if(typeof result.text==='string'&&result.text.length>6000){result.text=result.text.slice(0,6000);result.outputTruncated=true;}
   const terminal=reply?.note==='cli_launch_failed'||Boolean(reply?.data?.result?.meta?.agentMeta);
   return {result,terminal};
- }catch{return {result:{...interpretAgentResult(null,{operationId:id,binding,agentTimeoutSeconds:300,durationMs:performance.now()-started}),reason:'agent_invocation_exception'},terminal:false};}
+ }catch{return {result:{...interpretAgentResult(null,{operationId:id,binding,agentTimeoutSeconds:300,durationMs:performance.now()-started,expectedModel:selectedModel}),reason:'agent_invocation_exception'},terminal:!selectedModel};}
 }
 export async function computerTaskResult(input,{binding=projectBinding(),store=computerProjectStore(binding)}={}){
  if(!input||Object.keys(input).join(',')!=='operation_id'||!operationId.test(input.operation_id??''))
@@ -81,7 +88,8 @@ export async function computerTaskResult(input,{binding=projectBinding(),store=c
  try{
   const d=await store.get(input.operation_id);
   if(!d)return {state:'not_found',operationId:input.operation_id};
-  return d.state==='finished'?{...d.result,cached:true}:
+  const audit=d.state==='finished'&&d.result?.inferenceLaneHeld===true?await computerLaneRecoveryReceipt(store,d):null;
+  return d.state==='finished'?{...d.result,cached:true,...(audit?{laneReconciliation:audit,...(audit.state==='released'?{receiptInferenceLaneHeld:true,inferenceLaneHeld:false}:{})}:{})}:
    {state:d.job?(d.phase==='queued'?'accepted':'running'):d.state,phase:d.phase??'legacy_started',operationId:input.operation_id,project:binding.projectKey,agent:binding.agentId,doNotRepeat:true,asynchronous:Boolean(d.job),runnerPid:d.runnerPid,modelResidentAtStart:d.modelResidentAtStart,agentTimeoutSeconds:d.job?300:120};
  }catch{return {state:'inconclusive',reason:'task_record_unavailable_do_not_repeat'};}
 }

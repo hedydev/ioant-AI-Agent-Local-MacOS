@@ -1,0 +1,29 @@
+{
+  "schema_version": 2,
+  "event_id": "68299d38-e40d-4bbc-84f5-dd53d07f932f",
+  "task_id": "3432dbd1-59c7-4fa1-bd52-416a0debe363",
+  "event_type": "validation_recorded",
+  "occurred_at": "2026-11-22T13:22:00.753812+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "1f9efac6"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": null,
+  "message": "User reports real local-chat capabilities still failing. Actual main session prompt report confirms new role untruncated and tools visible, yet music request performed no calls and hallucinated attribution/lyrics. Fresh natural-language GPT-OSS test used search/fetch but returned lyrics without audio attachment. Earlier step-by-step tool acceptance proves plumbing only, not natural intent fulfillment. Comparing existing Qwen route before selecting further fix.",
+  "changes": {
+    "status": {
+      "from": "awaiting_device_validation",
+      "to": "automated_validation_failed"
+    }
+  },
+  "evidence": [
+    {
+      "kind": "native_report",
+      "path": "/Volumes/LunaDrive/DeveloperCache/projects/ioant-ai-agent-local-macos/gui-model-bench/natural-music-gptoss.json"
+    }
+  ],
+  "supersedes_event_id": null
+}

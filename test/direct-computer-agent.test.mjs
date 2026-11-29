@@ -11,7 +11,7 @@ import {projectBinding} from '../integrations/chatgpt-openclaw/project-binding.m
 import {runComputerJob} from '../integrations/chatgpt-openclaw/computer-job.mjs';
 // Complete the detached job under a mocked native boundary for result assertions.
 async function runComputerTask(input,opts={}){
- const r=await admitComputerTask(input,{...opts,launch:async(binding,id)=>runComputerJob(binding,id,{store:opts.store,policy:async()=>true,residency:async()=>({state:'observed',models:[]}),perform:(x,{binding})=>performComputerTask(x,{binding,call:opts.call})})});
+ const r=await admitComputerTask(input,{...opts,launch:async(binding,id)=>runComputerJob(binding,id,{store:opts.store,policy:async()=>true,resolveModel:async()=>'ollama/gemma4:26b-a4b',residency:async()=>({state:'observed',models:[]}),perform:(x,{binding})=>performComputerTask(x,{binding,call:opts.call,load:opts.load})})});
  return r.state==='accepted'?computerTaskResult({operation_id:input.operation_id},opts):r;
 }
 const input={operation_id:'computer_probe_0001',conversation_key:'test_chat_123',

@@ -1,5 +1,10 @@
 # Fixed task timeout: reviewed local recovery
 
+2026-11-23 follow-up: operator-requested generic model-free MCP inspect/resolve
+now reuses this same evidence engine with explicit effect acknowledgment.
+See [current recovery contract](MCP_PROJECT_RECOVERY_20261123.md); earlier
+local-only statements below describe the original rollout, not the new surface.
+
 ## Observed failure
 
 WinCat operation `wincat_bootstrap_ils_run_valid_20261106_019` ran its committed

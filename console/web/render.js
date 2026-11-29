@@ -116,7 +116,7 @@ export function renderHistory(project,onArchive,onBrowse,pending=false){
   [t('history.archived'),number(h.archivedCount)],[t('history.active'),number(h.activeCount)],
   [t('history.uncertain'),number(h.uncertainCount)],[t('history.bytes'),(h.trackedBytes/1048576).toFixed(2)+' MiB']];
  const heading=node('div',{class:'section-heading'},
-  node('div',{},node('h2',{},t('history.title')),node('p',{},t('history.description'))),
+  node('div',{},node('h2',{},t('history.title')),node('p',{},t('history.description',{limit:number(h.limit)}))),
   node('div',{class:'button-row'},node('button',{class:'button secondary',onclick:onBrowse},t('history.browse')),
    node('button',{class:'button secondary',disabled:pending||!h.archiveAllowed||h.settledCount<=100,onclick:onArchive},t('history.archive'))));
  const capacity=node('div',{class:'history-capacity'},

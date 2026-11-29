@@ -1,0 +1,28 @@
+{
+  "schema_version": 2,
+  "task_id": "4bf3785d-af05-4898-8a55-6867895f34eb",
+  "created_at": "2026-11-21T18:31:44.304075+00:00",
+  "created_by": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "1f9efac6"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "objective": "Stop repeated Chrome debugger acquisition caused by obsolete background ChatGPT webpage watchers after migration to direct MCP",
+  "scope": [
+    "local LaunchAgent com.ioant.openclaw.alice-coordinator",
+    "local LaunchAgent com.ioant.openclaw.safe-watcher"
+  ],
+  "target_ids": [
+    "macos-audit-cli"
+  ],
+  "acceptance_criteria": [
+    "Legacy browser polling processes stopped and disabled across login",
+    "No recurring CDP timeout during observation exceeding prior retry interval",
+    "Existing SoWhat MCP Agent remains ready with computer tools enabled"
+  ],
+  "deduplication_key": "retire-legacy-browser-debug-pollers",
+  "parent_task_id": null,
+  "relations": []
+}

@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "event_id": "50af26f8-d3b6-41f9-bfe7-34347326f7a3",
+  "task_id": "ec124a9f-70bb-4b93-949c-ac38167991f0",
+  "event_type": "task_created",
+  "occurred_at": "2026-11-22T13:07:50.058166+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "1f9efac6"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": null,
+  "message": "Read only scoped local-chat transcript proves first current-market answer used no tools and unsupported figures; follow-up used web_search then Investing.com web_fetch returned HTTP 403. Backed up private role and added evidence/time/contract requirements plus bounded alternate official source lookup. No market feed installed. Isolated native Agent check running.",
+  "changes": {
+    "status": {
+      "from": null,
+      "to": "in_progress"
+    }
+  },
+  "evidence": [],
+  "supersedes_event_id": null
+}

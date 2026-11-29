@@ -9,7 +9,7 @@ import {validateRepositoryTaskGrants,repositoryTaskPolicy} from '../integrations
 import {ProjectExecutionStore} from '../integrations/chatgpt-openclaw/project-execution-store.mjs';
 import {projectExecution,validExecutionInput,executionTools} from '../integrations/chatgpt-openclaw/project-execution.mjs';
 import {runRegisteredExecution} from '../integrations/chatgpt-openclaw/project-execution-runner.mjs';
-import {executionEnvironment} from '../integrations/chatgpt-openclaw/project-execution-command.mjs';
+import {executionEnvironment,executionCommand} from '../integrations/chatgpt-openclaw/project-execution-command.mjs';
 import {registeredProjectBindings,projectWorkspacePolicy} from '../integrations/chatgpt-openclaw/project-binding.mjs';
 import {readDeclaredArtifact} from '../integrations/chatgpt-openclaw/repository-artifacts.mjs';
 async function privateTemp(t){
@@ -195,4 +195,17 @@ test('old mode-less jobs retain their original identity and are never migrated o
  assert.equal((await projectExecution('openclaw_project_execute',{...input,workspace_mode:'in_place'},opts)).state,'accepted');
  assert.equal((await projectExecution('openclaw_project_execute',{...input,workspace_mode:'current'},opts)).reason,'operation_id_conflict');
  assert.equal((await f.store.get(input.operation_id)).input.workspace_mode,undefined);assert.equal(launched,0);
+});
+
+test('runner receipt contains live command group before the command finishes',async t=>{
+ const f=await gitFixture(t,90),input={operation_id:'live_command_metadata_0001',conversation_key:'metadata_conversation_0001',action:'repository_task',expected_commit:f.expected,task_file:'.openclaw/tasks/check.json',workspace_mode:'in_place'};
+ await projectExecution('openclaw_project_execute',input,{...f,policy:async()=>f.policy,launch:async()=>{}});
+ let observed=0;
+ const command=(file,args,options={})=>executionCommand(file,args,{...options,...(options.onSpawn?{onSpawn:async metadata=>{
+  await options.onSpawn(metadata);
+  const receipt=await f.store.get(input.operation_id),step=receipt.steps.at(-1);
+  assert.equal(receipt.state,'running');assert.equal(step.state,'running');assert.equal(step.processId,metadata.processId);assert.equal(step.processGroupAbsent,false);observed++;
+ }}:{})});
+ await runRegisteredExecution(f.binding,input.operation_id,{store:f.store,policyLoad:async()=>f.policy,command});
+ assert.ok(observed>0);assert.equal((await f.store.get(input.operation_id)).state,'passed');
 });

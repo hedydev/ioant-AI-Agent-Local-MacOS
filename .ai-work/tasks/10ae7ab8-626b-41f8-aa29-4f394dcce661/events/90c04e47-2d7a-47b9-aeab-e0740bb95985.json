@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "event_id": "90c04e47-2d7a-47b9-aeab-e0740bb95985",
+  "task_id": "10ae7ab8-626b-41f8-aa29-4f394dcce661",
+  "event_type": "task_created",
+  "occurred_at": "2026-11-29T01:47:24.044197+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "150cc43a"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": null,
+  "message": "User requested bounded orphan-runner recovery and detection; no business task replay",
+  "changes": {
+    "status": {
+      "from": null,
+      "to": "in_progress"
+    }
+  },
+  "evidence": [],
+  "supersedes_event_id": null
+}

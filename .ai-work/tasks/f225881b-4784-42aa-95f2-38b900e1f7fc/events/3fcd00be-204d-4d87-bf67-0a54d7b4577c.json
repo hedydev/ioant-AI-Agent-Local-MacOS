@@ -1,0 +1,29 @@
+{
+  "schema_version": 2,
+  "event_id": "3fcd00be-204d-4d87-bf67-0a54d7b4577c",
+  "task_id": "f225881b-4784-42aa-95f2-38b900e1f7fc",
+  "event_type": "validation_recorded",
+  "occurred_at": "2026-11-29T11:37:37.833859+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "150cc43a"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": null,
+  "message": "Installed and launched native task panel. Live Clip task/steps/stop button verified with native UI; final idle and connected state verified. 59 focused and 11 actions checks pass; full1448/1449 with known unchanged Stage2 failure. No production task stopped or MCP restarted. Awaiting user acceptance.",
+  "changes": {
+    "status": {
+      "from": "in_progress",
+      "to": "validation"
+    }
+  },
+  "evidence": [
+    {
+      "type": "document",
+      "path": "desktop/task-monitor/README.md"
+    }
+  ],
+  "supersedes_event_id": null
+}

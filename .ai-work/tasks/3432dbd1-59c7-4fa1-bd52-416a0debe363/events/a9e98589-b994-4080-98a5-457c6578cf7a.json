@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "event_id": "a9e98589-b994-4080-98a5-457c6578cf7a",
+  "task_id": "3432dbd1-59c7-4fa1-bd52-416a0debe363",
+  "event_type": "task_created",
+  "occurred_at": "2026-11-22T13:16:19.211152+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "1f9efac6"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": null,
+  "message": "User requested enhancing OpenClaw and music on mobile. Installed native docs confirm MEDIA HTTPS attachments and iOS audio player. Apple public search endpoint tested with actual preview result. Add only read/write/edit scoped to local-chat workspace; explicit saved preferences and reports; official previews clearly separate from full subscription playback. Private config and role backup precedes native dry-run/apply; full config equality checked.",
+  "changes": {
+    "status": {
+      "from": null,
+      "to": "in_progress"
+    }
+  },
+  "evidence": [],
+  "supersedes_event_id": null
+}

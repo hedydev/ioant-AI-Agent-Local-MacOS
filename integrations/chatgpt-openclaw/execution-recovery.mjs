@@ -41,7 +41,7 @@ export async function reviewExecutionRecovery(args,{store,applicable,snapshot,di
    await publish(auditPath,audit);await store.release(r.operationId,r.digest);audit={...audit,state:'resolved',lockReleased:true};await publish(auditPath,audit);
    return {...audit,cached:false,doNotRepeat:true};
   }finally{if((await read(guard)).nonce===nonce)await unlink(guard);}
- }catch(e){return {state:'blocked',reason:/^[a-z_]+$/.test(e.message)?e.message:'task_recovery_unavailable',lockReleased:false,doNotRepeat:true};}
+ }catch(e){return {state:'blocked',reason:/^[a-z_]+$/.test(e.message)?e.message:'task_recovery_unavailable',lockReleased:false,doNotRepeat:true,...(e.processEvidence?{processEvidence:e.processEvidence}:{})};}
 }
 export async function readExecutionRecovery(store,id,{directory,decision}){
  try{

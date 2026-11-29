@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "event_id": "a4623526-c45e-419d-99b4-7700957b771e",
+  "task_id": "ea57cf91-a33f-4a7f-8b07-2eb453855f0a",
+  "event_type": "validation_recorded",
+  "occurred_at": "2026-11-23T17:46:17.309799+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "1f9efac6"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": null,
+  "message": "User requested recovery of NetScale R135 native Agent operation netscale_nov24_r135_linux_owner_stage_01. Existing maintenance independently verified runner53115 ESRCH and exact Gateway session failed/hasActiveRun=false/activeRunIds empty. Fresh reviewed compare-release completed, original receipt SHA13b4d5d594131790b5b32540c3f9b32c98bdda5d35ccedc1d82b9bed8b20cfb9 preserved; actual MCP result now shows inferenceLaneHeld=false and released audit, original state remains inconclusive. Lane idle0 and fixed executor idle; Mac HEAD5ee53c1a. No source edits, test retries, service restart, deployment or VPN changes. Existing recovery mechanism reused without code change.",
+  "changes": {},
+  "evidence": [
+    {
+      "kind": "verification_report",
+      "path": "/Users/ted/Documents/ChatGPT/AI-OpenClaw\u5de5\u4f5c\u6d41/reports/netscale-r135-recovery-2026-11-24/verification.json"
+    }
+  ],
+  "supersedes_event_id": null
+}

@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "task_id": "9209e317-0caf-4719-a67a-2442ead12a66",
+  "created_at": "2026-11-21T07:19:59.536222Z",
+  "created_by": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "1f9efac6"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "objective": "Enable the tested Qwen3-VL 4B model for the SoWhat MCP computer executor with exact local model and receipt verification",
+  "scope": [
+    "integrations/chatgpt-openclaw",
+    "test",
+    "docs/MCP_QWEN_VL_20261121.md"
+  ],
+  "target_ids": [
+    "macos-audit-cli"
+  ],
+  "acceptance_criteria": [
+    "Existing Gemma project execution stays compatible",
+    "Computer admission and execution remain pinned to explicit local model policy",
+    "Receipt model must match the invoked model",
+    "Live SoWhat MCP tool use is verified on Qwen without replaying uncertain operations"
+  ],
+  "deduplication_key": "mcp-computer-qwen3-vl-local-model-migration",
+  "parent_task_id": null,
+  "relations": []
+}

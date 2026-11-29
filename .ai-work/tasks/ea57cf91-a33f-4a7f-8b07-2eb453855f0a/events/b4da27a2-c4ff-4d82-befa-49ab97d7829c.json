@@ -1,0 +1,33 @@
+{
+  "schema_version": 2,
+  "event_id": "b4da27a2-c4ff-4d82-befa-49ab97d7829c",
+  "task_id": "ea57cf91-a33f-4a7f-8b07-2eb453855f0a",
+  "event_type": "validation_recorded",
+  "occurred_at": "2026-11-23T15:39:29.399345+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "1f9efac6"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": null,
+  "message": "Exact SoWhat R46 project lease and independent NetScale stale native reservation audited released; all original receipts preserved, no old tasks repeated. Full1432 regression pass; live MCP currentExecution idle, generic recovery audit inspection resolved, native result shows verified lane release while original held flag is retained separately. Console-managed Tunnel88429 loaded final code without Gateway/Ollama restart. SoWhat owner notified; durable handoff revision36. Business sync/build/QA not executed. Generic resolve acknowledgment/PID arguments require client tool refresh. Local source/ledger changes uncommitted.",
+  "changes": {
+    "status": {
+      "from": "in_progress",
+      "to": "awaiting_user_acceptance"
+    }
+  },
+  "evidence": [
+    {
+      "kind": "verification_report",
+      "path": "/Users/ted/Documents/ChatGPT/AI-OpenClaw\u5de5\u4f5c\u6d41/reports/mcp-project-recovery-2026-11-23/verification.json"
+    },
+    {
+      "kind": "regression_log",
+      "path": "/Volumes/LunaDrive/DeveloperCache/projects/ioant-ai-agent-local-macos/project-recovery-final-tests-20261123.log"
+    }
+  ],
+  "supersedes_event_id": null
+}

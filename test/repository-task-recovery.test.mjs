@@ -8,7 +8,28 @@ import {ProjectExecutionStore} from '../integrations/chatgpt-openclaw/project-ex
 import {reconcileRepositoryTask,repositoryTaskRecoveryReceipt,probeRepositoryTask} from '../integrations/chatgpt-openclaw/repository-task-recovery.mjs';
 import {parseRepositoryTask} from '../integrations/chatgpt-openclaw/repository-task.mjs';
 import {executionCommand} from '../integrations/chatgpt-openclaw/project-execution-command.mjs';
+import {reconcileProjectExecution} from '../integrations/chatgpt-openclaw/project-recovery.mjs';
+import {ALICE_RESTART_TASK} from '../integrations/chatgpt-openclaw/alice-lifecycle-policy.mjs';
 const id='build_timeout_test_0001';
+test('MCP generic recovery retains effect acknowledgment and immutable source checks',async t=>{
+ const c=await fixture(t),raw=await readFile(c.store.path(id),'utf8');
+ const review=await reconcileProjectExecution({mode:'inspect',operation_id:id},c.options);
+ assert.equal(review.state,'review_ready');
+ assert.equal((await reconcileProjectExecution({mode:'resolve',operation_id:id,review_digest:review.review_digest},c.options)).state,'blocked');
+ assert.equal(await c.store.owns(id,c.record.digest),true);
+ const done=await reconcileProjectExecution({mode:'resolve',operation_id:id,review_digest:review.review_digest,acknowledge_effects_unverified:true},c.options);
+ assert.equal(done.lockReleased,true);assert.equal(done.effectsVerified,false);assert.equal(await readFile(c.store.path(id),'utf8'),raw);
+});
+test('MCP recovery exposes process blockers, rejects caller garbage and preserves Alice dispatch',async t=>{
+ const c=await fixture(t);c.evidence.scopedProcessIds=[123];
+ const blocked=await reconcileProjectExecution({mode:'inspect',operation_id:id},c.options);
+ assert.equal(blocked.reason,'task_processes_not_quiescent');assert.deepEqual(blocked.processEvidence.scopedProcessIds,[123]);
+ assert.equal((await reconcileProjectExecution({mode:'inspect',operation_id:id,reviewed_cwd_pids:[123,123]},c.options)).state,'blocked');
+ assert.equal((await reconcileProjectExecution({mode:'inspect',operation_id:id,command:'anything'},c.options)).state,'blocked');
+ let called=false;const options={...c.options,store:{get:async()=>({input:{task_file:ALICE_RESTART_TASK}})},lifecycle:async()=>{called=true;return {state:'alice_checked'};}};
+ assert.equal((await reconcileProjectExecution({mode:'inspect',operation_id:id},options)).state,'alice_checked');assert.equal(called,true);
+ called=false;assert.equal((await reconcileProjectExecution({mode:'resolve',operation_id:id,acknowledge_effects_unverified:true},options)).state,'blocked');assert.equal(called,false);
+});
 async function fixture(t){
  const parent=await realpath(await mkdtemp(join(tmpdir(),'task-recovery-')));await chmod(parent,0o700);t.after(()=>rm(parent,{recursive:true,force:true}));
  const repo=join(parent,'repo');await mkdir(repo);await mkdir(join(repo,'scripts'));await mkdir(join(repo,'.openclaw/tasks'),{recursive:true});
@@ -95,4 +116,48 @@ test('explicit hour-long task budget is allowed and command timeout records exit
  const task={schemaVersion:1,title:'Long local build',steps:[{name:'build',runtime:'bash',script:'scripts/build.sh',timeoutSeconds:3600}]};
  assert.equal(parseRepositoryTask(JSON.stringify(task)).steps[0].timeoutSeconds,3600);task.steps[0].timeoutSeconds=3601;assert.throws(()=>parseRepositoryTask(JSON.stringify(task)),/invalid_task_step/);
  const r=await executionCommand('/bin/sleep',['10'],{timeout:30});assert.equal(r.timedOut,true);assert.equal(r.signal,'SIGTERM');assert.equal(r.processGroupAbsent,true);assert.ok(r.processId>1);
+});
+
+test('orphan running recovery binds log and runner-group evidence, preserves receipt and log',async t=>{
+ const c=await fixture(t);
+ const raw={...c.record,state:'running',reason:undefined,steps:[{name:'build',capability:'script',state:'running'}]};
+ await writeFile(c.store.path(id),JSON.stringify(raw)+'\n',{mode:0o600});
+ await c.store.writeLog(id,'partial build output\n');
+ Object.assign(c.evidence,{runnerProcessGroupAbsent:true,runnerChildProcessIds:[]});
+ const receipt=await readFile(c.store.path(id),'utf8'),log=await readFile(c.store.path(id,'log'),'utf8');
+ const review=await reconcileRepositoryTask({mode:'inspect',operation_id:id},c.options);
+ assert.equal(review.state,'review_ready',JSON.stringify(review));
+ assert.equal(review.evidence.recoveryKind,'orphan_running_runner');
+ assert.equal(review.evidence.originalLog.bytes,Buffer.byteLength(log));
+ const args={mode:'resolve',operation_id:id,review_digest:review.review_digest,acknowledge_effects_unverified:true};
+ c.evidence.runnerProcessGroupAbsent=false;
+ assert.equal((await reconcileRepositoryTask(args,c.options)).reason,'task_processes_not_quiescent');
+ c.evidence.runnerProcessGroupAbsent=true;c.evidence.runnerChildProcessIds=[123];
+ assert.equal((await reconcileRepositoryTask(args,c.options)).reason,'task_processes_not_quiescent');
+ c.evidence.runnerChildProcessIds=[];
+ await c.store.writeLog(id,'changed log');
+ assert.equal((await reconcileRepositoryTask(args,c.options)).reason,'task_review_changed_or_expired');
+ await c.store.writeLog(id,log);
+ const done=await reconcileRepositoryTask(args,c.options);
+ assert.equal(done.state,'resolved');assert.equal(done.effectsVerified,false);assert.equal(done.taskRepeated,false);
+ assert.equal(await readFile(c.store.path(id),'utf8'),receipt);assert.equal(await readFile(c.store.path(id,'log'),'utf8'),log);
+ const next=await c.store.begin({...c.record.input,operation_id:'new_after_orphan_0001'},'e'.repeat(64));assert.equal(next.created,true);
+ assert.equal((await reconcileRepositoryTask({mode:'inspect',operation_id:id},c.options)).cached,true);
+ assert.equal(await c.store.owns(next.record.operationId,next.record.digest),true);
+});
+test('orphan running recovery rejects Git, lifecycle, incomplete evidence and changed source',async t=>{
+ for(const patch of [{input:{action:'repository_sync'}},{lifecycle:{}},{runnerPid:process.pid}]){
+  const c=await fixture(t),r={...c.record,state:'running',steps:[{name:'build',capability:'script',state:'running'}],...patch};
+  await writeFile(c.store.path(id),JSON.stringify(r),{mode:0o600});await c.store.writeLog(id,'partial');
+  const out=await reconcileRepositoryTask({mode:'inspect',operation_id:id},{...c.options,probe:probeRepositoryTask});
+  assert.equal(out.state,'blocked');assert.equal(await c.store.owns(id,c.record.digest),true);
+ }
+});
+test('process probe detects Apple compiler, runner children and runner process group survivors',async()=>{
+ const record={runnerPid:99999999,steps:[{processId:99999998}]};
+ const command=async file=>({ok:true,truncated:false,stdout:file.endsWith('lsof')?'p87654\nn/elsewhere\n':
+  '87654 99999999 99999999 /usr/bin/swift-frontend\n'});
+ const out=await probeRepositoryTask(record,{repo:'/fixture'},{command});
+ assert.deepEqual(out.compilerProcessIds,[87654]);assert.deepEqual(out.runnerChildProcessIds,[87654]);
+ assert.equal(out.legacyProcessEvidence,false);
 });

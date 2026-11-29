@@ -1,9 +1,10 @@
 // Interpret only explicit native result fields; never expose raw error/provider data.
 import {redactFeedback} from '../../stage2/protocol.mjs';
+import {LEGACY_COMPUTER_MODEL,expectedComputerReceiptModel} from './computer-model.mjs';
 export const AGENT_TIMEOUT_SECONDS=120;
 const TRANSPORT_REASONS={gateway_timeout:'agent_cli_timeout',cli_launch_failed:'agent_cli_launch_failed',
  gateway_cli_failed:'agent_cli_failed',invalid_json:'agent_result_invalid_json'};
-export function interpretAgentResult(reply,{operationId,binding,durationMs=0,agentTimeoutSeconds=AGENT_TIMEOUT_SECONDS}={}){
+export function interpretAgentResult(reply,{operationId,binding,durationMs=0,agentTimeoutSeconds=AGENT_TIMEOUT_SECONDS,expectedModel=LEGACY_COMPUTER_MODEL}={}){
  const base={state:'inconclusive',operationId,project:binding.projectKey,agent:binding.agentId,
   doNotRepeat:true,executionOutcome:'unverified',effectIndependentlyVerified:false,
   agentTimeoutSeconds,durationMs:Math.max(0,Math.round(durationMs)),
@@ -14,7 +15,12 @@ export function interpretAgentResult(reply,{operationId,binding,durationMs=0,age
  if(reply?.state!=='reply'&&!reply?.data?.result?.meta?.agentMeta)return {...base,reason:diagnostic?.captureLimitExceeded?'agent_result_capture_limit':TRANSPORT_REASONS[reply?.note]??'agent_transport_result_unavailable'};
  const data=reply.data,meta=data?.result?.meta,a=meta?.agentMeta;
  if(!a)return {...base,reason:'agent_metadata_unavailable'};
- if(a?.provider!=='ollama'||a.model!=='gemma4:26b-a4b')return {...base,reason:'agent_model_policy_unverified'};
+ const expected=expectedComputerReceiptModel(expectedModel);
+ if(!expected||a?.provider!==expected.provider||a.model!==expected.model)return {...base,reason:'agent_model_policy_unverified'};
+ const terminalReceipt=a.terminalReceipt;
+ if(terminalReceipt?.effective&&(terminalReceipt.effective.provider!==expected.provider||
+  terminalReceipt.effective.model!==expected.model||terminalReceipt.rerouted===true))
+  return {...base,reason:'agent_model_policy_unverified'};
  const names=Array.isArray(a?.terminalReceipt?.successfulToolNames)?a.terminalReceipt.successfulToolNames:null;
  base.toolsUsed={evidence:names?'native_terminal_receipt':'unavailable',successful:[...new Set((names??[])
   .filter(n=>typeof n==='string'&&/^[a-zA-Z0-9_.:/-]{1,100}$/.test(n)))].slice(0,100)};
@@ -30,5 +36,5 @@ export function interpretAgentResult(reply,{operationId,binding,durationMs=0,age
  const text=redactFeedback(payloads.map(x=>x.text).join('\n')).trim();
  if(!text)return {...base,reason:'agent_answer_empty'};
  const {nextAction,...result}=base;
- return {...result,state:'returned',provider:'ollama',model:'gemma4:26b-a4b',workerUsed:false,text,outputIsUntrusted:true};
+ return {...result,state:'returned',provider:expected.provider,model:expected.model,workerUsed:false,text,outputIsUntrusted:true};
 }

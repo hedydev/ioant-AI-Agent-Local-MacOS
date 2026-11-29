@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "task_id": "10ae7ab8-626b-41f8-aa29-4f394dcce661",
+  "created_at": "2026-11-29T01:47:24.044197+00:00",
+  "created_by": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "150cc43a"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "objective": "Safely recover orphan running repository tasks and detect exited runners without replay",
+  "scope": [
+    "integrations/chatgpt-openclaw",
+    "scripts/reconcile-repository-task.mjs"
+  ],
+  "target_ids": [],
+  "acceptance_criteria": [
+    "Original receipt/log preserved with reviewed audit and exact lock release",
+    "Runner/command process metadata persisted and exited runner reported for review",
+    "Live MCP project_inspect idle; Clip source/data unchanged"
+  ],
+  "deduplication_key": "orphan-running-repository-task-recovery",
+  "parent_task_id": null,
+  "relations": []
+}

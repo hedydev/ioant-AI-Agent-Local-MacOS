@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "event_id": "84ecaa68-a6ef-4a86-80a4-60768afcbd02",
+  "task_id": "4bf3785d-af05-4898-8a55-6867895f34eb",
+  "event_type": "task_created",
+  "occurred_at": "2026-11-21T18:31:44.304075+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "1f9efac6"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": null,
+  "message": "Runtime process inspection identifies pre-MCP Alice webpage watcher running since October 28 and retrying CDP approximately every 41 seconds. Separate old workflow watcher retries every 15 minutes. User authorized fixing repeated Chrome debugging. Supported launchctl disable and bootout preserve files and historical claims, stop both obsolete automatic browser pollers; direct MCP services remain running.",
+  "changes": {
+    "status": {
+      "from": null,
+      "to": "in_progress"
+    }
+  },
+  "evidence": [],
+  "supersedes_event_id": null
+}

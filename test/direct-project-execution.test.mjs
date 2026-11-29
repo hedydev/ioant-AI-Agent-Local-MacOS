@@ -183,3 +183,16 @@ test('preflight command failures preserve the failing check, exit and redacted s
  const ctx=await fixture(t);
  await assert.rejects(inspectExecutionRepository(ctx.registered,{command:async()=>({ok:false,exitCode:128,stderr:'fatal: token=must-not-be-logged'})}),e=>e.preflight.check==='toplevel'&&e.preflight.exitCode===128&&!e.preflight.stderr.includes('must-not-be-logged'));
 });
+
+test('command group metadata is published while running, before output and exit',async()=>{
+ let metadata,seenOutput=false;
+ const r=await executionCommand(process.execPath,['-e','console.log("started"); setTimeout(()=>{},100);'],{
+  timeout:3000,onSpawn:async m=>{metadata=m;process.kill(m.processId,0);await new Promise(r=>setTimeout(r,20));},
+  onOutput:async()=>{assert.ok(metadata.processId>1);seenOutput=true;}
+ });
+ assert.equal(r.ok,true);assert.equal(r.processId,metadata.processId);assert.equal(seenOutput,true);assert.equal(r.processGroupAbsent,true);
+});
+test('failed command metadata persistence stops the command and exposes uncertain outcome',async()=>{
+ const r=await executionCommand(process.execPath,['-e','setTimeout(()=>{},10000);'],{timeout:3000,onSpawn:async()=>{throw Error('disk_write_failed');}});
+ assert.equal(r.ok,false);assert.equal(r.outputFailed,true);assert.equal(r.signal,'SIGTERM');assert.equal(r.processGroupAbsent,true);
+});

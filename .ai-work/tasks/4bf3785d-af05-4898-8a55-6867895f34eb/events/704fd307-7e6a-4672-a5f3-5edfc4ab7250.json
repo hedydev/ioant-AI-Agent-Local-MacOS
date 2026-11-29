@@ -1,0 +1,29 @@
+{
+  "schema_version": 2,
+  "event_id": "704fd307-7e6a-4672-a5f3-5edfc4ab7250",
+  "task_id": "4bf3785d-af05-4898-8a55-6867895f34eb",
+  "event_type": "validation_recorded",
+  "occurred_at": "2026-11-21T18:32:43.734780+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "1f9efac6"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": null,
+  "message": "Both obsolete browser poller LaunchAgents disabled/unloaded; no remaining legacy watcher; direct MCP Agent readiness and permissions verified. Post-stop observation report records CDP timeout count. Local maintenance and docs only; ledger changes remain uncommitted.",
+  "changes": {
+    "status": {
+      "from": "in_progress",
+      "to": "awaiting_user_acceptance"
+    }
+  },
+  "evidence": [
+    {
+      "kind": "verification_report",
+      "path": "/Users/ted/Documents/ChatGPT/AI-OpenClaw\u5de5\u4f5c\u6d41/reports/chrome-debug-loop-2026-11-22/verification.json"
+    }
+  ],
+  "supersedes_event_id": null
+}

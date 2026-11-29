@@ -1,0 +1,29 @@
+{
+  "schema_version": 2,
+  "event_id": "df3769ff-a025-4c3f-8dcb-66963232d6bf",
+  "task_id": "9209e317-0caf-4719-a67a-2442ead12a66",
+  "event_type": "validation_recorded",
+  "occurred_at": "2026-11-21T16:03:49.327251+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "1f9efac6"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": null,
+  "message": "Local Qwen migration applied; 1423 regression tests passed. Actual MCP receipts verify exact local model, read/computer tool success and a valid controlled target point. Separate reviewed maintenance released the old SoWhat timeout lease without replay or Git changes. Source remains local and uncommitted.",
+  "changes": {
+    "status": {
+      "from": "in_progress",
+      "to": "awaiting_user_acceptance"
+    }
+  },
+  "evidence": [
+    {
+      "kind": "verification_report",
+      "path": "/Users/ted/Documents/ChatGPT/AI-OpenClaw\u5de5\u4f5c\u6d41/reports/mcp-qwen-rollout-2026-11-22/verification.json"
+    }
+  ],
+  "supersedes_event_id": null
+}

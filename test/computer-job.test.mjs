@@ -9,7 +9,7 @@ import {modelResidency} from '../integrations/chatgpt-openclaw/model-residency.m
 import {writeFile} from 'node:fs/promises';import {execFile} from 'node:child_process';import {promisify} from 'node:util';
 const binding=projectBinding(),input={operation_id:'async_computer_001',conversation_key:'async_chat_001',message:'Read cursor only'};
 const config={agents:{defaults:{model:'ollama/local'},entries:{'openclaw-dev':{model:'ollama/gemma4:26b-a4b',workspace:binding.workspace,tools:{allow:['computer']}}}},models:{providers:{ollama:{baseUrl:'http://127.0.0.1:11435',api:'ollama'}}}};
-async function fixture(t){const root=await realpath(await mkdtemp(join(tmpdir(),'computer-job-')));await chmod(root,0o700);t.after(()=>rm(root,{recursive:true,force:true}));return {root,store:new ComputerTaskStore(join(root,'jobs'),root),lane:new InferenceLane(root),load:async()=>config,workspace:async()=>'present_private'};}
+async function fixture(t){const root=await realpath(await mkdtemp(join(tmpdir(),'computer-job-')));await chmod(root,0o700);t.after(()=>rm(root,{recursive:true,force:true}));return {root,store:new ComputerTaskStore(join(root,'jobs'),root),lane:new InferenceLane(root),load:async()=>config,resolveModel:async()=>'ollama/gemma4:26b-a4b',workspace:async()=>'present_private'};}
 test('admission does not wait for or invoke inference; fresh store can finish the same operation once',async t=>{
  const f=await fixture(t);let launches=0,calls=0;
  const options={...f,launch:async()=>{launches++;}};
@@ -64,7 +64,7 @@ test('a separate Node process completes admitted work after the original admissi
  const script=join(f.root,'fixture-worker.mjs');
  await writeFile(script,`import {runComputerJob} from ${JSON.stringify(new URL('../integrations/chatgpt-openclaw/computer-job.mjs',import.meta.url).href)};
 import {ComputerTaskStore} from ${JSON.stringify(new URL('../integrations/chatgpt-openclaw/computer-task-store.mjs',import.meta.url).href)};
-await runComputerJob(${JSON.stringify(binding)},${JSON.stringify(input.operation_id)},{store:new ComputerTaskStore(${JSON.stringify(f.store.dir)},${JSON.stringify(f.root)}),policy:async()=>true,residency:async()=>({state:'observed',models:[]}),perform:async()=>({terminal:true,result:{state:'returned',text:'fixture child done',modelInferenceInvoked:false}})});`,{mode:0o600});
+await runComputerJob(${JSON.stringify(binding)},${JSON.stringify(input.operation_id)},{store:new ComputerTaskStore(${JSON.stringify(f.store.dir)},${JSON.stringify(f.root)}),policy:async()=>true,resolveModel:async()=>'ollama/gemma4:26b-a4b',residency:async()=>({state:'observed',models:[]}),perform:async()=>({terminal:true,result:{state:'returned',text:'fixture child done',modelInferenceInvoked:false}})});`,{mode:0o600});
  await promisify(execFile)(process.execPath,[script],{timeout:10000});
  const r=await computerTaskResult({operation_id:input.operation_id},{store:new ComputerTaskStore(f.store.dir,f.root)});
  assert.equal(r.state,'returned');assert.equal(r.text,'fixture child done');assert.equal(r.cached,true);
@@ -75,9 +75,19 @@ test('residency status is metadata-only, bounded, and never preloads a model',as
  assert.equal((await modelResidency({fetchImpl:async()=>{throw Error('private');}})).state,'unavailable');
 });
 
+test('Qwen residency diagnostics follow the configured model rather than the legacy Gemma name',async t=>{
+ const f=await fixture(t);
+ await runComputerTask(input,{...f,launch:async()=>{}});
+ await runComputerJob(binding,input.operation_id,{...f,policy:async()=>true,
+  resolveModel:async()=>'ollama/qwen3-vl:4b-instruct',
+  residency:async()=>({state:'observed',models:[{name:'qwen3-vl:4b-instruct'}]}),
+  perform:async()=>({terminal:true,result:{state:'returned',model:'qwen3-vl:4b-instruct'}})});
+ assert.equal((await f.store.get(input.operation_id)).modelResidentAtStart,true);
+});
+
 test('new desktop operations use separate bounded sessions while retaining project Agent, model and tools',async()=>{
  const keys=[];const call=async(args,body)=>{keys.push(args[args.indexOf('--session-key')+1]);assert.equal(args[args.indexOf('--agent')+1],binding.agentId);assert.equal(args[args.indexOf('--model')+1],'ollama/gemma4:26b-a4b');assert.match(body,/fresh execution session/);return {state:'reply',data:{status:'ok',result:{payloads:[{text:'fixture'}],meta:{agentMeta:{provider:'ollama',model:'gemma4:26b-a4b'}}}}};};
- await performComputerTask(input,{binding,call});await performComputerTask({...input,operation_id:'async_computer_002'},{binding,call});await performComputerTask(input,{binding,call});
+ await performComputerTask(input,{binding,call,load:async()=>config});await performComputerTask({...input,operation_id:'async_computer_002'},{binding,call,load:async()=>config});await performComputerTask(input,{binding,call,load:async()=>config});
  assert.notEqual(keys[0],keys[1]);assert.equal(keys[0],keys[2]);assert.ok(keys.every(k=>k.startsWith('agent:'+binding.agentId+':computer-')));
 });
 test('queue snapshot reads reservations without running a model, claiming slots or exposing owner tokens',async t=>{

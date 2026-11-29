@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "event_id": "8602aedd-8a3c-4b0b-b377-77ed4e3b3d27",
+  "task_id": "f225881b-4784-42aa-95f2-38b900e1f7fc",
+  "event_type": "task_created",
+  "occurred_at": "2026-11-29T11:33:05.427386+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "150cc43a"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": null,
+  "message": "Implementing native floating status with explicit user-confirmed scoped cancellation; no production task cancellation during development",
+  "changes": {
+    "status": {
+      "from": null,
+      "to": "in_progress"
+    }
+  },
+  "evidence": [],
+  "supersedes_event_id": null
+}

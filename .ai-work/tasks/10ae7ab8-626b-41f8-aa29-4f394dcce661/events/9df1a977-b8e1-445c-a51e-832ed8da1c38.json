@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "event_id": "9df1a977-b8e1-445c-a51e-832ed8da1c38",
+  "task_id": "10ae7ab8-626b-41f8-aa29-4f394dcce661",
+  "event_type": "progress_recorded",
+  "occurred_at": "2026-11-29T11:39:10.561889+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "150cc43a"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": "b7c1fbc09a9ab1e3404018704f4937571176475d",
+  "message": "User explicitly requested committing and pushing all code and documentation. Include pending infrastructure source, native client, tests, documentation and task ledger; exclude private reports, runtime receipts and build artifacts. Existing full suite1448/1449 and59 focused plus11 stop/monitor checks recorded; known unchanged Stage2 failure retained.",
+  "changes": {},
+  "evidence": [
+    {
+      "type": "document",
+      "path": "desktop/task-monitor/README.md"
+    }
+  ],
+  "supersedes_event_id": null
+}

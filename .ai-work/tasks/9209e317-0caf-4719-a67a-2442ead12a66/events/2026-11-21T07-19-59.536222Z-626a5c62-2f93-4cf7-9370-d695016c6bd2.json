@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "event_id": "626a5c62-2f93-4cf7-9370-d695016c6bd2",
+  "task_id": "9209e317-0caf-4719-a67a-2442ead12a66",
+  "event_type": "task_created",
+  "occurred_at": "2026-11-21T07:19:59.536222Z",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "1f9efac6"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": "b7c1fbc09a9ab1e3404018704f4937571176475d",
+  "message": "User explicitly requested updating the MCP Agent after controlled local visual-model tests. Native MLX import is unsupported by the installed Ollama; use and revalidate the same architecture in its native Ollama package. Preserve unrelated edits and existing Agents.",
+  "changes": {
+    "status": {
+      "from": null,
+      "to": "in_progress"
+    }
+  },
+  "evidence": [],
+  "supersedes_event_id": null
+}

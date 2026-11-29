@@ -35,10 +35,12 @@ export async function runRegisteredExecution(binding,operationId,{store,policyLo
  const step=async(name,file,args,options={})=>{
   const row={name,state:'running',startedAt:new Date().toISOString(),
    capability:file==='/usr/bin/git'?'git':'script',runtime:file.split('/').at(-1),
+   ...(Number.isFinite(options.timeout)?{timeoutMs:options.timeout}:{}),
    ...(options.script?{script:options.script}:{} )};record.steps.push(row);await save();
   await append(`\n[${row.startedAt}] [${name}] started\n`);
   let streamed=false;
   const r=await command(file,args,{cwd:policy.repo,...options,
+   onSpawn:async({processId})=>{row.processId=processId;row.processGroupAbsent=false;await save();},
    ...(name==='validate_tree'?{limit:CANDIDATE_TREE_METADATA_LIMIT}:{onOutput:async text=>{streamed=true;await append(text);}})});
   row.state=r.ok?'passed':r.timedOut?'inconclusive':'failed';row.exitCode=r.exitCode;
   row.timedOut=r.timedOut===true;row.finishedAt=new Date().toISOString();
@@ -102,6 +104,7 @@ export async function runRegisteredExecution(binding,operationId,{store,policyLo
    if(before.head!==record.input.expected_commit)throw Error('current_commit_mismatch');
    record.actualCommit=before.head;await save();
    const plan=await loadRepositoryTask(policy,before.head,record.input.task_file,{command:readOptions.command});
+   record.taskTitle=plan.title;record.totalSteps=plan.steps.length;await save();
    let approval;
    if(lifecycle){
     approval=await lifecycleApproval(binding);
@@ -165,6 +168,7 @@ export async function runRegisteredExecution(binding,operationId,{store,policyLo
   }
   if(!isolated){const ancestor=await command('/usr/bin/git',[...GIT_ARGS,'merge-base','--is-ancestor',before.head,fetched],{cwd:policy.repo});if(!ancestor.ok)throw Error('fast_forward_required');}
   const plan=policy.action==='repository_task'?await loadRepositoryTask(policy,fetched,record.input.task_file,{command}):null;
+  if(plan){record.taskTitle=plan.title;record.totalSteps=plan.steps.length;}
   if(isolated){
    await git('isolated_checkout',['checkout','--quiet','--detach',fetched]);policy={...policy,detachedCommit:fetched};
   }else{

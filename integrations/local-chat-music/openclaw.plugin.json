@@ -1,0 +1,1 @@
+{"id":"ioant-local-chat-music","name":"Local Chat Music","description":"Official song lookup and preview links for local-chat","contracts":{"tools":["music_search"]},"configSchema":{"type":"object","additionalProperties":false}}

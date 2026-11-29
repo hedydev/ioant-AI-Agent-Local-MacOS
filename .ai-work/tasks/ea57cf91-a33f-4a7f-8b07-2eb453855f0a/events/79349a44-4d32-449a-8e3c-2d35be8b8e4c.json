@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "event_id": "79349a44-4d32-449a-8e3c-2d35be8b8e4c",
+  "task_id": "ea57cf91-a33f-4a7f-8b07-2eb453855f0a",
+  "event_type": "task_created",
+  "occurred_at": "2026-11-23T15:31:53.889192+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "1f9efac6"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": null,
+  "message": "User explicitly requested resolving repeated busy locks and a durable fix. SoWhat revision35 R46 timed out at650s in unbundled Keychain signer. Original runner/group gone; five exact pre-existing idb_companion identities independently reviewed and preserved. Supported local inspect/resolve released only R46, actual MCP readback confirmed. Implement model-free generic recovery and current lease visibility without automatic timeout unlock or retries.",
+  "changes": {
+    "status": {
+      "from": null,
+      "to": "in_progress"
+    }
+  },
+  "evidence": [],
+  "supersedes_event_id": null
+}
