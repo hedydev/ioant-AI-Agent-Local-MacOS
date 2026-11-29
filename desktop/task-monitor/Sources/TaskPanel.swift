@@ -130,7 +130,10 @@ struct TaskPanel: View {
                     if task.lastActivityAt != nil { Text(shortDuration(quiet) + " " + t("ago")).font(.system(size: 9)).foregroundStyle(.tertiary).monospacedDigit() }
                 }
             }
-            if task.canStop == true {
+            if ["completed", "failed", "reviewed"].contains(task.status) {
+                Text(t("recentEnd")).font(.system(size: 9)).foregroundStyle(.secondary)
+            }
+            if task.isStoppable {
                 Button(model.stopping == task.operationId ? t("stopping") : t("stop")) { stopTask(task) }
                     .font(.system(size: 10, weight: .medium)).foregroundStyle(.orange).buttonStyle(.plain)
                     .disabled(model.stopping != nil)

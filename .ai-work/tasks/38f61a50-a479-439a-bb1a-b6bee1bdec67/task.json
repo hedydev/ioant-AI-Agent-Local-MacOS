@@ -1,0 +1,28 @@
+{
+  "schema_version": 2,
+  "task_id": "38f61a50-a479-439a-bb1a-b6bee1bdec67",
+  "created_at": "2026-11-29T11:49:05.163878+00:00",
+  "created_by": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "150cc43a"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "objective": "Rebuild completed task cards from final receipts and remove stale stop permission and step count",
+  "scope": [
+    "console/task-monitor.mjs",
+    "desktop/task-monitor",
+    "test/task-monitor.test.mjs"
+  ],
+  "target_ids": [],
+  "acceptance_criteria": [
+    "Successful final task shows actual completed steps and no Stop action",
+    "Failed task preserves partial progress without inventing completion",
+    "Finished card states its two-minute retention; timer begins at first observed completion",
+    "Native rebuild and focused regressions pass"
+  ],
+  "deduplication_key": "completed-task-card-stale-live-fields",
+  "parent_task_id": "f225881b-4784-42aa-95f2-38b900e1f7fc",
+  "relations": []
+}

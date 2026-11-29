@@ -31,9 +31,13 @@ test('dead runner is attention, not endless running; resolved historical running
  assert.deepEqual((await cold()).tasks,[]);assert.equal((await c.store.get(c.record.operationId)).state,'running');
 });
 test('observed completion remains visible briefly, without scanning or changing history',async t=>{
- const c=await fixture(t);await c.monitor();
- await c.store.save({...await c.store.get(c.record.operationId),state:'passed',finishedAt:new Date().toISOString()});await c.store.release(c.record.operationId,c.record.digest);
- const s=await c.monitor();assert.equal(s.tasks[0].status,'completed');assert.equal(s.counts.running,0);assert.equal((await c.store.get(c.record.operationId)).state,'passed');
+ const c=await fixture(t);
+ const running=await c.store.get(c.record.operationId);running.totalSteps=1;running.steps[0].processId=99999992;await c.store.save(running);
+ const live=await c.monitor();assert.equal(live.tasks[0].canStop,true);assert.equal(live.tasks[0].completedSteps,0);
+ const final=await c.store.get(c.record.operationId);final.state='passed';final.finishedAt=new Date().toISOString();final.steps[0].state='passed';final.steps[0].finishedAt=final.finishedAt;
+ await c.store.save(final);await c.store.release(c.record.operationId,c.record.digest);
+ const s=await c.monitor();assert.equal(s.tasks[0].status,'completed');assert.equal(s.tasks[0].canStop,false);
+ assert.equal(s.tasks[0].completedSteps,1);assert.equal(s.tasks[0].totalSteps,1);assert.equal(s.counts.running,0);assert.equal((await c.store.get(c.record.operationId)).state,'passed');
 });
 test('transport failure and unreadable receipt stay distinct from confirmed idle',async t=>{
  const c=await fixture(t);await writeFile(c.store.path(c.record.operationId),'{}',{mode:0o600});
@@ -44,4 +48,17 @@ test('semantic log phases never transmit arbitrary source, credential or log tex
  assert.equal(logPhase('private data without known progress markers'),'executing');
  assert.equal(logPhase('BEGIN BUILD macOS'),'building');
  assert.equal(logPhase('Ran 6 tests in 0.1s'),'testing');
+});
+
+test('failed completion refreshes partial steps and disables stopping without inventing success',async t=>{
+ const c=await fixture(t);await c.monitor();
+ const r=await c.store.get(c.record.operationId);r.state='failed';r.totalSteps=2;r.steps=[{name:'first',state:'passed'},{name:'second',state:'failed'}];await c.store.save(r);await c.store.release(c.record.operationId,c.record.digest);
+ const task=(await c.monitor()).tasks[0];assert.equal(task.status,'failed');assert.equal(task.completedSteps,1);assert.equal(task.totalSteps,2);assert.equal(task.canStop,false);
+});
+test('completion retention starts at first observed completion and expires at two minutes',async t=>{
+ const c=await fixture(t);let clock=Date.now();
+ const monitor=createTaskMonitor({parent:c.parent,bindings:()=>({[c.binding.projectKey]:c.binding}),grants:()=>({projects:{}}),health:async()=>({state:'ready'}),now:()=>clock});
+ await monitor();clock+=10000;
+ const r=await c.store.get(c.record.operationId);r.state='passed';await c.store.save(r);await c.store.release(c.record.operationId,c.record.digest);
+ assert.equal((await monitor()).tasks.length,1);clock+=119999;assert.equal((await monitor()).tasks.length,1);clock+=1;assert.equal((await monitor()).tasks.length,0);
 });

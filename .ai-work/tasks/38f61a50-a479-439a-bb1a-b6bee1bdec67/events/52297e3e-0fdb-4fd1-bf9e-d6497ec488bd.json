@@ -1,0 +1,29 @@
+{
+  "schema_version": 2,
+  "event_id": "52297e3e-0fdb-4fd1-bf9e-d6497ec488bd",
+  "task_id": "38f61a50-a479-439a-bb1a-b6bee1bdec67",
+  "event_type": "validation_recorded",
+  "occurred_at": "2026-11-29T11:49:05.163878+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "150cc43a"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": null,
+  "message": "User screenshot exposed completed status mixed with cached canStop=true and0/1. Terminal rows now rebuild from final receipt, disable stopping, and retain for2min from first observed completion. Native client independently rejects completed stop actions.13 monitor/stop regressions passed; native build and rendered real final Clip receipt show completed1/1 and no Stop button even with a stale true canStop fixture. No product task re-executed.",
+  "changes": {
+    "status": {
+      "from": null,
+      "to": "validation"
+    }
+  },
+  "evidence": [
+    {
+      "type": "document",
+      "path": "desktop/task-monitor/README.md"
+    }
+  ],
+  "supersedes_event_id": null
+}

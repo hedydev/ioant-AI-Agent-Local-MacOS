@@ -99,14 +99,15 @@ export function createTaskMonitor({parent=PRIVATE_ROOT,bindings=registeredProjec
     const canStop=ref.kind==='execution'&&status==='running'&&r.input?.workspace_mode==='current'&&
      r.input?.action==='repository_task'&&!r.lifecycle&&!r.lifecycleApproval&&r.input?.task_file!==ALICE_RESTART_TASK&&Number.isSafeInteger(r.steps?.at(-1)?.processId);
     const row={...baseRow(r,ref.project,ref.kind,names[ref.project]),...extra,status,canStop};
-    rows.push(row);watched.set(key,{...ref,row,seenAt:now()});
+    rows.push(row);watched.set(key,{...ref,row});
    }catch{warnings.push('receipt');rows.push({id:key,operationId:ref.id,project:ref.project,projectName:names[ref.project],kind:ref.kind,titleKey:'task',status:'attention',reason:'receipt_unavailable',completedSteps:0});}
   }
   // Only remember tasks observed during this app session. Old unleased running
   // receipts and historical review items cannot masquerade as current work.
   for(const [key,ref] of watched){
    if(active.has(key))continue;
-   if(now()-ref.seenAt>120000){watched.delete(key);continue;}
+   ref.terminalObservedAt??=now();
+   if(now()-ref.terminalObservedAt>=120000){watched.delete(key);continue;}
    try{
     const r=ref.kind==='execution'?await new ProjectExecutionStore(bs[ref.project],{parent}).get(ref.id):JSON.parse(await privateRead(join(parent,'direct-computer-'+ref.project,ref.id+'.json'),32768));
     let status=r.state==='finished'?r.result?.state:r.state;
@@ -114,7 +115,12 @@ export function createTaskMonitor({parent=PRIVATE_ROOT,bindings=registeredProjec
      const recovery=ref.kind==='execution'?await repositoryTaskRecoveryReceipt(new ProjectExecutionStore(bs[ref.project],{parent}),ref.id):null;
      status=recovery?.lockReleased?'reviewed':'attention';
     }
-    rows.push({...ref.row,status:status==='passed'||status==='returned'?'completed':status==='reviewed'?'reviewed':status==='attention'?'attention':'failed',finishedAt:r.finishedAt??r.result?.finishedAt??ref.row.lastActivityAt});
+    // Rebuild the entire projection from the final receipt. Carrying the live
+    // row forward preserves stale step counts and stop permissions.
+    rows.push({...baseRow(r,ref.project,ref.kind,names[ref.project]),
+     status:status==='passed'||status==='returned'?'completed':status==='reviewed'?'reviewed':status==='attention'?'attention':'failed',
+     reason:r.reason??(status==='attention'?ref.row.reason:null),canStop:false,
+     finishedAt:r.finishedAt??r.result?.finishedAt??ref.row.lastActivityAt});
    }catch{warnings.push('receipt');}
   }
   while(watched.size>20)watched.delete(watched.keys().next().value);

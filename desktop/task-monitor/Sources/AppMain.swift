@@ -134,7 +134,7 @@ final class PanelHost: NSHostingView<TaskPanel> {
         }
     }
     func requestStop(_ task: MonitorTask) {
-        guard model.stopping == nil else { return }
+        guard model.stopping == nil, task.isStoppable else { return }
         model.stopping = task.operationId; model.actionMessage = nil
         let project = task.id.split(separator: ":").dropFirst().first.map(String.init) ?? ""
         helper(["inspect", project, task.operationId]) { [weak self] preview in
