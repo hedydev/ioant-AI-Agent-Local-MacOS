@@ -70,3 +70,13 @@ MCP源代码通过原Console的内存密钥重载Tunnel即可；不读取或恢�
 验证记录：74项队列/执行器/恢复定向检查和26项补充检查通过（包含重叠用例）。
 全量低并发回归1463/1465通过；未修改的Stage2反馈恢复及端到端夹具失败，
 未将全量描述为通过。原生客户端编译通过。
+
+## 实际部署核对
+
+源码提交`01bf0c2c9df4ebe76d2062fdcb8028ae319d3c7e`已推送，原Console内存密钥重载了Tunnel，
+新Tunnel PID80125 / MCP PID80130。实际云端project_actions返回capacity3、
+maxRunning1、maxWaiting2、waitTimeoutSeconds3600；当前idle、available3。
+未用生产任务做排队试验；序列化/容量/不可重放通过真实私有文件的隔离测试验证。
+更新后的原生应用已实际显示空闲且MCP连接正常。无Gateway、Ollama或Clip重启。
+全量中失败的Stage2反馈恢复文件单独复测5/5通过，端到端夹具的既有失败仍保留；
+没有将全量回归标成全部通过。

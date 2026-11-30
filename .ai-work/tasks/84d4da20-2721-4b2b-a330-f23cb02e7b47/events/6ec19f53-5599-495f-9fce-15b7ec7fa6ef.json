@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "event_id": "6ec19f53-5599-495f-9fce-15b7ec7fa6ef",
+  "task_id": "84d4da20-2721-4b2b-a330-f23cb02e7b47",
+  "event_type": "validation_recorded",
+  "occurred_at": "2026-11-30T15:05:19.170669+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "150cc43a"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": "01bf0c2c9df4ebe76d2062fdcb8028ae319d3c7e",
+  "message": "Published source and reloaded only Tunnel/MCP; actual cloud project_actions confirms capacity3/one running/two waiting, idle and available3. Updated native UI idle/MCP connected verified. Original Clip Agent timeout SHA unchanged; exact native lane released without replay. Full1463/1465; Stage2 feedback file isolated5/5. Awaiting user acceptance; no production queue test or business source edit.",
+  "changes": {},
+  "evidence": [
+    {
+      "type": "document",
+      "path": "docs/PROJECT_TASK_QUEUE_20261130.md"
+    }
+  ],
+  "supersedes_event_id": null
+}
