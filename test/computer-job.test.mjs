@@ -96,3 +96,17 @@ test('queue snapshot reads reservations without running a model, claiming slots 
  assert.equal(x.admittedJobs,1);assert.equal(x.waitingReservations,0);assert.equal(x.activeOrUnsettled,true);assert.equal(JSON.stringify(x).includes(slot.token),false);
  await f.lane.release(slot,{active:true});assert.equal((await f.lane.snapshot()).state,'idle');
 });
+
+test('CLI deadline with null exit code reconciles only exact native terminal evidence',async t=>{
+ for(const settled of [true,false]){
+  const f=await fixture(t);await runComputerTask(input,{...f,launch:async()=>{}});let checks=0;
+  await runComputerJob(binding,input.operation_id,{...f,policy:async()=>true,residency:async()=>({state:'observed',models:[]}),perform:async()=>({terminal:false,result:{state:'inconclusive',reason:'agent_cli_timeout',cli:{exitCode:null,timedOut:true}}}),settlementSleep:async()=>{},settlement:async key=>{checks++;return {key,sessionId:'timeout-session',status:settled?'killed':'running',hasActiveRun:!settled,activeRunIds:settled?[]:['still-active'],updatedAt:Date.now()};}});
+  const result=await computerTaskResult({operation_id:input.operation_id},{store:f.store});assert.equal(checks,settled?1:3);assert.equal(result.state,'inconclusive');assert.equal(result.inferenceLaneHeld,!settled);
+ }
+});
+
+test('CLI timeout allows bounded native cleanup delay without invoking the task again',async t=>{
+ const f=await fixture(t);await runComputerTask(input,{...f,launch:async()=>{}});let checks=0,calls=0;
+ await runComputerJob(binding,input.operation_id,{...f,policy:async()=>true,residency:async()=>({state:'observed',models:[]}),perform:async()=>{calls++;return {terminal:false,result:{state:'inconclusive',reason:'agent_cli_timeout',cli:{exitCode:null,timedOut:true}}};},settlementSleep:async()=>{},settlement:async key=>{checks++;return {key,sessionId:'cleanup-session',status:checks===3?'killed':'running',hasActiveRun:checks!==3,activeRunIds:checks===3?[]:['active'],updatedAt:Date.now()};}});
+ const r=await computerTaskResult({operation_id:input.operation_id},{store:f.store});assert.equal(checks,3);assert.equal(calls,1);assert.equal(r.inferenceLaneHeld,false);assert.equal(r.state,'inconclusive');
+});

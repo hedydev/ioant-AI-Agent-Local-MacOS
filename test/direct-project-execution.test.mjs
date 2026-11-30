@@ -68,8 +68,10 @@ test('durable claims launch once, reject conflicts and serialize different IDs p
  const pair=await Promise.all([projectExecution('openclaw_project_execute',input(),opts),projectExecution('openclaw_project_execute',input(),opts)]);
  assert.equal(launches,1);assert.ok(pair.every(r=>r.state==='accepted'&&r.doNotRepeat));
  assert.equal((await projectExecution('openclaw_project_execute',{...input(),expected_commit:before},opts)).reason,'operation_id_conflict');
- assert.equal((await projectExecution('openclaw_project_execute',{...input(),operation_id:'different_operation_0002'},opts)).reason,'project_execution_busy');
- assert.equal(launches,1);
+ assert.equal((await projectExecution('openclaw_project_execute',{...input(),operation_id:'different_operation_0002'},opts)).state,'accepted');
+ assert.equal((await projectExecution('openclaw_project_execute',{...input(),operation_id:'different_operation_0003'},opts)).state,'accepted');
+ assert.equal((await projectExecution('openclaw_project_execute',{...input(),operation_id:'different_operation_0004'},opts)).reason,'project_execution_queue_full');
+ assert.equal(launches,3);
  const reboot=new ProjectExecutionStore(ctx.binding,{parent:ctx.store.parent});
  assert.equal((await reboot.get(input().operation_id)).state,'accepted');
 });
@@ -103,11 +105,13 @@ test('nonzero test exit is a failed receipt, and zero discovered tests cannot be
  }
  assert.equal(pythonTestEvidence('Ran 4 tests in 0.1s\nFAILED',0).passed,false);
 });
-test('timeout is inconclusive, retains the project lock and never launches another job',async t=>{
+test('timeout retains the project lock while later authorized work stays queued',async t=>{
  const ctx=await fixture(t);await projectExecution('openclaw_project_execute',input(),{...ctx,launch:async()=>{}});
  const run=runner(ctx,{timeout:true});await runRegisteredExecution(ctx.binding,input().operation_id,run.options);
  const r=await ctx.store.get(input().operation_id);assert.equal(r.state,'inconclusive');assert.equal(await ctx.store.owns(r.operationId,r.digest),true);
- assert.equal((await projectExecution('openclaw_project_execute',{...input(),operation_id:'different_operation_0002'},ctx)).reason,'project_execution_busy');
+ const queued=await projectExecution('openclaw_project_execute',{...input(),operation_id:'different_operation_0002'},{...ctx,launch:async()=>{}});
+ assert.equal(queued.state,'accepted');assert.equal(queued.phase,'queued');
+ assert.equal(await ctx.store.owns(r.operationId,r.digest),true);
 });
 test('failed process launch is durably blocked and does not keep an unstarted lease',async t=>{
  const ctx=await fixture(t);

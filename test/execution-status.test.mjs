@@ -9,16 +9,18 @@ async function fixture(t){
  const input={operation_id:'status_operation_0001',action:'repository_task',conversation_key:'status_conversation_0001',expected_commit:'a'.repeat(40),task_file:'.openclaw/tasks/check.json',workspace_mode:'current'};
  return {binding,store,input};
 }
-test('busy response names actual owner and historical busy reads reflect released lease',async t=>{
+test('full-queue response names actual owner and later reads expose freed capacity',async t=>{
  const c=await fixture(t);const options={...c,policy:async()=>({action:'repository_task'}),launch:async()=>{}};
  assert.equal((await currentExecutionStatus(c.store)).state,'idle');
  await projectExecution('openclaw_project_execute',c.input,options);
- const other={...c.input,operation_id:'status_operation_0002'};
- const busy=await projectExecution('openclaw_project_execute',other,options);
- assert.equal(busy.reason,'project_execution_busy');assert.equal(busy.currentExecution.operationId,c.input.operation_id);assert.equal(busy.currentExecution.state,'occupied');
+ await projectExecution('openclaw_project_execute',{...c.input,operation_id:'status_operation_0002'},options);
+ await projectExecution('openclaw_project_execute',{...c.input,operation_id:'status_operation_0003'},options);
+ const full={...c.input,operation_id:'status_operation_0004'};
+ const busy=await projectExecution('openclaw_project_execute',full,options);
+ assert.equal(busy.reason,'project_execution_queue_full');assert.equal(busy.currentExecution.operationId,c.input.operation_id);assert.equal(busy.currentExecution.state,'occupied');
  const r=await c.store.get(c.input.operation_id);await c.store.save({...r,state:'passed'});await c.store.release(r.operationId,r.digest);
- const old=await projectExecution('openclaw_project_result',{operation_id:other.operation_id},options);
- assert.equal(old.reason,'project_execution_busy');assert.equal(old.cached,true);assert.equal(old.currentExecution.state,'idle');
+ const old=await projectExecution('openclaw_project_result',{operation_id:full.operation_id},options);
+ assert.equal(old.reason,'project_execution_queue_full');assert.equal(old.cached,true);assert.equal(old.currentExecution.state,'queued');assert.equal(old.currentExecution.queue.available,1);
 });
 test('retained terminal timeout is review-required; malformed lease is never idle',async t=>{
  const {store,input}=await fixture(t);const {record}=await store.begin(input,'d'.repeat(64));

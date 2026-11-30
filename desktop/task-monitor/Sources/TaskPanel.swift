@@ -92,7 +92,7 @@ struct TaskPanel: View {
     private func taskCard(_ task: MonitorTask, now: Date) -> some View {
         let color = Theme.status(task.status)
         let isLive = task.status == "running"
-        let elapsedEnd = isLive ? now : statusDate(task.finishedAt ?? task.lastActivityAt) ?? now
+        let elapsedEnd = isLive || task.status == "queued" ? now : statusDate(task.finishedAt ?? task.lastActivityAt) ?? now
         let elapsed = statusDate(task.startedAt).map { shortDuration(elapsedEnd.timeIntervalSince($0)) }
         let quiet = statusDate(task.lastActivityAt).map { now.timeIntervalSince($0) } ?? 0
         return VStack(alignment: .leading, spacing: 9) {
@@ -105,13 +105,15 @@ struct TaskPanel: View {
                 }.foregroundStyle(color)
             }
             Text(task.title ?? t("task." + task.titleKey)).font(.system(size: 12, weight: .medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-            if task.status == "attention" {
-                Label(t(task.reason == "project_runner_exited" ? "runnerExited" : "retained"), systemImage: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(.orange).lineLimit(2)
+            if task.status == "queued", let position = task.queuePosition {
+                Text(position > 0 ? t("queuePosition") + " \(position)" : t("preparing")).font(.system(size: 11)).foregroundStyle(.secondary)
+            } else if task.status == "attention" {
+                Label(t(["agent_cli_timeout", "agent_run_timeout"].contains(task.reason ?? "") ? "agentTimeout" : task.reason == "project_runner_exited" ? "runnerExited" : "retained"), systemImage: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(.orange).lineLimit(2)
             } else if let step = language.step(task.step) {
                 Text(step).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
             }
             HStack(spacing: 8) {
-                if let elapsed { Text(t("elapsed") + " " + elapsed).monospacedDigit() }
+                if let elapsed { Text(t(task.status == "queued" ? "waitingElapsed" : "elapsed") + " " + elapsed).monospacedDigit() }
                 Spacer(minLength: 0)
                 if let total = task.totalSteps { Text("\(task.completedSteps)/\(total) " + t("steps")) }
                 else if task.completedSteps > 0 { Text("\(task.completedSteps) ✓") }

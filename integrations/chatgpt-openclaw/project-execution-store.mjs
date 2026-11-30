@@ -4,6 +4,7 @@ import {constants} from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {operationId} from './computer-task-store.mjs';
+import {RepositoryQueue} from './repository-queue.mjs';
 import {EXECUTION_PARENT} from './project-execution-policy.mjs';
 
 const FINAL=new Set(['passed','failed','blocked','inconclusive']);
@@ -72,12 +73,16 @@ export class ProjectExecutionStore{
    executor:'mcp_fixed_project_runner',modelInferenceInvoked:false,workerUsed:false};
   try{await writeFile(this.path(input.operation_id),JSON.stringify(record)+'\n',{mode:0o600,flag:'wx'});}
   catch(e){if(e.code==='EEXIST')return {created:false,record:await this.get(input.operation_id)};throw e;}
-  try{await writeFile(join(this.dir,'active.lock'),JSON.stringify({operationId:input.operation_id,digest}),{mode:0o600,flag:'wx'});}
-  catch(e){
-   if(e.code!=='EEXIST')throw e;
-   await this.save({...record,state:'blocked',reason:'project_execution_busy',finishedAt:new Date().toISOString()});
+  const queue=new RepositoryQueue(this);
+  await queue.settleExitedWaiters();
+  const reservation=await queue.reserve(record);
+  if(!reservation){
+   await this.save({...record,state:'blocked',reason:'project_execution_queue_full',finishedAt:new Date().toISOString()});
    return {created:false,record:await this.get(input.operation_id)};
   }
+  record.queue={slot:reservation.slot,token:reservation.token};record.phase='queued';
+  await this.save(record);
+  if(await queue.acquire(record)){record.phase='starting';await this.save(record);}
   return {created:true,record};
  }
  async save(record){
@@ -92,6 +97,8 @@ export class ProjectExecutionStore{
   const r=JSON.parse(await readFile(path,'utf8'));return r.operationId===id&&r.digest===digest;
  }
  async release(id,digest){
+  if(!await this.owns(id,digest))throw Error('execution_lock_conflict');
+  await new RepositoryQueue(this).drop(await this.get(id));
   if(!await this.owns(id,digest))throw Error('execution_lock_conflict');
   await unlink(join(this.dir,'active.lock'));
  }

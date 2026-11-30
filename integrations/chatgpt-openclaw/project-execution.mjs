@@ -17,13 +17,14 @@ import {ALICE_RESTART_TASK,PRIOR_DENIED_RESTART,aliceLifecycleApproval} from './
 import {lifecycleRecoveryReceipt} from './alice-lifecycle-recovery.mjs';
 import {reconciliationTool,reconcileProjectExecution} from './project-recovery.mjs';
 import {currentExecutionStatus} from './execution-status.mjs';
+import {RepositoryQueue,REPOSITORY_QUEUE_CAPACITY,REPOSITORY_QUEUE_WAIT_MS} from './repository-queue.mjs';
 
 const props={operation_id:{type:'string',pattern:'^[A-Za-z0-9][A-Za-z0-9_-]{7,79}$'}};
 export const executionTools=[{
  name:'openclaw_project_actions',description:'List locally enrolled fixed Git/test actions for this project. No model or command execution. Does not grant arbitrary shell access.',
  inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
 },{
- name:'openclaw_project_execute',description:'When normal conversation requires local execution, start one user-authorized enrolled task pinned to the exact full source commit. For repository_task, author and commit the task definition and scripts yourself; supply task_file. The user need not write JSON or relay terminal commands. repository_task defaults to workspace_mode=current: run committed entry scripts at the exact current HEAD in the existing directory, allowing local edits and detached HEAD without fetching, updating or switching branches. If the desired SHA differs, inspect and use a separately authorized repository_sync first. Only use isolated when the user explicitly requests a separate checkout. repository_fetch is a fixed model-free fetch for the enrolled origin/branch: works with local edits, needs no task file and leaves HEAD/worktree untouched. Use it to fetch before deciding how to integrate changes. repository_sync performs an exact-commit fast-forward of the original checkout, preserving non-overlapping tracked/untracked local edits and the current attached/detached state; overlap blocks without cleanup. Requires expected_commit, no task file or model. Requires local enrollment. Returns accepted quickly; poll project_result. repository_delete_branch directly deletes one explicitly user-authorized remote branch with expected_branch_commit as an exact ref lease, then verifies absence. No task file, model or clean worktree needed; never use computer_task for Git branch deletion. No raw shell commands, arbitrary host paths, model calls or browser Worker. Repository code runs as the current user, not in an OS sandbox. Never repeat uncertain work under a new operation ID.',
+ name:'openclaw_project_execute',description:'When normal conversation requires local execution, start one user-authorized enrolled task pinned to the exact full source commit. For repository_task, author and commit the task definition and scripts yourself; supply task_file. The user need not write JSON or relay terminal commands. repository_task defaults to workspace_mode=current: run committed entry scripts at the exact current HEAD in the existing directory, allowing local edits and detached HEAD without fetching, updating or switching branches. If the desired SHA differs, inspect and use a separately authorized repository_sync first. Only use isolated when the user explicitly requests a separate checkout. repository_fetch is a fixed model-free fetch for the enrolled origin/branch: works with local edits, needs no task file and leaves HEAD/worktree untouched. Use it to fetch before deciding how to integrate changes. repository_sync performs an exact-commit fast-forward of the original checkout, preserving non-overlapping tracked/untracked local edits and the current attached/detached state; overlap blocks without cleanup. Requires expected_commit, no task file or model. Requires local enrollment. Returns accepted quickly; poll project_result. Each project admits 3 fixed tasks total: 1 executing and 2 FIFO waiting in the current checkout, with a separate 1-hour wait limit. Queued source pins are rechecked before execution. A repeated operation ID is never replayed. repository_delete_branch directly deletes one explicitly user-authorized remote branch with expected_branch_commit as an exact ref lease, then verifies absence. No task file, model or clean worktree needed; never use computer_task for Git branch deletion. No raw shell commands, arbitrary host paths, model calls or browser Worker. Repository code runs as the current user, not in an OS sandbox. Never repeat uncertain work under a new operation ID.',
  inputSchema:{type:'object',properties:{...props,conversation_key:{type:'string',pattern:'^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$'},
   action:{type:'string',enum:['alice_mac_regression','repository_task','repository_fetch','repository_sync','repository_delete_branch']},
   branch:{type:'string',maxLength:160,description:'repository_delete_branch only: exact user-authorized remote branch. No model or local checkout mutation.'},
@@ -55,7 +56,7 @@ export function validExecutionInput(x){
 }
 function publicReceipt(r,cached=true){
  if(!r)return null;
- const {input,digest,...out}=r;
+ const {input,digest,queue,...out}=r;
  return {...out,action:input.action,expectedCommit:input.expected_commit,
   ...(input.task_file?{taskFile:input.task_file}:{}),conversationKey:input.conversation_key,cached:cached&&finalExecution(r.state),doNotRepeat:true};
 }
@@ -71,13 +72,14 @@ export async function projectExecution(name,args,{binding,store=new ProjectExecu
  policy=executionPolicy,launch=launchExecution,lifecycleApproval=aliceLifecycleApproval}={}){
  try{
   if(!args||typeof args!=='object'||Array.isArray(args))throw Error('invalid_project_execution_input');
-  const receipt=async(r,cached=true)=>({...publicReceipt(r,cached),...(r?.reason==='project_execution_busy'||r?.state==='running'?{currentExecution:await currentExecutionStatus(store)}:{})});
+  const receipt=async(r,cached=true)=>({...publicReceipt(r,cached),...(r?.queue?{queue:await new RepositoryQueue(store).snapshot()}:{}),...(['project_execution_busy','project_execution_queue_full'].includes(r?.reason)||r?.state==='running'?{currentExecution:await currentExecutionStatus(store)}:{})});
   if(name==='openclaw_project_reconcile')return await reconcileProjectExecution(args,{binding,store});
   if(name==='openclaw_project_inspect')return {...await inspectProjectRepository(args,{binding,policy}),currentExecution:await currentExecutionStatus(store)};
   if(name==='openclaw_project_actions'){
    if(Object.keys(args).length)throw Error('invalid_project_execution_input');
    const result=executionCatalog(binding,Boolean(await policy(binding)));
    result.inspectionTool='openclaw_project_inspect';
+   result.repositoryQueue={capacity:REPOSITORY_QUEUE_CAPACITY,maxRunning:1,maxWaiting:2,waitTimeoutSeconds:REPOSITORY_QUEUE_WAIT_MS/1000};
    result.currentExecution=await currentExecutionStatus(store);
    result.repositoryTaskRecovery={tool:'openclaw_project_reconcile',modes:['inspect','resolve'],modelInferenceRequired:false,independentOfProjectExecutionLock:true,originalReceiptPreserved:true,effectsVerified:false,resolveRequiresEffectsAcknowledgment:true};
    const generic=await policy(binding,{action:'repository_task'});
@@ -137,9 +139,11 @@ export async function projectExecution(name,args,{binding,store=new ProjectExecu
   try{await launch(binding,args.operation_id);}
   catch{
    await store.save({...claim.record,state:'blocked',reason:'project_runner_not_started',finishedAt:new Date().toISOString()});
-   await store.release(args.operation_id,digest);
+   const queue=new RepositoryQueue(store),active=await queue.active();
+   if(active?.operationId===args.operation_id&&active.digest===digest)await store.release(args.operation_id,digest);
+   else await queue.drop(claim.record);
    return publicReceipt(await store.get(args.operation_id));
   }
-  return publicReceipt(claim.record,false);
+  return {...publicReceipt(claim.record,false),queue:await new RepositoryQueue(store).snapshot()};
  }catch(e){return {state:'blocked',reason:/^[a-z_]+$/.test(e.message)?e.message:'project_execution_unavailable'};}
 }

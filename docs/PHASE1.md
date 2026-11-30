@@ -532,3 +532,18 @@ compiled app bundles and local verification reports remain outside Git. Existing
 full1448/1449 (known unchanged Stage2 feedback failure),59 focused and11 stop/monitor
 checks are retained as evidence; this publication does not restart any service or
 repeat business tasks. The delivered revision is available from main Git history.
+
+## 2026-11-30: three admitted fixed tasks and Agent CLI-timeout settlement
+
+User selected1 running+2 FIFO waiters per project in the existing checkout.
+See [queue and timeout contract](PROJECT_TASK_QUEUE_20261130.md). Existing active
+leases count toward capacity; waiting workers never replay claimed work. Waiting
+expires after1h without source execution; pinned commits/scripts are rechecked.
+Native Agent admission remains separately4 global/1 running. CLI null-exit
+timeouts now receive bounded exact native settlement checks and the UI preserves
+the recorded cause. Original Clip popup language probe was reviewed/killed/idle,
+its lane released with receipt preserved and no replay; actual MCP result confirms
+inferenceLaneHeld=false.74 focused and26 supplemental checks passed; low-concurrency
+full suite1463/1465, with unchanged Stage2 feedback recovery/e2e failures retained.
+Native client compiled. Deployment/catalog evidence is retained in private local
+reports; Git includes source/tests/docs/task events only. No Gateway/Ollama restart.

@@ -66,8 +66,8 @@ export function createTaskMonitor({parent=PRIVATE_ROOT,bindings=registeredProjec
   const [queue,transport]=await Promise.all([scheduler(parent,bs,{residency:async()=>null}),health()]);
   const active=new Map(),warnings=[];
   for(const lease of queue.repositories){
-   if(lease.state!=='held'||!valid(lease.operationId)||!bs[lease.project]){warnings.push('receipt');continue;}
-   active.set('execution:'+lease.project+':'+lease.operationId,{project:lease.project,id:lease.operationId,kind:'execution'});
+   if(!['held','queued'].includes(lease.state)||!valid(lease.operationId)||!bs[lease.project]){warnings.push('receipt');continue;}
+   active.set('execution:'+lease.project+':'+lease.operationId,{project:lease.project,id:lease.operationId,kind:'execution',queued:lease.state==='queued',queuePosition:lease.queuePosition,runnerExited:lease.runnerExited});
   }
   if(queue.native.state!=='observed')warnings.push('queue');
   for(const lease of [...queue.native.reservations,...(queue.native.active?[queue.native.active]:[])]){
@@ -80,25 +80,26 @@ export function createTaskMonitor({parent=PRIVATE_ROOT,bindings=registeredProjec
     const b=bs[ref.project];let r,status,extra={};
     if(ref.kind==='execution'){
      const store=new ProjectExecutionStore(b,{parent});r=await store.get(ref.id);if(!r)throw Error('receipt_missing');
-     const current=await currentExecutionStatus(store);
+     const current=ref.queued?{state:ref.runnerExited?'review_required':'queued',operationId:ref.id,reason:ref.runnerExited?'project_queue_runner_exited':null}:await currentExecutionStatus(store);
      // A completed release may race the scheduler's earlier lease snapshot.
      if(current.state==='idle')continue;
      if(current.operationId!==ref.id)throw Error('lease_changed');
-     status=current.state==='review_required'?'attention':current.state==='occupied'?(r.state==='accepted'?'queued':'running'):'attention';
+     status=current.state==='review_required'?'attention':current.state==='queued'?'queued':current.state==='occupied'?(r.state==='accepted'?'queued':'running'):'attention';
      extra={...await logActivity(store,ref.id),reason:current.reason??null};
     }else{
      r=JSON.parse(await privateRead(join(parent,'direct-computer-'+ref.project,ref.id+'.json'),32768));
      if(r.operationId!==ref.id)throw Error('receipt_mismatch');
      const isActive=queue.native.active?.project===ref.project&&queue.native.active?.operationId===ref.id;
      status=r.state==='finished'?'attention':isActive?'running':'queued';
-     if(isActive&&Number.isSafeInteger(r.runnerPid)){
+     if(r.state==='finished')extra.reason=r.result?.reason??'native_outcome_requires_review';
+     if(isActive&&r.state!=='finished'&&Number.isSafeInteger(r.runnerPid)){
       try{process.kill(r.runnerPid,0);}catch(e){if(e.code==='ESRCH'){status='attention';extra.reason='project_runner_exited';}else throw e;}
      }
      extra.phaseKey='computer';
     }
     const canStop=ref.kind==='execution'&&status==='running'&&r.input?.workspace_mode==='current'&&
      r.input?.action==='repository_task'&&!r.lifecycle&&!r.lifecycleApproval&&r.input?.task_file!==ALICE_RESTART_TASK&&Number.isSafeInteger(r.steps?.at(-1)?.processId);
-    const row={...baseRow(r,ref.project,ref.kind,names[ref.project]),...extra,status,canStop};
+    const row={...baseRow(r,ref.project,ref.kind,names[ref.project]),...extra,status,canStop,queuePosition:ref.queuePosition??(status==='queued'?0:null)};
     rows.push(row);watched.set(key,{...ref,row});
    }catch{warnings.push('receipt');rows.push({id:key,operationId:ref.id,project:ref.project,projectName:names[ref.project],kind:ref.kind,titleKey:'task',status:'attention',reason:'receipt_unavailable',completedSteps:0});}
   }
@@ -118,8 +119,8 @@ export function createTaskMonitor({parent=PRIVATE_ROOT,bindings=registeredProjec
     // Rebuild the entire projection from the final receipt. Carrying the live
     // row forward preserves stale step counts and stop permissions.
     rows.push({...baseRow(r,ref.project,ref.kind,names[ref.project]),
-     status:status==='passed'||status==='returned'?'completed':status==='reviewed'?'reviewed':status==='attention'?'attention':'failed',
-     reason:r.reason??(status==='attention'?ref.row.reason:null),canStop:false,
+     status:status==='passed'||status==='returned'?'completed':status==='reviewed'?'reviewed':status==='attention'||status==='inconclusive'?'attention':'failed',
+     reason:r.reason??r.result?.reason??(status==='attention'?ref.row.reason:null),canStop:false,
      finishedAt:r.finishedAt??r.result?.finishedAt??ref.row.lastActivityAt});
    }catch{warnings.push('receipt');}
   }

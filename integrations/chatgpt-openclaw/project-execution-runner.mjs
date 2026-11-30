@@ -84,7 +84,7 @@ export async function runRegisteredExecution(binding,operationId,{store,policyLo
  try{
   policy=await policyLoad(binding,{action:record.input.action});
   if(!policy||record.input.action!==policy.action)throw Error('project_action_not_enabled');
-  record.state='running';record.runnerPid=process.pid;record.startedAt=new Date().toISOString();await save();
+  record.state='running';record.phase='running';record.runnerPid=process.pid;record.startedAt=new Date().toISOString();await save();
   const fetchOnly=record.input.action==='repository_fetch',syncOnly=record.input.action==='repository_sync',deleteOnly=record.input.action==='repository_delete_branch';
   const readOptions={command:(file,args,options)=>command(file,args,{...options,env:{...executionEnvironment(),GIT_OPTIONAL_LOCKS:'0'}}),allowDirty:true,requireRegisteredBranch:false,requireIdle:!fetchOnly};
   const isolated=record.input.action==='repository_task'&&record.input.workspace_mode==='isolated';

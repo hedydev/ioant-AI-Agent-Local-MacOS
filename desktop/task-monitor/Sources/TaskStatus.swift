@@ -20,6 +20,7 @@ struct MonitorTask: Decodable, Identifiable {
     let canStop: Bool?
     let stepStartedAt: String?
     let budgetSeconds: Double?
+    let queuePosition: Int?
     var isStoppable: Bool { status == "running" && canStop == true }
 }
 struct MonitorSnapshot: Decodable {

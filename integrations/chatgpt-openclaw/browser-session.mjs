@@ -10,6 +10,7 @@ import {executionEnvironment} from './project-execution-command.mjs';
 import {ComputerTaskStore,operationId} from './computer-task-store.mjs';
 import {EXECUTION_PARENT} from './project-execution-policy.mjs';
 import {EXECUTION_HISTORY_LIMIT} from './project-execution-store.mjs';
+import {REPOSITORY_QUEUE_CAPACITY,REPOSITORY_QUEUE_WAIT_MS} from './repository-queue.mjs';
 import {loadWorkspaceAccess} from './workspace-access.mjs';
 const exec=promisify(execFile);
 export async function browserSessionCommand(action){
@@ -34,7 +35,7 @@ export async function openclawCapabilities(input,{load=loadWorkspaceAccess,statu
  const checks=await Promise.allSettled([load(),status(),residency(),laneStatus()]);
  const access=checks[0].status==='fulfilled'?checks[0].value:null;
  return {state:'capabilities',readOnly:true,modelInferenceInvoked:false,
-  repositoryTasks:{implemented:true,workspaceAccessConfigured:!!access,projectConnectForNewRepositories:true,
+  repositoryTasks:{implemented:true,queue:{capacity:REPOSITORY_QUEUE_CAPACITY,maxRunning:1,maxWaiting:2,waitTimeoutSeconds:REPOSITORY_QUEUE_WAIT_MS/1000},workspaceAccessConfigured:!!access,projectConnectForNewRepositories:true,
    executionHistory:{hotLimit:EXECUTION_HISTORY_LIMIT,archiveLookupVersion:1,archiveControl:'local_console',retainsOperationClaims:true},
    workspaceModes:['current','in_place','isolated'],defaultWorkspaceMode:'current',execution:'deterministic_async',
    catalogRequirement:'If project_execute has no workspace_mode parameter, refresh the plugin tools; verify current mode is present; never create a separate checkout unless the user explicitly requests one.',

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,realpath,chmod,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,realpath,chmod,rm,writeFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createTaskMonitor,logPhase} from '../console/task-monitor.mjs';
@@ -61,4 +61,13 @@ test('completion retention starts at first observed completion and expires at tw
  await monitor();clock+=10000;
  const r=await c.store.get(c.record.operationId);r.state='passed';await c.store.save(r);await c.store.release(c.record.operationId,c.record.digest);
  assert.equal((await monitor()).tasks.length,1);clock+=119999;assert.equal((await monitor()).tasks.length,1);clock+=1;assert.equal((await monitor()).tasks.length,0);
+});
+
+test('finished Agent timeout displays its recorded cause rather than expected runner exit',async t=>{
+ const c=await fixture(t),id='agent_timeout_ui_0001',inference=join(c.parent,'mcp-local-inference'),computer=join(c.parent,'direct-computer-'+c.binding.projectKey);
+ await mkdir(inference,{mode:0o700});await mkdir(computer,{mode:0o700});
+ const reservation={project:c.binding.projectKey,operationId:id,at:new Date().toISOString(),slot:0};
+ for(const name of ['slot-0.json','active.json'])await writeFile(join(inference,name),JSON.stringify(reservation),{mode:0o600});
+ await writeFile(join(computer,id+'.json'),JSON.stringify({operationId:id,state:'finished',phase:'agent_running',runnerPid:99999999,startedAt:new Date().toISOString(),finishedAt:new Date().toISOString(),result:{state:'inconclusive',reason:'agent_cli_timeout'}}),{mode:0o600});
+ const row=(await c.monitor()).tasks.find(r=>r.kind==='computer');assert.equal(row.status,'attention');assert.equal(row.reason,'agent_cli_timeout');assert.equal(row.canStop,false);
 });

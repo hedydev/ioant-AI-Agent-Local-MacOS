@@ -140,3 +140,11 @@ operation IDs still apply. Read original receipts and reconcile an uncertain pre
 attempt before submitting another delete. A failed/unknown push is not auto-retried.
 This action requires the upgraded MCP process and actual refreshed execute schema;
 source/tests do not prove cloud catalog rollout. See DELETE_BRANCH_CHECKPOINT_20261106.md.
+
+## 每项目三名额固定队列（2026-11-30）
+
+当前契约为每项目最多接收3项：1项执行、2项FIFO排队。排队上限1小时，
+脚本执行时限另计。第4项返回project_execution_queue_full；不自动重试被拒绝的ID。
+排队开始前重新校验commit与入口脚本；如果前一任务改变了版本，不擅自切回旧版。
+当前操作结果不确定时保留锁，后续任务继续等待安全恢复或各自等待超时。
+参见[队列与超时恢复说明](PROJECT_TASK_QUEUE_20261130.md)。

@@ -3,7 +3,7 @@ export const TASK_TABS=['running','queued','attention','history'];
 export function taskBucket(row){
  if(row.inferenceLaneHeld||row.state==='inconclusive'||row.orphanedLease)return 'attention';
  if(row.kind==='computer'&&row.asynchronous===false&&['started','accepted','running'].includes(row.state))return 'attention';
- if(row.kind==='computer'&&['accepted','started','running'].includes(row.state)&&row.phase==='queued')return 'queued';
+ if(['accepted','started','running'].includes(row.state)&&row.phase==='queued')return 'queued';
  if(['accepted','started','running'].includes(row.state))return 'running';
  return 'history';
 }

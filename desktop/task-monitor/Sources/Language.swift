@@ -8,8 +8,10 @@ import Foundation
     func text(_ key: String) -> String { (code == "en" ? Self.en : Self.zh)[key] ?? Self.en[key] ?? key }
     static let zh = [
         "longTask": "任务已持续运行 30 分钟以上", "overBudget": "已超过本步骤时限，请检查或停止", "quietAlert": "已超过 5 分钟没有新日志", "step.full_regression": "运行完整回归检查",
-        "stop": "停止任务…", "stopping": "正在停止…", "stopConfirm": "停止这个任务？", "stopExplain": "先尝试正常停止；3 秒后仍未退出时，强制结束能确认属于该任务的进程。已产生的文件或远端操作不会自动回滚。", "continue": "继续执行", "stopNow": "停止任务", "stopDone": "任务已停止，结果未确认", "stopReview": "进程已停止，执行状态仍需核查", "stopUnavailable": "现在无法安全停止；任务可能已结束、步骤已变化，或进程归属不明确。请打开控制台检查。", "notice": "任务提示", "autoShow": "异常时显示浮窗",
+        "stop": "停止任务…", "stopping": "正在停止…", "stopConfirm": "停止这个任务？", "stopExplain": "先尝试正常停止；3 秒后仍未退出时，强制结束能确认属于该任务的进程。已产生的文件或远端操作不会自动回滚。其他排队任务不会被取消。", "continue": "继续执行", "stopNow": "停止任务", "stopDone": "任务已停止，结果未确认", "stopReview": "进程已停止，执行状态仍需核查", "stopUnavailable": "现在无法安全停止；任务可能已结束、步骤已变化，或进程归属不明确。请打开控制台检查。", "notice": "任务提示", "autoShow": "异常时显示浮窗",
         "recentEnd": "结束记录保留 2 分钟，完整历史见控制台",
+        "waitingElapsed": "已等待", "queuePosition": "项目排队位置", "preparing": "准备执行",
+        "agentTimeout": "本地 Agent 调用超时，结果待核查",
         "app": "OpenClaw 任务", "idle": "当前没有任务在执行", "idleDetail": "有新任务时会自动出现在这里。",
         "connecting": "正在读取本机状态…", "offline": "任务监视器已断开", "stale": "状态暂未更新", "staleDetail": "上次状态已过期，暂时无法确认当前进展。",
         "retry": "重新连接", "console": "打开控制台", "hide": "隐藏浮窗", "show": "显示任务浮窗", "quit": "退出任务浮窗", "collapse": "收起", "expand": "展开",
@@ -24,8 +26,10 @@ import Foundation
     ]
     static let en = [
         "longTask": "Task has been running for over 30 minutes", "overBudget": "Step deadline exceeded; check or stop", "quietAlert": "No new logs for over 5 minutes", "step.full_regression": "Run full regression checks",
-        "stop": "Stop task…", "stopping": "Stopping…", "stopConfirm": "Stop this task?", "stopExplain": "First request a normal stop. After 3 seconds, force-quit only verified task processes. Existing files and remote effects will not be rolled back.", "continue": "Keep running", "stopNow": "Stop task", "stopDone": "Task stopped; outcome unverified", "stopReview": "Processes stopped; execution still needs review", "stopUnavailable": "Cannot safely stop now. The task may have ended, changed steps, or lack verified process identity. Check the console.", "notice": "Task update", "autoShow": "Show window on interruption",
+        "stop": "Stop task…", "stopping": "Stopping…", "stopConfirm": "Stop this task?", "stopExplain": "First request a normal stop. After 3 seconds, force-quit only verified task processes. Existing files and remote effects will not be rolled back. Other queued tasks are not cancelled.", "continue": "Keep running", "stopNow": "Stop task", "stopDone": "Task stopped; outcome unverified", "stopReview": "Processes stopped; execution still needs review", "stopUnavailable": "Cannot safely stop now. The task may have ended, changed steps, or lack verified process identity. Check the console.", "notice": "Task update", "autoShow": "Show window on interruption",
         "recentEnd": "Shown for 2 minutes · full history in console",
+        "waitingElapsed": "Waiting", "queuePosition": "Project queue position", "preparing": "Preparing to start",
+        "agentTimeout": "Local Agent call timed out; outcome needs review",
         "app": "OpenClaw Tasks", "idle": "No tasks running", "idleDetail": "New tasks appear here automatically.",
         "connecting": "Reading local status…", "offline": "Task monitor disconnected", "stale": "Status is out of date", "staleDetail": "The last snapshot is stale. Current progress is unconfirmed.",
         "retry": "Reconnect", "console": "Open console", "hide": "Hide window", "show": "Show task window", "quit": "Quit task window", "collapse": "Collapse", "expand": "Expand",

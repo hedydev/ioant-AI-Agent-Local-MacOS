@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "event_id": "2e2139db-f742-4614-8349-9822674bacd4",
+  "task_id": "60e9d362-5b6f-40bd-a48f-0886388e9c31",
+  "event_type": "task_created",
+  "occurred_at": "2026-11-30T14:51:55.148188+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "150cc43a"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": null,
+  "message": "User selected one running plus two queued tasks per project; separately reported Clip Agent timeout warning. Work preserves business source and never replays uncertain operations.",
+  "changes": {
+    "status": {
+      "from": null,
+      "to": "in_progress"
+    }
+  },
+  "evidence": [],
+  "supersedes_event_id": null
+}
