@@ -547,3 +547,30 @@ inferenceLaneHeld=false.74 focused and26 supplemental checks passed; low-concurr
 full suite1463/1465, with unchanged Stage2 feedback recovery/e2e failures retained.
 Native client compiled. Deployment/catalog evidence is retained in private local
 reports; Git includes source/tests/docs/task events only. No Gateway/Ollama restart.
+
+## 2026-12-01: uncertain project binding recovery
+
+See [workspace connection recovery](WORKSPACE_CONNECT_RECOVERY_20261201.md).
+Reviewed local recovery adopts only an existing independently configured Agent,
+preserves the original receipt/config backup, adds the missing project grant and
+releases its exact registration lock. Same-ID MCP reads expose a verified recovery
+overlay; uncertain actions are never replayed. Native configuration phase journals
+and bounded command/readback budgets improve subsequent diagnosis. Media-engine's
+original binding was recovered and actual MCP inspection confirms clean/idle.
+Scope is MCP only; no media runtime/plugin/Clip implementation is included.
+
+## 2026-12-01: floating monitor Ollama status
+
+The installed native task panel now displays configured-engine availability,
+loaded model names and aggregate model-resident GiB using the existing read-only
+Ollama ps probe. Unknown/expired data never appears as a confirmed zero. Loaded
+models are not labelled as active inference.41 focused tests and native compilation
+passed; the installed window was observed showing ready/no model,0.0GiB and MCP
+connected. See the native monitor README for exact scope and polling behavior.
+
+Validation for this delivery:41/41 focused checks passed and the native app built
+and ran. Full suite at concurrency2:1475/1479 passed. Four failures were in
+unchanged Stage2 feedback recovery, initialization, loop e2e and Guard mock-browser
+flows. Serial isolated rerun of those files:14/15 passed; only the previously known
+`chatgpt-loop-e2e` execution-count assertion remains failing. This is not a claim
+that the full suite passed. No Stage2 source/tests were modified for this delivery.

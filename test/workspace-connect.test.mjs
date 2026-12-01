@@ -34,6 +34,8 @@ test('uncertain native mutation retains lock and repeated requests only read the
  const options={...f.opts,provision:async(b,{onMutation})=>{calls++;await onMutation('native_config_write');throw Error('native_project_live_readback_pending');}};
  const r=await connectWorkspaceProject(f.input,options);assert.equal(r.state,'inconclusive');assert.equal(r.configurationMayHaveChanged,true);
  assert.equal((await connectWorkspaceProject(f.input,options)).cached,true);assert.equal(calls,1);
+ const phases=(await readFile(f.opts.store.path(f.input.operation_id)+'.phases.jsonl','utf8')).trim().split('\n').map(JSON.parse);
+ assert.deepEqual(phases.map(p=>p.phase),['native_config_write']);
  assert.equal((await connectWorkspaceProject({...f.input,operation_id:'connect_example_0002'},options)).reason,'workspace_connection_busy');
  assert.equal(Object.keys(readRepositoryTaskGrants(f.opts.grantPath).projects).length,0);
 });

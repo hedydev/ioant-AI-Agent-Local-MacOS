@@ -23,10 +23,17 @@ struct MonitorTask: Decodable, Identifiable {
     let queuePosition: Int?
     var isStoppable: Bool { status == "running" && canStop == true }
 }
+struct MonitorOllama: Decodable {
+    let state: String
+    let modelCount: Int?
+    let modelNames: [String]?
+    let residentBytes: Double?
+}
 struct MonitorSnapshot: Decodable {
     let schemaVersion: Int
     let at: String
     let transport: String?
+    let ollama: MonitorOllama?
     let tasks: [MonitorTask]?
     let counts: [String: Int]?
     let warnings: [String]?

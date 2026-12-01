@@ -61,6 +61,7 @@ struct TaskPanel: View {
                     if model.snapshot?.warnings?.isEmpty == false {
                         Label(t("receipt"), systemImage: "exclamationmark.triangle").font(.system(size: 10)).foregroundStyle(.orange)
                     }
+                    ollamaStatus(stale: stale)
                     Divider().opacity(0.55)
                     HStack {
                         Circle().fill(transportColor).frame(width: 5, height: 5)
@@ -74,6 +75,27 @@ struct TaskPanel: View {
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
             .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
         }
+    }
+    private func ollamaStatus(stale: Bool) -> some View {
+        let engine = model.snapshot?.ollama
+        let available = !stale && model.connected && engine?.state != "unavailable" && engine != nil
+        let key = !available ? "ollamaUnknown" : engine?.state == "loaded" ? "ollamaLoaded" : "ollamaReady"
+        let memory = available ? engine?.residentBytes : nil
+        let memoryText = memory.map { String(format: "%.1f GiB", $0 / 1_073_741_824) } ?? "—"
+        let names = engine?.modelNames?.joined(separator: ", ") ?? ""
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Circle().fill(available ? Color.green : Color.orange).frame(width: 5, height: 5)
+                Text("Ollama · " + t(key)).lineLimit(1)
+                Spacer(minLength: 4)
+                Text(t("ollamaMemory") + " " + memoryText).monospacedDigit()
+            }
+            if available && !names.isEmpty {
+                Text(names).lineLimit(1).truncationMode(.middle).help(names)
+            }
+        }
+        .font(.system(size: 10)).foregroundStyle(.secondary)
+        .help(t("ollamaScope"))
     }
     private var transportKey: String {
         switch model.snapshot?.transport { case "ready": return "transportReady"; case "stale", "degraded", "starting": return "transportStale"; default: return "transportOffline" }

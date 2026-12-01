@@ -7,6 +7,7 @@ import Foundation
     init() { code = UserDefaults.standard.string(forKey: "language") ?? "zh" }
     func text(_ key: String) -> String { (code == "en" ? Self.en : Self.zh)[key] ?? Self.en[key] ?? key }
     static let zh = [
+        "ollamaUnknown": "状态待确认", "ollamaLoaded": "已加载模型", "ollamaReady": "就绪 · 无模型", "ollamaMemory": "模型内存", "ollamaScope": "Ollama 报告的模型驻留内存，不含全部进程开销；已加载不代表正在推理。状态过期时不展示旧数值。",
         "longTask": "任务已持续运行 30 分钟以上", "overBudget": "已超过本步骤时限，请检查或停止", "quietAlert": "已超过 5 分钟没有新日志", "step.full_regression": "运行完整回归检查",
         "stop": "停止任务…", "stopping": "正在停止…", "stopConfirm": "停止这个任务？", "stopExplain": "先尝试正常停止；3 秒后仍未退出时，强制结束能确认属于该任务的进程。已产生的文件或远端操作不会自动回滚。其他排队任务不会被取消。", "continue": "继续执行", "stopNow": "停止任务", "stopDone": "任务已停止，结果未确认", "stopReview": "进程已停止，执行状态仍需核查", "stopUnavailable": "现在无法安全停止；任务可能已结束、步骤已变化，或进程归属不明确。请打开控制台检查。", "notice": "任务提示", "autoShow": "异常时显示浮窗",
         "recentEnd": "结束记录保留 2 分钟，完整历史见控制台",
@@ -25,6 +26,7 @@ import Foundation
         "step.verify_core_and_apple_builds": "验证核心代码与 Apple 平台构建", "step.activate_mac": "安装并启动 Mac 应用", "step.validate": "执行项目验证", "step.build": "编译与构建", "step.fetch": "获取远端代码", "step.fast_forward": "同步本地版本"
     ]
     static let en = [
+        "ollamaUnknown": "Unconfirmed", "ollamaLoaded": "Models loaded", "ollamaReady": "Ready · no model", "ollamaMemory": "Models", "ollamaScope": "Engine-reported loaded-model memory, excluding other process overhead. Loaded does not mean inference is running. Stale readings are hidden.",
         "longTask": "Task has been running for over 30 minutes", "overBudget": "Step deadline exceeded; check or stop", "quietAlert": "No new logs for over 5 minutes", "step.full_regression": "Run full regression checks",
         "stop": "Stop task…", "stopping": "Stopping…", "stopConfirm": "Stop this task?", "stopExplain": "First request a normal stop. After 3 seconds, force-quit only verified task processes. Existing files and remote effects will not be rolled back. Other queued tasks are not cancelled.", "continue": "Keep running", "stopNow": "Stop task", "stopDone": "Task stopped; outcome unverified", "stopReview": "Processes stopped; execution still needs review", "stopUnavailable": "Cannot safely stop now. The task may have ended, changed steps, or lack verified process identity. Check the console.", "notice": "Task update", "autoShow": "Show window on interruption",
         "recentEnd": "Shown for 2 minutes · full history in console",

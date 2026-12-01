@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "event_id": "a8bbe8e2-abcb-4353-989a-8d00bb309ad2",
+  "task_id": "f225881b-4784-42aa-95f2-38b900e1f7fc",
+  "event_type": "validation_recorded",
+  "occurred_at": "2026-12-01T06:45:50.774586+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "150cc43a"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": "dcde0193542a0f7aa9533bf131fb8f3c21049594",
+  "message": "Final focused41/41 and native build/runtime verification passed. Full regression1475/1479; serial rerun of the four unchanged failing Stage2 files14/15, leaving the known loop e2e assertion. Actual MCP original operation returns cached connected/recovered and repository idle. No Stage2 edits or production replay. User-authorized code/documentation delivery proceeds with this limitation recorded; no human acceptance claimed.",
+  "changes": {},
+  "evidence": [
+    {
+      "type": "document",
+      "path": "docs/PHASE1.md"
+    }
+  ],
+  "supersedes_event_id": null
+}

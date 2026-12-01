@@ -1,0 +1,28 @@
+{
+  "schema_version": 2,
+  "event_id": "c75738bf-d719-464b-be4a-2f757aa184a6",
+  "task_id": "f225881b-4784-42aa-95f2-38b900e1f7fc",
+  "event_type": "validation_recorded",
+  "occurred_at": "2026-12-01T06:39:54.327324+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "150cc43a"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": "dcde0193542a0f7aa9533bf131fb8f3c21049594",
+  "message": "Added read-only Ollama availability, loaded models and resident-model GiB in native floating panel. Unknown/stale memory is hidden.41 focused tests and native build passed; installed running window verified. Validation recorded; no human acceptance or task completion claimed.",
+  "changes": {},
+  "evidence": [
+    {
+      "type": "document",
+      "path": "desktop/task-monitor/README.md"
+    },
+    {
+      "type": "document",
+      "path": "test/task-monitor-ollama.test.mjs"
+    }
+  ],
+  "supersedes_event_id": null
+}

@@ -39,7 +39,8 @@ export async function nativeConfigCommand(args,input){
  return new Promise((ok,bad)=>{
   let output='',oversized=false;
   const child=spawn(CLI,args,{env:executionEnvironment(),stdio:['pipe','pipe','pipe'],shell:false});
-  const timer=setTimeout(()=>{child.kill('SIGTERM');bad(Error('native_config_outcome_unknown'));},20000);
+  // Config CLI startup/write can exceed 20s; timeout still means unknown, never retry.
+  const timer=setTimeout(()=>{child.kill('SIGTERM');bad(Error('native_config_outcome_unknown'));},args[0]==='gateway'?60000:120000);
   child.stdout.on('data',chunk=>{output+=chunk;if(Buffer.byteLength(output)>2097152){oversized=true;child.kill('SIGTERM');}});
   child.stderr.resume();
   child.once('error',()=>{clearTimeout(timer);bad(Error('native_config_unavailable'));});
@@ -79,7 +80,9 @@ export async function provisionProjectAgent(binding,{configPath=CONFIG,agentRoot
  await onMutation('native_config_write');
  await command(['config','patch','--stdin'],patch);
  const expected=structuredClone(before);expected.agents.entries[binding.agentId]=patch.agents.entries[binding.agentId];
+ await onMutation('native_disk_readback');
  verifyNativeProjectDiskConfig(await readPrivateJson(configPath),expected);
+ await onMutation('native_live_readback');
  const live=JSON.parse(await command(['gateway','call','config.get','--json']));
  verifyNativeProjectLiveConfig(live,binding,expected.agents.entries[binding.agentId]);
  return {nativeAgentCreated:true,toolsEnabled:fullProjectToolPolicy(expected.agents.entries[binding.agentId]),computerControlEnabled:fullProjectToolPolicy(expected.agents.entries[binding.agentId]),modelInferenceInvoked:false};

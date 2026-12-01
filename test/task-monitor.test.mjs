@@ -12,7 +12,7 @@ async function fixture(t){
  const {record}=await store.begin({operation_id:'monitor_validation_0001',action:'repository_task',workspace_mode:'current',task_file:'.openclaw/tasks/validate.json'},'d'.repeat(64));
  await store.save({...record,state:'running',runnerPid:process.pid,startedAt:new Date().toISOString(),steps:[{name:'build',capability:'script',state:'running',script:'scripts/build.sh'}]});
  await store.writeLog(record.operationId,'Compiling Core.swift\npassword=private-never-forward\n');
- const monitor=createTaskMonitor({parent,bindings:()=>({[binding.projectKey]:binding}),grants:()=>({projects:{[binding.projectKey]:{repo:'/fixture/ioant-Clip'}}}),health:async()=>({state:'ready'})});
+ const monitor=createTaskMonitor({ollama:async()=>({state:'ready',residentBytes:0,modelNames:[]}),parent,bindings:()=>({[binding.projectKey]:binding}),grants:()=>({projects:{[binding.projectKey]:{repo:'/fixture/ioant-Clip'}}}),health:async()=>({state:'ready'})});
  return {parent,binding,store,record,monitor};
 }
 test('current leases produce a compact live task with log activity, without prompts or raw logs',async t=>{
@@ -27,7 +27,7 @@ test('dead runner is attention, not endless running; resolved historical running
  await c.store.save({...await c.store.get(c.record.operationId),runnerPid:99999999});
  const s=await c.monitor();assert.equal(s.tasks[0].status,'attention');assert.equal(s.tasks[0].reason,'project_runner_exited');assert.equal(s.counts.running,0);
  await c.store.release(c.record.operationId,c.record.digest);
- const cold=createTaskMonitor({parent:c.parent,bindings:()=>({[c.binding.projectKey]:c.binding}),grants:()=>({projects:{}}),health:async()=>({state:'ready'})});
+ const cold=createTaskMonitor({ollama:async()=>({state:'ready',residentBytes:0,modelNames:[]}),parent:c.parent,bindings:()=>({[c.binding.projectKey]:c.binding}),grants:()=>({projects:{}}),health:async()=>({state:'ready'})});
  assert.deepEqual((await cold()).tasks,[]);assert.equal((await c.store.get(c.record.operationId)).state,'running');
 });
 test('observed completion remains visible briefly, without scanning or changing history',async t=>{
@@ -57,7 +57,7 @@ test('failed completion refreshes partial steps and disables stopping without in
 });
 test('completion retention starts at first observed completion and expires at two minutes',async t=>{
  const c=await fixture(t);let clock=Date.now();
- const monitor=createTaskMonitor({parent:c.parent,bindings:()=>({[c.binding.projectKey]:c.binding}),grants:()=>({projects:{}}),health:async()=>({state:'ready'}),now:()=>clock});
+ const monitor=createTaskMonitor({ollama:async()=>({state:'ready',residentBytes:0,modelNames:[]}),parent:c.parent,bindings:()=>({[c.binding.projectKey]:c.binding}),grants:()=>({projects:{}}),health:async()=>({state:'ready'}),now:()=>clock});
  await monitor();clock+=10000;
  const r=await c.store.get(c.record.operationId);r.state='passed';await c.store.save(r);await c.store.release(c.record.operationId,c.record.digest);
  assert.equal((await monitor()).tasks.length,1);clock+=119999;assert.equal((await monitor()).tasks.length,1);clock+=1;assert.equal((await monitor()).tasks.length,0);

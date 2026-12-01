@@ -1,5 +1,6 @@
 // Compact read-only status projection: inspect current leases, never scan history,
 // invoke models, start work, recover tasks, or expose task prompts/log contents.
+import {taskMonitorOllama} from './task-monitor-ollama.mjs';
 import {join} from 'node:path';
 import {open} from 'node:fs/promises';
 import {constants} from 'node:fs';
@@ -58,12 +59,13 @@ function baseRow(r,project,kind,name){
   totalSteps:Number.isInteger(r.totalSteps)?r.totalSteps:null,lastActivityAt:r.updatedAt??r.agentStartedAt??r.startedAt??null};
 }
 export function createTaskMonitor({parent=PRIVATE_ROOT,bindings=registeredProjectBindings,grants=readRepositoryTaskGrants,
- scheduler=readScheduler,health=()=>discoverHealth([HEALTH_FILE,LEGACY_HEALTH_FILE]),now=Date.now}={}){
+ scheduler=readScheduler,ollama=taskMonitorOllama,health=()=>discoverHealth([HEALTH_FILE,LEGACY_HEALTH_FILE]),now=Date.now}={}){
  const watched=new Map();let polling=null;
  const sample=async()=>{
   const bs=bindings(),gs=grants().projects;
   const names=Object.fromEntries(Object.values(bs).map(b=>[b.projectKey,(gs[b.projectKey]?.repo?.split('/').at(-1)??b.projectKey).replace(/^ioant[-_]/i,'').replace(/[-_]MacOS$/i,' · macOS')]));
-  const [queue,transport]=await Promise.all([scheduler(parent,bs,{residency:async()=>null}),health()]);
+  const [queue,transport,engine]=await Promise.all([scheduler(parent,bs,{residency:async()=>null}),health(),
+   Promise.resolve().then(ollama).catch(()=>({state:'unavailable',residentBytes:null,modelNames:[]}))]);
   const active=new Map(),warnings=[];
   for(const lease of queue.repositories){
    if(!['held','queued'].includes(lease.state)||!valid(lease.operationId)||!bs[lease.project]){warnings.push('receipt');continue;}
@@ -127,7 +129,7 @@ export function createTaskMonitor({parent=PRIVATE_ROOT,bindings=registeredProjec
   while(watched.size>20)watched.delete(watched.keys().next().value);
   const rank={attention:0,running:1,queued:2,failed:3,reviewed:4,completed:5};
   rows.sort((a,b)=>rank[a.status]-rank[b.status]||String(a.startedAt??'').localeCompare(String(b.startedAt??'')));
-  return {schemaVersion:1,at:new Date(now()).toISOString(),transport:transport.state,tasks:rows.slice(0,12),
+  return {schemaVersion:1,at:new Date(now()).toISOString(),transport:transport.state,ollama:engine,tasks:rows.slice(0,12),
    counts:Object.fromEntries(['running','queued','attention'].map(s=>[s,rows.filter(r=>r.status===s).length])),warnings:[...new Set(warnings)],readOnly:true};
  };
  return ()=>polling??(polling=sample().finally(()=>{polling=null;}));

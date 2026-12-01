@@ -1,5 +1,5 @@
 // One durable connection claim, one independent identity, additive local grants.
-import {writeFile,readFile,rename,unlink} from 'node:fs/promises';
+import {writeFile,readFile,rename,unlink,appendFile} from 'node:fs/promises';
 import {join,dirname} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
@@ -44,6 +44,9 @@ export async function connectWorkspaceProject(input,{
   claim=await store.begin(input.operation_id,digest);
   if(!claim.created){
    if(claim.record.digest!==digest)return outcome('blocked',{reason:'operation_id_conflict'});
+   const {recoveredWorkspaceConnection}=await import('./workspace-connect-recovery.mjs');
+   const recovered=await recoveredWorkspaceConnection(claim.record,{parent:store.parent,grantPath,store});
+   if(recovered)return {...recovered,cached:true};
    return claim.record.state==='finished'?{...claim.record.result,cached:true}:
     outcome('inconclusive',{reason:'connection_already_started_query_same_id',cached:true});
   }
@@ -71,7 +74,9 @@ export async function connectWorkspaceProject(input,{
     if((await inspect({binding})).state!=='ready')throw Error('existing_project_agent_not_ready');
    }else{
     if(!access.provisionAgents)throw Error('native_project_provisioning_not_enabled');
-    await provision(binding,{onMutation:async()=>{mutated=true;}});nativeAgentCreated=true;
+    await provision(binding,{onMutation:async phase=>{mutated=true;
+     await appendFile(store.path(input.operation_id)+'.phases.jsonl',JSON.stringify({phase,at:new Date().toISOString()})+'\n',{mode:0o600});
+    }});nativeAgentCreated=true;
    }
    if(!isDeepStrictEqual(readGrants(grantPath),before))throw Error('project_grants_changed_before_publish');
    const temp=join(dirname(grantPath),'.workspace-connect-'+randomUUID()+'.tmp');

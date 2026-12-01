@@ -1,0 +1,28 @@
+{
+  "schema_version": 2,
+  "event_id": "5cb3cfc5-8f44-40a5-a91d-ce4d3e37b57c",
+  "task_id": "586a6aa6-8b91-4c18-b61c-120999b3c343",
+  "event_type": "validation_recorded",
+  "occurred_at": "2026-12-01T06:39:54.322821+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "150cc43a"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": "dcde0193542a0f7aa9533bf131fb8f3c21049594",
+  "message": "Added reviewed recovery of an already-configured project Agent without repeating native setup. Recovered media-engine original operation, preserved receipt/config backup, released exact registration lock and verified real MCP currentExecution idle. Scope explicitly narrowed by user to MCP only; media-engine checkout is clean with no runtime/plugin/client implementation.",
+  "changes": {},
+  "evidence": [
+    {
+      "type": "document",
+      "path": "docs/WORKSPACE_CONNECT_RECOVERY_20261201.md"
+    },
+    {
+      "type": "document",
+      "path": "test/workspace-connect-recovery.test.mjs"
+    }
+  ],
+  "supersedes_event_id": null
+}
