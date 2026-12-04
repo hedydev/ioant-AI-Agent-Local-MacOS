@@ -18,9 +18,11 @@ struct MonitorTask: Decodable, Identifiable {
     let completedSteps: Int
     let totalSteps: Int?
     let canStop: Bool?
+    let canRecover: Bool?
     let stepStartedAt: String?
     let budgetSeconds: Double?
     let queuePosition: Int?
+    var isRecoverable: Bool { status == "attention" && kind == "execution" && canRecover == true }
     var isStoppable: Bool { status == "running" && canStop == true }
 }
 struct MonitorOllama: Decodable {

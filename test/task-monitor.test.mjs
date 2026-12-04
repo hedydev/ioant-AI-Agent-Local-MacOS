@@ -71,3 +71,21 @@ test('finished Agent timeout displays its recorded cause rather than expected ru
  await writeFile(join(computer,id+'.json'),JSON.stringify({operationId:id,state:'finished',phase:'agent_running',runnerPid:99999999,startedAt:new Date().toISOString(),finishedAt:new Date().toISOString(),result:{state:'inconclusive',reason:'agent_cli_timeout'}}),{mode:0o600});
  const row=(await c.monitor()).tasks.find(r=>r.kind==='computer');assert.equal(row.status,'attention');assert.equal(row.reason,'agent_cli_timeout');assert.equal(row.canStop,false);
 });
+test('recover button is limited to held interrupted fixed scripts and disappears after release',async t=>{
+ const c=await fixture(t),r=await c.store.get(c.record.operationId);
+ Object.assign(r,{state:'inconclusive',reason:'command_outcome_requires_review'});r.steps[0].timedOut=true;r.steps[0].state='inconclusive';await c.store.save(r);
+ const attention=(await c.monitor()).tasks[0];assert.equal(attention.status,'attention');assert.equal(attention.canRecover,true);assert.equal(attention.canStop,false);
+ await c.store.release(r.operationId,r.digest);const ended=(await c.monitor()).tasks[0];assert.equal(ended.canRecover,false);
+});
+test('Git and native Agent review cards cannot use fixed-script recovery',async t=>{
+ const c=await fixture(t),r=await c.store.get(c.record.operationId);r.state='inconclusive';r.reason='command_outcome_requires_review';r.input.action='repository_sync';r.steps[0].timedOut=true;await c.store.save(r);
+ assert.equal((await c.monitor()).tasks[0].canRecover,false);
+});
+test('resolved inconclusive receipt displays recovered outcome rather than another actionable blocker',async t=>{
+ const {createHash}=await import('node:crypto');const {readFile}=await import('node:fs/promises');
+ const c=await fixture(t),r=await c.store.get(c.record.operationId);r.state='inconclusive';r.reason='command_outcome_requires_review';r.steps[0].timedOut=true;r.steps[0].state='inconclusive';await c.store.save(r);await c.monitor();
+ const dir=join(c.store.dir,'task-reconciliation');await mkdir(dir,{mode:0o700});
+ const audit={operationId:r.operationId,originalDigest:r.digest,originalReceiptSha256:createHash('sha256').update(await readFile(c.store.path(r.operationId))).digest('hex'),decision:'reviewed_local_task_ended_effects_unverified',state:'resolved',lockReleased:true,effectsVerified:false,taskRepeated:false,originalReceiptPreserved:true,reconciledAt:new Date().toISOString()};
+ await writeFile(join(dir,r.operationId+'.json'),JSON.stringify(audit),{mode:0o600});await c.store.release(r.operationId,r.digest);
+ const final=(await c.monitor()).tasks[0];assert.equal(final.status,'reviewed');assert.equal(final.canRecover,false);assert.equal(final.canStop,false);
+});

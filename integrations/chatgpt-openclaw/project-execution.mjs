@@ -81,7 +81,7 @@ export async function projectExecution(name,args,{binding,store=new ProjectExecu
    result.inspectionTool='openclaw_project_inspect';
    result.repositoryQueue={capacity:REPOSITORY_QUEUE_CAPACITY,maxRunning:1,maxWaiting:2,waitTimeoutSeconds:REPOSITORY_QUEUE_WAIT_MS/1000};
    result.currentExecution=await currentExecutionStatus(store);
-   result.repositoryTaskRecovery={tool:'openclaw_project_reconcile',modes:['inspect','resolve'],modelInferenceRequired:false,independentOfProjectExecutionLock:true,originalReceiptPreserved:true,effectsVerified:false,resolveRequiresEffectsAcknowledgment:true};
+   result.repositoryTaskRecovery={tool:'openclaw_project_reconcile',modes:['inspect','resolve'],modelInferenceRequired:false,independentOfProjectExecutionLock:true,originalReceiptPreserved:true,effectsVerified:false,resolveRequiresEffectsAcknowledgment:true,acknowledgmentModes:['explicit_flag','fresh_review_digest_contract']};
    const generic=await policy(binding,{action:'repository_task'});
    if(generic?.action==='repository_task')result.actions.push({action:'repository_task',enabled:true,
     repository:generic.repository,branch:generic.branch,expectedCommitRequired:true,taskFileRequired:true,

@@ -1,3 +1,16 @@
+## Reviewed MCP and floating-window task recovery (2026-12-05)
+
+Read docs/REPOSITORY_TASK_RECOVERY_UI_20261205.md for the deployed recovery contract.
+Generic MCP inspect now binds the effects-unverified/no-replay acknowledgment into
+its fresh digest, so old-schema clients can resolve with their existing fields.
+An old digest cannot gain implicit acknowledgment; inspect again. If the LIVE
+inspect lacks resolveAcknowledgment, source is not loaded: reload only the MCP
+Tunnel through the existing console, retaining its in-memory key. Do not clean
+processes, replay tasks or delete locks to work around a schema error. Exact
+Apple-signed cwd-only DTServiceHub may be classified after all task groups end;
+it is never killed. The local task floating panel also offers a confirmed
+Check and release action. Original results/logs/assets remain unchanged.
+
 ## Reviewed download timeout recovery (2026-11-07)
 
 See docs/REPOSITORY_TASK_TIMEOUT_RECOVERY_20261106.md. The local recovery command

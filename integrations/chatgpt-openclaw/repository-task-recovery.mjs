@@ -1,4 +1,5 @@
 // Local maintainer review only. Never retries work or changes its original outcome.
+import {inspectAppleCwdService} from './repository-task-apple-service.mjs';
 import {basename} from 'node:path';
 import {createHash} from 'node:crypto';
 import {executionCommand,executionEnvironment} from './project-execution-command.mjs';
@@ -9,7 +10,7 @@ import {ALICE_RESTART_TASK} from './alice-lifecycle-policy.mjs';
 import {reviewExecutionRecovery,readExecutionRecovery} from './execution-recovery.mjs';
 const absent=pid=>{try{process.kill(pid,0);return false;}catch(e){return e.code==='ESRCH';}};
 
-export async function probeRepositoryTask(record,policy,{command=executionCommand,reviewedCwdPids=[]}={}){
+export async function probeRepositoryTask(record,policy,{command=executionCommand,reviewedCwdPids=[],appleService=inspectAppleCwdService}={}){
  if(!Number.isSafeInteger(record.runnerPid)||record.runnerPid<2||!absent(record.runnerPid))throw Error('original_runner_still_present');
  // No argv/environment collection. cwd evidence and conservative global compiler
  // detection also cover legacy receipts without a recorded command process group.
@@ -17,7 +18,7 @@ export async function probeRepositoryTask(record,policy,{command=executionComman
  const files=await command('/usr/sbin/lsof',['-a','-u',String(process.getuid()),'-d','cwd','-Fpn'],{timeout:15000,limit:1048576});
  if(!ps.ok||ps.truncated||!files.ok||files.truncated)throw Error('process_evidence_unavailable');
  const rows=ps.stdout.trim().split('\n').map(line=>line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/)).map(m=>{
-  if(!m)throw Error('process_evidence_unverified');return {pid:Number(m[1]),ppid:Number(m[2]),pgid:Number(m[3]),name:basename(m[4])};
+  if(!m)throw Error('process_evidence_unverified');return {pid:Number(m[1]),ppid:Number(m[2]),pgid:Number(m[3]),name:basename(m[4]),executable:m[4]};
  });
  const excluded=new Set([process.pid]);let parent=process.pid;
  while(parent){const row=rows.find(r=>r.pid===parent);parent=row?.ppid;if(parent)excluded.add(parent);}
@@ -31,6 +32,14 @@ export async function probeRepositoryTask(record,policy,{command=executionComman
  const groupAbsent=groups.every(p=>absent(-p)&&!rows.some(r=>r.pgid===p));
  const runnerProcessGroupAbsent=absent(-record.runnerPid)&&!rows.some(r=>r.pgid===record.runnerPid);
  const runnerChildProcessIds=rows.filter(r=>r.ppid===record.runnerPid).map(r=>r.pid).sort((a,b)=>a-b);
+ const ignoredAppleServices=[];
+ // Modern receipts prove every command group and runner group/child ended.
+ // Legacy or live work never gains a cwd-service exception.
+ const recordedGroupsExited=groups.length>0&&groups.length===record.steps.length&&groupAbsent&&runnerProcessGroupAbsent&&runnerChildProcessIds.length===0;
+ if(recordedGroupsExited)for(const row of rows.filter(r=>scoped.has(r.pid)&&r.name==='DTServiceHub')){
+  const verified=await appleService(row,{rows,record,repo:policy.repo,recordedGroupsExited,command});
+  if(verified){scoped.delete(row.pid);ignoredAppleServices.push(verified);}
+ }
  const reviewedCwdProcesses=[];
  if(reviewedCwdPids.length){
   const taskCreatedAt=Date.parse(record.createdAt);
@@ -53,17 +62,18 @@ export async function probeRepositoryTask(record,policy,{command=executionComman
  return {runnerExited:true,scopedProcessIds:[...scoped].sort((a,b)=>a-b),compilerProcessIds:compilers.map(r=>r.pid).sort((a,b)=>a-b),
   ...(scoped.size?{scopedProcessDetails:rows.filter(r=>scoped.has(r.pid)).map(({pid,ppid,pgid,name})=>({pid,ppid,pgid,name}))}:{}),
   recordedProcessGroupsAbsent:groupAbsent,runnerProcessGroupAbsent,runnerChildProcessIds,
-  legacyProcessEvidence:groups.length<record.steps.length,...(reviewedCwdProcesses.length?{reviewedCwdProcesses}:{})};
+  legacyProcessEvidence:groups.length<record.steps.length,...(ignoredAppleServices.length?{ignoredAppleServices}:{}),...(reviewedCwdProcesses.length?{reviewedCwdProcesses}:{})};
 }
 
-const recovery={directory:'task-reconciliation',decision:'reviewed_local_task_ended_effects_unverified'};
-export async function reconcileRepositoryTask(args,{binding,store,policyLoad=executionPolicy,probe=probeRepositoryTask,now=Date.now,reviewedCwdPids=[]}={}){
- if(reviewedCwdPids.length>64||new Set(reviewedCwdPids).size!==reviewedCwdPids.length||reviewedCwdPids.some(pid=>!Number.isSafeInteger(pid)||pid<2))throw Error('invalid_reviewed_cwd_pids');
- reviewedCwdPids=[...reviewedCwdPids].sort((a,b)=>a-b);
- const applicable=r=>r&&(r.state==='running'||r.state==='inconclusive'&&r.reason==='command_outcome_requires_review')&&r.input.action==='repository_task'&&
+export const repositoryTaskRecoveryApplicable=r=>r&&(r.state==='running'||r.state==='inconclusive'&&r.reason==='command_outcome_requires_review')&&r.input.action==='repository_task'&&
   r.input.workspace_mode==='current'&&r.input.task_file!==ALICE_RESTART_TASK&&!r.lifecycleApproval&&!r.lifecycle&&
   r.steps.length>0&&r.steps.at(-1).capability==='script'&&
   (r.state==='running'?r.steps.at(-1).state==='running':r.steps.at(-1).timedOut===true)&&r.steps.slice(0,-1).every(s=>s.state==='passed');
+const recovery={directory:'task-reconciliation',decision:'reviewed_local_task_ended_effects_unverified'};
+export async function reconcileRepositoryTask(args,{binding,store,policyLoad=executionPolicy,probe=probeRepositoryTask,now=Date.now,reviewedCwdPids=[],digestAcknowledgment=false}={}){
+ if(reviewedCwdPids.length>64||new Set(reviewedCwdPids).size!==reviewedCwdPids.length||reviewedCwdPids.some(pid=>!Number.isSafeInteger(pid)||pid<2))throw Error('invalid_reviewed_cwd_pids');
+ reviewedCwdPids=[...reviewedCwdPids].sort((a,b)=>a-b);
+ const applicable=repositoryTaskRecoveryApplicable;
  const snapshot=async r=>{
   const p=await policyLoad(binding,{action:'repository_task'});if(!p)throw Error('task_recovery_policy_unavailable');
   const repo=await inspectExecutionRepository(p,{allowDirty:true,requireRegisteredBranch:false,requireIdle:true});
@@ -82,6 +92,6 @@ export async function reconcileRepositoryTask(args,{binding,store,policyLoad=exe
   return {repo:{head:repo.head,branch:repo.branch,dirty:repo.dirty},definitionSha256:plan.definitionSha256,evidence,
    ...(originalLog?{originalLog}:{}),...(r.state==='running'?{recoveryKind:'orphan_running_runner',runnerPid:r.runnerPid}:{})};
  };
- return reviewExecutionRecovery(args,{store,applicable,snapshot,now,...recovery});
+ return reviewExecutionRecovery(args,{store,applicable,snapshot,now,digestAcknowledgment,...recovery});
 }
 export const repositoryTaskRecoveryReceipt=(store,id)=>readExecutionRecovery(store,id,recovery);

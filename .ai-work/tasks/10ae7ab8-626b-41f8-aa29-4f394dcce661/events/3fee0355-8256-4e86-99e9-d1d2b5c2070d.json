@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "event_id": "3fee0355-8256-4e86-99e9-d1d2b5c2070d",
+  "task_id": "10ae7ab8-626b-41f8-aa29-4f394dcce661",
+  "event_type": "validation_recorded",
+  "occurred_at": "2026-12-04T16:26:05.274370+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "150cc43a"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": "81c6c6154f9350f8800e4519b56723febf1c0bf6",
+  "message": "Fixed legacy MCP recovery-schema mismatch: fresh inspect digests bind effects-unverified/no-replay acknowledgment; resolve works using existing caller fields without silently accepting old digests or explicit false. Actual cloud MCP recovered clip_private_macos_candidate_isolated_20261204, with resolved/lockReleased and final idle/clean inspection. Receipt/log hashes unchanged. No Xcode process cleanup, task replay or archive/signing-asset modification. Included the previously validated exact Apple-signed cwd-only DTServiceHub classifier and Dec2 original-operation recovery evidence.",
+  "changes": {},
+  "evidence": [
+    {
+      "type": "document",
+      "path": "docs/REPOSITORY_TASK_RECOVERY_UI_20261205.md"
+    }
+  ],
+  "supersedes_event_id": null
+}

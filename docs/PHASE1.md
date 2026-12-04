@@ -574,3 +574,22 @@ unchanged Stage2 feedback recovery, initialization, loop e2e and Guard mock-brow
 flows. Serial isolated rerun of those files:14/15 passed; only the previously known
 `chatgpt-loop-e2e` execution-count assertion remains failing. This is not a claim
 that the full suite passed. No Stage2 source/tests were modified for this delivery.
+
+## 2026-12-05: reviewed task recovery from MCP and the native panel
+
+See [task recovery UI and schema compatibility](REPOSITORY_TASK_RECOVERY_UI_20261205.md).
+Exact Apple-signed cwd-only DTServiceHub classification avoids false process
+blockers after all runner/command groups ended; no helper is killed. The native
+panel adds a confirmed, receipt-bound Check and release action for eligible fixed
+scripts. Generic MCP inspection binds an effects-unverified/no-replay contract in
+its short-lived digest so old clients can resolve without an unavailable boolean
+field. Explicit false, old unacknowledged digests, altered reviews, changed source,
+active processes and expiry remain blocked. Actual cloud MCP recovered Clip's
+20261204 private export lease with preserved receipt/logs and final idle/clean
+inspection. No Clip code, archives or signing assets were changed.
+
+Delivery validation:60 focused and26 supplementary checks passed (overlapping
+sets). Full1500 at concurrency2:1497 passed,3 unchanged Stage2 feedback/initialization/
+loop-e2e tests failed. Native app compiled/installed; connected UI and recovery
+button preview verified. Actual old-schema MCP inspect/resolve returned resolved
+and final Clip inspection idle; original receipt/log hashes remained intact.

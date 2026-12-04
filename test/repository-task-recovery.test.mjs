@@ -15,9 +15,11 @@ test('MCP generic recovery retains effect acknowledgment and immutable source ch
  const c=await fixture(t),raw=await readFile(c.store.path(id),'utf8');
  const review=await reconcileProjectExecution({mode:'inspect',operation_id:id},c.options);
  assert.equal(review.state,'review_ready');
- assert.equal((await reconcileProjectExecution({mode:'resolve',operation_id:id,review_digest:review.review_digest},c.options)).state,'blocked');
+ assert.equal(review.resolveAcknowledgment,'effects_unverified_no_replay');
+ assert.equal((await reconcileProjectExecution({mode:'resolve',operation_id:id,review_digest:review.review_digest,acknowledge_effects_unverified:false},c.options)).state,'blocked');
  assert.equal(await c.store.owns(id,c.record.digest),true);
- const done=await reconcileProjectExecution({mode:'resolve',operation_id:id,review_digest:review.review_digest,acknowledge_effects_unverified:true},c.options);
+ const done=await reconcileProjectExecution({mode:'resolve',operation_id:id,review_digest:review.review_digest},c.options);
+ assert.equal(done.acknowledgment,'reviewed_digest_contract');
  assert.equal(done.lockReleased,true);assert.equal(done.effectsVerified,false);assert.equal(await readFile(c.store.path(id),'utf8'),raw);
 });
 test('MCP recovery exposes process blockers, rejects caller garbage and preserves Alice dispatch',async t=>{
@@ -160,4 +162,31 @@ test('process probe detects Apple compiler, runner children and runner process g
  const out=await probeRepositoryTask(record,{repo:'/fixture'},{command});
  assert.deepEqual(out.compilerProcessIds,[87654]);assert.deepEqual(out.runnerChildProcessIds,[87654]);
  assert.equal(out.legacyProcessEvidence,false);
+});
+
+test('old review digests do not acquire implicit acknowledgment; fresh MCP inspect is required',async t=>{
+ const c=await fixture(t);
+ const old=await reconcileRepositoryTask({mode:'inspect',operation_id:id},c.options);
+ assert.equal(old.resolveAcknowledgment,undefined);
+ const blocked=await reconcileProjectExecution({mode:'resolve',operation_id:id,review_digest:old.review_digest},c.options);
+ assert.equal(blocked.reason,'task_recovery_acknowledgment_required');assert.equal(await c.store.owns(id,c.record.digest),true);
+ const fresh=await reconcileProjectExecution({mode:'inspect',operation_id:id},c.options);
+ const result=await reconcileProjectExecution({mode:'resolve',operation_id:id,review_digest:fresh.review_digest},c.options);
+ assert.equal(result.state,'resolved');assert.equal(result.effectsVerified,false);assert.equal(result.taskRepeated,false);
+});
+test('digest-only MCP resolution still rejects expiry and changed process evidence',async t=>{
+ const c=await fixture(t),review=await reconcileProjectExecution({mode:'inspect',operation_id:id},c.options);
+ const args={mode:'resolve',operation_id:id,review_digest:review.review_digest};
+ assert.equal((await reconcileProjectExecution(args,{...c.options,now:()=>Date.now()+61000})).reason,'task_review_changed_or_expired');
+ c.evidence.legacyProcessEvidence=false;
+ assert.equal((await reconcileProjectExecution(args,c.options)).reason,'task_review_changed_or_expired');
+ assert.equal(await c.store.owns(id,c.record.digest),true);
+});
+test('acknowledgment contract cannot be added to an old review without invalidating its digest',async t=>{
+ const c=await fixture(t),old=await reconcileRepositoryTask({mode:'inspect',operation_id:id},c.options);
+ const path=join(c.store.dir,'task-reconciliation',id+'.review.json');
+ const review=JSON.parse(await readFile(path,'utf8'));review.resolveAcknowledgment='effects_unverified_no_replay';
+ await writeFile(path,JSON.stringify(review),{mode:0o600});
+ const result=await reconcileProjectExecution({mode:'resolve',operation_id:id,review_digest:old.review_digest},c.options);
+ assert.equal(result.reason,'task_review_changed_or_expired');assert.equal(await c.store.owns(id,c.record.digest),true);
 });

@@ -17,6 +17,7 @@ struct TaskPanel: View {
     let hide: () -> Void
     let console: () -> Void
     let stopTask: (MonitorTask) -> Void
+    let recoverTask: (MonitorTask) -> Void
     private func t(_ key: String) -> String { language.text(key) }
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -156,6 +157,11 @@ struct TaskPanel: View {
             }
             if ["completed", "failed", "reviewed"].contains(task.status) {
                 Text(t("recentEnd")).font(.system(size: 9)).foregroundStyle(.secondary)
+            }
+            if task.isRecoverable {
+                Button(model.stopping == task.operationId ? t("recovering") : t("recover")) { recoverTask(task) }
+                    .font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.accent).buttonStyle(.plain)
+                    .disabled(model.stopping != nil)
             }
             if task.isStoppable {
                 Button(model.stopping == task.operationId ? t("stopping") : t("stop")) { stopTask(task) }

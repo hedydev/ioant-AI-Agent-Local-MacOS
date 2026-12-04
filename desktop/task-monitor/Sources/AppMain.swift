@@ -44,7 +44,7 @@ final class PanelHost: NSHostingView<TaskPanel> {
         }
     }
     func root() -> TaskPanel {
-        TaskPanel(model: model, language: language, collapsed: collapsed, collapse: { [weak self] in self?.toggleCollapse() }, hide: { [weak self] in self?.hidePanel() }, console: { [weak self] in self?.openConsole() }, stopTask: { [weak self] task in self?.requestStop(task) })
+        TaskPanel(model: model, language: language, collapsed: collapsed, collapse: { [weak self] in self?.toggleCollapse() }, hide: { [weak self] in self?.hidePanel() }, console: { [weak self] in self?.openConsole() }, stopTask: { [weak self] task in self?.requestStop(task) }, recoverTask: { [weak self] task in self?.requestRecovery(task) })
     }
     func resize() {
         host.rootView = root(); host.layoutSubtreeIfNeeded()
@@ -117,13 +117,13 @@ final class PanelHost: NSHostingView<TaskPanel> {
     @objc func toggleAutoShow(_ sender: NSMenuItem) {
         UserDefaults.standard.set(!(UserDefaults.standard.object(forKey: "autoShow") as? Bool ?? true), forKey: "autoShow"); rebuildMenu()
     }
-    func helper(_ args: [String], completion: @escaping ([String: Any]) -> Void) {
+    func helper(_ args: [String], kind: MonitorHelper = .stop, completion: @escaping ([String: Any]) -> Void) {
         guard let repository = Bundle.main.object(forInfoDictionaryKey: "OpenClawRepositoryPath") as? String,
               let node = Bundle.main.object(forInfoDictionaryKey: "OpenClawNodePath") as? String else { completion([:]); return }
         DispatchQueue.global(qos: .userInitiated).async {
             let process = Process(), pipe = Pipe()
             process.executableURL = URL(fileURLWithPath: node)
-            process.arguments = [repository + "/scripts/stop-openclaw-task.mjs"] + args
+            process.arguments = [repository + "/scripts/" + kind.filename] + args
             process.currentDirectoryURL = URL(fileURLWithPath: repository)
             process.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin:/opt/homebrew/bin", "LANG": "en_US.UTF-8"]
             process.standardOutput = pipe; process.standardError = FileHandle.nullDevice
@@ -167,7 +167,7 @@ final class PanelHost: NSHostingView<TaskPanel> {
                 let model = TaskStatus(), language = Language()
                 model.snapshot = try JSONDecoder().decode(MonitorSnapshot.self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))
                 model.connected = true; model.receivedAt = Date()
-                let view = TaskPanel(model: model, language: language, collapsed: false, collapse: {}, hide: {}, console: {}, stopTask: { _ in })
+                let view = TaskPanel(model: model, language: language, collapsed: false, collapse: {}, hide: {}, console: {}, stopTask: { _ in }, recoverTask: { _ in })
                 let renderer = ImageRenderer(content: view)
                 renderer.scale = 2
                 guard let image = renderer.nsImage, let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff), let png = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }

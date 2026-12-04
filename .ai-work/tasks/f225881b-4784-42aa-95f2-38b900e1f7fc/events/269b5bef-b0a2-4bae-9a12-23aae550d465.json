@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "event_id": "269b5bef-b0a2-4bae-9a12-23aae550d465",
+  "task_id": "f225881b-4784-42aa-95f2-38b900e1f7fc",
+  "event_type": "validation_recorded",
+  "occurred_at": "2026-12-04T16:26:05.279577+00:00",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "150cc43a"
+  },
+  "ledger_branch": "main",
+  "development_branch": "main",
+  "observed_commit": "81c6c6154f9350f8800e4519b56723febf1c0bf6",
+  "message": "Added native Check and release action for eligible interrupted fixed scripts: inspect, local confirmation, fresh recheck and exact lease release. Keep/Cancel is default; no process signal/replay/success claim. Released inconclusive cards show recovered/unverified with no Stop/Recover action. Installed app compiled and connected UI observed; recovery button rendering checked with an explicitly labeled non-production preview fixture.60 focused and26 projection/recovery checks passed; full regression running. No human acceptance/completion claim.",
+  "changes": {},
+  "evidence": [
+    {
+      "type": "document",
+      "path": "docs/REPOSITORY_TASK_RECOVERY_UI_20261205.md"
+    }
+  ],
+  "supersedes_event_id": null
+}
