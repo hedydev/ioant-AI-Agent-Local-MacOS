@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,realpath,chmod,rm,writeFile,symlink} from 'node:fs/promises';
+import {mkdtemp,realpath,chmod,rm,writeFile,readFile,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {ProjectHandoffStore} from '../integrations/chatgpt-openclaw/project-handoff-store.mjs';
-import {projectHandoff} from '../integrations/chatgpt-openclaw/project-handoff.mjs';
+import {ProjectHandoffStore,HANDOFF_REVISION_LIMIT} from '../integrations/chatgpt-openclaw/project-handoff-store.mjs';
+import {projectHandoff,handoffTools} from '../integrations/chatgpt-openclaw/project-handoff.mjs';
 import {projectBinding} from '../integrations/chatgpt-openclaw/project-binding.mjs';
 const input={conversation_key:'previous_chat_123',expected_revision:0,
  summary:'Task complete; inspect the existing uncertain receipt before any further action.',operation_ids:['uncertain_op_001']};
@@ -35,6 +35,24 @@ test('stale or concurrent handoffs cannot overwrite another chat revision',async
  await assert.rejects(store.save(input),/handoff_revision_conflict/);
  await store.save({...input,expected_revision:1,summary:'Second revision'});
  assert.equal((await store.latest()).revision,2);
+});
+test('handoffs cross revision 100 and resume the four-digit 1000 boundary without losing history',async t=>{
+ const ctx=await fixture(t);
+ // Exercise the real journal, including its former 100-file cap and numeric ordering.
+ for(let expected_revision=0;expected_revision<HANDOFF_REVISION_LIMIT;expected_revision++){
+  await ctx.store.save({...input,expected_revision});
+  if([98,99,100,998,999].includes(expected_revision))
+   assert.equal((await ctx.store.latest()).revision,expected_revision+1);
+ }
+ const resumed=await projectHandoff('openclaw_project_resume',{minimum_revision:1000},ctx);
+ assert.equal(resumed.state,'handoff_found');assert.equal(resumed.revision,1000);
+ assert.equal(resumed.revisionLimit,1000);assert.equal(resumed.remainingRevisions,0);
+ assert.equal(JSON.parse(await readFile(join(ctx.store.dir,'handoff-100.json'),'utf8')).revision,100);
+ assert.equal(JSON.parse(await readFile(join(ctx.store.dir,'handoff-1000.json'),'utf8')).revision,1000);
+ assert.equal((await projectHandoff('openclaw_project_handoff',{...input,expected_revision:1000},ctx)).reason,'invalid_handoff_input');
+ assert.equal((await projectHandoff('openclaw_project_resume',{minimum_revision:1001},ctx)).reason,'invalid_resume_input');
+ assert.equal(handoffTools[0].inputSchema.properties.minimum_revision.maximum,1000);
+ assert.equal(handoffTools[1].inputSchema.properties.expected_revision.maximum,999);
 });
 test('project state and operation references stay inside the selected project',async t=>{
  const ops=await fixture(t),alice=await fixture(t,'alice-ai');

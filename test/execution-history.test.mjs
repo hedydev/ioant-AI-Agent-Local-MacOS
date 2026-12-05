@@ -67,15 +67,18 @@ test('concurrent report readers see the same verified text through archive publi
  await Promise.all([archiveHistory(request(),ctx),reads]);
  const files=await recentExecutionFiles(ctx.store);assert.equal(files.length,1);assert.equal(files[0].archived,true);
 });
-test('unfinished jobs and existing locks block maintenance; uncertain receipts are retained',async t=>{
+test('existing locks block maintenance; unlocked unfinished and uncertain receipts are preserved',async t=>{
  const ctx=await fixture(t);await seed(ctx,'old_finished_task');await seed(ctx,'unknown_old_task','inconclusive');
  await writeFile(join(ctx.store.dir,'active.lock'),'existing-owner',{mode:0o600});
  assert.equal((await archiveHistory(request(),ctx)).reason,'project_execution_busy');
  assert.equal(await readFile(join(ctx.store.dir,'active.lock'),'utf8'),'existing-owner');
  await rm(join(ctx.store.dir,'active.lock'));await seed(ctx,'running_old_task','running');
- assert.equal((await archiveHistory(request('archive_test_0002'),ctx)).reason,'project_execution_unsettled');
- await rm(ctx.store.path('running_old_task'));const r=await archiveHistory(request('archive_test_0003'),ctx);assert.equal(r.archivedCount,1);
- assert.equal((await historyStatus(ctx.store)).uncertainCount,1);assert.ok((await readdir(ctx.store.dir)).includes('unknown_old_task.json'));
+ await seed(ctx,'queued_old_task','accepted');
+ const originals=await Promise.all(['running_old_task','queued_old_task','unknown_old_task'].map(id=>readFile(ctx.store.path(id),'utf8')));
+ assert.equal((await historyStatus(ctx.store)).archiveAllowed,true);
+ const r=await archiveHistory(request('archive_test_0002'),ctx);assert.equal(r.archivedCount,1);
+ const status=await historyStatus(ctx.store);assert.equal(status.uncertainCount,1);assert.equal(status.activeCount,2);
+ assert.deepEqual(await Promise.all(['running_old_task','queued_old_task','unknown_old_task'].map(id=>readFile(ctx.store.path(id),'utf8'))),originals);
 });
 test('old runtime, path injection and tampered reports fail before deleting originals',async t=>{
  const ctx=await fixture(t);await finished(ctx);

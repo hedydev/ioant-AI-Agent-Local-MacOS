@@ -49,7 +49,7 @@ export async function historyStatus(store){
  return {state:'observed',limit:EXECUTION_HISTORY_LIMIT,hotCount:hot.length,archivedCount:archived.filter(a=>!hotIds.has(a.id)).length,
   settledCount:hot.filter(r=>settled.has(r.state)).length,activeCount:active,uncertainCount:uncertain,
   trackedBytes:bytes,remaining:Math.max(0,EXECUTION_HISTORY_LIMIT-hot.length),
-  archiveAllowed:!locked&&active===0,locked,retainRecent:100};
+  archiveAllowed:!locked,locked,retainRecent:100};
 }
 export async function recentExecutionFiles(store,limit=100){
  await store.admit();const candidates=[];
@@ -116,7 +116,8 @@ export async function archiveHistory(input,{bindings=registeredProjectBindings()
   try{await writeFile(lock,JSON.stringify({maintenance:'archive',token})+'\n',{mode:0o600,flag:'wx'});owned=true;}
   catch(e){if(e.code==='EEXIST')throw Error('project_execution_busy');throw e;}
   const rows=await hotReceipts(store);
-  if(rows.some(r=>['accepted','running'].includes(r.state)))throw Error('project_execution_unsettled');
+  // The maintenance lease excludes live writers. Unfinished historical receipts
+  // remain untouched; they must not prevent archiving independent settled tasks.
   const eligible=rows.filter(r=>settled.has(r.state)).sort((a,b)=>Date.parse(b.finishedAt??b.createdAt)-Date.parse(a.finishedAt??a.createdAt));
   for(const r of eligible.slice(input.retain_recent)){await archiveOne(store,r);archivedCount++;}
   result={state:'archived',project:input.project_key,archivedCount,retainRecent:input.retain_recent,

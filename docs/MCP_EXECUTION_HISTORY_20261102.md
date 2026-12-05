@@ -1,5 +1,11 @@
 # MCP execution history archive — 2026-11-02
 
+Latest contract: [2026-12-06 archival and handoff limits](HISTORY_HANDOFF_LIMITS_20261206.md).
+Hot receipt capacity is now 1,000. A live lease still blocks archival, while
+unlocked historical unfinished receipts are retained without blocking settled
+records. The 500-record capacity and blanket unfinished-record block described
+below are historical deployment evidence.
+
 ## Observed failure and cause
 
 Actual local read-only inspection found Alice has exactly500 persistent execution receipts:463 passed,26 failed and11 blocked; no active lease. `ProjectExecutionStore.begin` rejects a NEW operation at500 hot JSON receipts with `execution_history_full`. This is a project-local storage admission guard, not ChatGPT usage/context, model memory, BDS query allowance or the native inference queue. Existing result/report reads remain available. Rebooting does not remove receipts.

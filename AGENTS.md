@@ -1,3 +1,13 @@
+## Execution archival and handoff limits (2026-12-06)
+
+Read docs/HISTORY_HANDOFF_LIMITS_20261206.md. Hot task receipts and durable handoff
+revisions have independent capacities. The handoff journal now supports 1000
+immutable revisions with numeric four-digit filename ordering. Archive only
+settled records under the maintenance lease; unlocked historical unfinished
+receipts are retained and must not block unrelated settled receipts. Never clear
+an active lease or rewrite old outcomes to restore capacity. Consult the rollout
+record before assuming the running Web/MCP process has loaded this source.
+
 ## Reviewed MCP and floating-window task recovery (2026-12-05)
 
 Read docs/REPOSITORY_TASK_RECOVERY_UI_20261205.md for the deployed recovery contract.

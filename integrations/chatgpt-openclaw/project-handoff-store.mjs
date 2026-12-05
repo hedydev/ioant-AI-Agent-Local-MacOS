@@ -3,13 +3,14 @@ import {lstat,realpath,mkdir,readdir,readFile,writeFile,link,unlink} from 'node:
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {operationId} from './computer-task-store.mjs';
+export const HANDOFF_REVISION_LIMIT=1000;
 const key=/^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/;
 export function validHandoffInput(x){
  return x&&typeof x==='object'&&!Array.isArray(x)&&
   Object.keys(x).filter(k=>k!=='execution_ids').sort().join(',')==='conversation_key,expected_revision,operation_ids,summary'&&
   (x.execution_ids===undefined||Array.isArray(x.execution_ids)&&x.execution_ids.length<=20&&
    new Set(x.execution_ids).size===x.execution_ids.length&&x.execution_ids.every(id=>typeof id==='string'&&operationId.test(id)))&&
-  typeof x.conversation_key==='string'&&key.test(x.conversation_key)&&Number.isInteger(x.expected_revision)&&x.expected_revision>=0&&x.expected_revision<100&&
+  typeof x.conversation_key==='string'&&key.test(x.conversation_key)&&Number.isSafeInteger(x.expected_revision)&&x.expected_revision>=0&&x.expected_revision<HANDOFF_REVISION_LIMIT&&
   typeof x.summary==='string'&&x.summary.trim().length>0&&x.summary.length<=1800&&Buffer.byteLength(x.summary)<=6000&&
   !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(x.summary)&&
   Array.isArray(x.operation_ids)&&x.operation_ids.length<=20&&new Set(x.operation_ids).size===x.operation_ids.length&&
@@ -29,8 +30,8 @@ export class ProjectHandoffStore{
  }
  async latest(){
   await this.admit();
-  const names=(await readdir(this.dir)).filter(n=>/^handoff-\d{3}\.json$/.test(n)).sort();
-  if(names.length>100)throw Error('handoff_history_full');
+  const names=(await readdir(this.dir)).filter(n=>/^handoff-\d+\.json$/.test(n)).sort((a,b)=>Number(a.slice(8,-5))-Number(b.slice(8,-5)));
+  if(names.length>HANDOFF_REVISION_LIMIT)throw Error('handoff_history_full');
   if(!names.length)return null;
   const name=names.at(-1),path=join(this.dir,name),st=await lstat(path);
   if(!st.isFile()||st.isSymbolicLink()||st.uid!==process.getuid()||
@@ -38,7 +39,7 @@ export class ProjectHandoffStore{
   const r=JSON.parse(await readFile(path,'utf8'));
   const {schemaVersion,project,agent,revision,savedAt,...input}=r;
   if(schemaVersion!==1||project!==this.binding.projectKey||agent!==this.binding.agentId||
-   !Number.isInteger(revision)||revision<1||revision>100||revision!==Number(name.slice(8,11))||
+   !Number.isSafeInteger(revision)||revision<1||revision>HANDOFF_REVISION_LIMIT||name!=='handoff-'+String(revision).padStart(3,'0')+'.json'||
    input.expected_revision!==revision-1||typeof savedAt!=='string'||!Number.isFinite(Date.parse(savedAt))||
    !validHandoffInput(input))throw Error('invalid_handoff_record');
   return r;
