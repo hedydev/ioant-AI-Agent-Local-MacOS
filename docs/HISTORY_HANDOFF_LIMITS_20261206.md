@@ -71,3 +71,26 @@ The private before-hash manifest and after-verification result are under
 `~/Library/Logs/OpenClaw/diagnostics/clip-archive-20261206-150cc43a/` (0700/0600).
 They are not committed. The focused archive/handoff/router/HTTP/UI run passed
 24/24; the final handoff-only run after adding capacity result fields passed 8/8.
+
+## Runtime acceptance and remaining Web reload
+
+Full regression at test concurrency 2 passed **1501/1501**, with no failures or
+skips. Source and this rollout record are committed on the existing main branch.
+
+Before the MCP reload, the actual scheduler had zero native reservations, no
+active native run, no repository leases and zero admitted jobs. The existing
+console's supported restart API reused its own in-memory Runtime Key without
+exporting it; replacement Tunnel PID6291 started. Actual cloud MCP resume then
+returned Clip revision 100, `revisionLimit=1000`, `remainingRevisions=900`, with
+all three referenced task receipts passed. This proves the running MCP loaded the
+new handoff code without overwriting Clip's handoff as a test.
+
+The Web daemon (PID20057) remains running with its original in-memory backend;
+its archive guard is not yet updated in memory. The successful actual archive
+above used the supported fresh-process local maintenance command. Static assets
+load from source on refresh, but this does not hot-reload backend modules. A Web
+restart requires the operator to privately re-enter Runtime Key and start the
+Tunnel again. The operator was asked whether they can do that now; until they
+reply, keep Web/Tunnel connected. Do not claim the Web archive guard is deployed
+or extract its key to automate this last step. Future archive requests through
+the old Web backend can still be blocked by the preserved unfinished receipt.
