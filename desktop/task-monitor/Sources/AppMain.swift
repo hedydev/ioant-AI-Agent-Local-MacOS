@@ -54,9 +54,10 @@ final class PanelHost: NSHostingView<TaskPanel> {
             let old = self.panel.frame
             let screen = NSScreen.screens.first(where: { $0.visibleFrame.intersects(old) })?.visibleFrame ?? NSScreen.main!.visibleFrame
             let height = min(900, screen.height - 24, max(66, self.host.fittingSize.height))
+            let width: CGFloat = self.collapsed ? 300 : 360
             let y = max(screen.minY + 12, min(old.maxY, screen.maxY - 12) - height)
             self.positioning = true
-            self.panel.setFrame(NSRect(x: min(max(old.minX, screen.minX + 12), screen.maxX - 372), y: y, width: 360, height: height), display: true)
+            self.panel.setFrame(NSRect(x: min(max(old.maxX - width, screen.minX + 12), screen.maxX - width - 12), y: y, width: width, height: height), display: true)
             self.positioning = false
         }
     }
@@ -73,7 +74,7 @@ final class PanelHost: NSHostingView<TaskPanel> {
     @objc func quit() { NSApp.terminate(nil) }
     @objc func moveToCorner() {
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        panel.setFrameOrigin(NSPoint(x: screen.maxX - 376, y: screen.maxY - panel.frame.height - 16))
+        panel.setFrameOrigin(NSPoint(x: screen.maxX - panel.frame.width - 16, y: screen.maxY - panel.frame.height - 16))
     }
     @objc func chooseLanguage(_ sender: NSMenuItem) { language.code = sender.representedObject as? String ?? "zh"; rebuildMenu(); resize() }
     @objc func chooseTheme(_ sender: NSMenuItem) { UserDefaults.standard.set(sender.representedObject as? String ?? "system", forKey: "theme"); applyAppearance(); rebuildMenu() }
@@ -162,12 +163,12 @@ final class PanelHost: NSHostingView<TaskPanel> {
 @main struct Main {
     @MainActor static func main() {
         let app = NSApplication.shared
-        if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--preview" {
+        if CommandLine.arguments.count == 4, ["--preview", "--preview-compact"].contains(CommandLine.arguments[1]) {
             do {
                 let model = TaskStatus(), language = Language()
                 model.snapshot = try JSONDecoder().decode(MonitorSnapshot.self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))
                 model.connected = true; model.receivedAt = Date()
-                let view = TaskPanel(model: model, language: language, collapsed: false, collapse: {}, hide: {}, console: {}, stopTask: { _ in }, recoverTask: { _ in })
+                let view = TaskPanel(model: model, language: language, collapsed: CommandLine.arguments[1] == "--preview-compact", collapse: {}, hide: {}, console: {}, stopTask: { _ in }, recoverTask: { _ in }, dragHandleEnabled: false)
                 let renderer = ImageRenderer(content: view)
                 renderer.scale = 2
                 guard let image = renderer.nsImage, let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff), let png = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }

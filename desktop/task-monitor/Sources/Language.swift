@@ -7,6 +7,7 @@ import Foundation
     init() { code = UserDefaults.standard.string(forKey: "language") ?? "zh" }
     func text(_ key: String) -> String { (code == "en" ? Self.en : Self.zh)[key] ?? Self.en[key] ?? key }
     static let zh = [
+        "minimize": "最小化为小卡片", "recentCompleted": "近期完成", "drag": "拖动此处移动浮窗",
         "recover": "检查并释放占用…", "recovering": "正在核查…", "recoverConfirm": "释放这个已中断任务的执行占用？", "recoverExplain": "重新核验原回执、代码和进程。只释放本任务的执行锁；保留原始回执与日志，不重跑任务，不认定测试成功，不关闭共享 Xcode 服务或模拟器。已经产生的影响仍需单独检查。", "recoverNow": "释放执行占用", "recoverKeep": "继续保留", "recoverDone": "已释放执行占用，原任务结果仍未确认", "recoverUnavailable": "暂不能安全释放，请在控制台查看原任务；仍有进程、代码已变化或核查已过期。",
 
         "ollamaUnknown": "状态待确认", "ollamaLoaded": "已加载模型", "ollamaReady": "就绪 · 无模型", "ollamaMemory": "模型内存", "ollamaScope": "Ollama 报告的模型驻留内存，不含全部进程开销；已加载不代表正在推理。状态过期时不展示旧数值。",
@@ -28,6 +29,7 @@ import Foundation
         "step.verify_core_and_apple_builds": "验证核心代码与 Apple 平台构建", "step.activate_mac": "安装并启动 Mac 应用", "step.validate": "执行项目验证", "step.build": "编译与构建", "step.fetch": "获取远端代码", "step.fast_forward": "同步本地版本"
     ]
     static let en = [
+        "minimize": "Minimize to card", "recentCompleted": "Recent done", "drag": "Drag here to move the window",
         "recover": "Check and release execution…", "recovering": "Checking…", "recoverConfirm": "Release this interrupted task's execution lease?", "recoverExplain": "Recheck the original receipt, source and processes. Release only this task's lease; preserve its receipt/logs. No task replay, success claim, shared Xcode service or simulator shutdown. Existing effects still need independent review.", "recoverNow": "Release execution", "recoverKeep": "Keep reserved", "recoverDone": "Execution released; original outcome remains unverified", "recoverUnavailable": "Cannot safely release. Processes remain, source changed or the review expired. Check the original task in the console.",
 
         "ollamaUnknown": "Unconfirmed", "ollamaLoaded": "Models loaded", "ollamaReady": "Ready · no model", "ollamaMemory": "Models", "ollamaScope": "Engine-reported loaded-model memory, excluding other process overhead. Loaded does not mean inference is running. Stale readings are hidden.",
