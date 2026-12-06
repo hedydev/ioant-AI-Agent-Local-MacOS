@@ -51,9 +51,9 @@ final class PanelHost: NSHostingView<TaskPanel> {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.host.layoutSubtreeIfNeeded()
-            let height = min(560, max(66, self.host.fittingSize.height))
             let old = self.panel.frame
             let screen = NSScreen.screens.first(where: { $0.visibleFrame.intersects(old) })?.visibleFrame ?? NSScreen.main!.visibleFrame
+            let height = min(900, screen.height - 24, max(66, self.host.fittingSize.height))
             let y = max(screen.minY + 12, min(old.maxY, screen.maxY - 12) - height)
             self.positioning = true
             self.panel.setFrame(NSRect(x: min(max(old.minX, screen.minX + 12), screen.maxX - 372), y: y, width: 360, height: height), display: true)

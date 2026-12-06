@@ -18,6 +18,7 @@ struct TaskPanel: View {
     let console: () -> Void
     let stopTask: (MonitorTask) -> Void
     let recoverTask: (MonitorTask) -> Void
+    private let cardLimit = 5
     private func t(_ key: String) -> String { language.text(key) }
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -56,8 +57,8 @@ struct TaskPanel: View {
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
                     } else {
-                        ForEach(Array(model.tasks.prefix(2))) { task in taskCard(task, now: context.date) }
-                        if model.tasks.count > 2 { Text("+\(model.tasks.count - 2) · " + t("more")).font(.system(size: 10)).foregroundStyle(.secondary) }
+                        ForEach(Array(model.tasks.prefix(cardLimit))) { task in taskCard(task, now: context.date) }
+                        if model.tasks.count > cardLimit { Text("+\(model.tasks.count - cardLimit) · " + t("more")).font(.system(size: 10)).foregroundStyle(.secondary) }
                     }
                     if model.snapshot?.warnings?.isEmpty == false {
                         Label(t("receipt"), systemImage: "exclamationmark.triangle").font(.system(size: 10)).foregroundStyle(.orange)
