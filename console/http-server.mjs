@@ -10,7 +10,7 @@ import {boundedFetch} from './health.mjs';
 import {archiveHistory} from './execution-history.mjs';
 
 const ASSETS={
- '/servers':'servers.html','/servers.js':'servers.js',
+ '/servers':'servers.html','/servers.js':'servers.js','/servers.css':'servers.css',
  '/':'index.html','/app.js':'app.js','/api-client.js':'api-client.js','/i18n.js':'i18n.js',
  '/navigation.js':'navigation.js','/render.js':'render.js','/task-model.js':'task-model.js','/queue-render.js':'queue-render.js','/styles.css':'styles.css','/tokens.css':'tokens.css'
 };

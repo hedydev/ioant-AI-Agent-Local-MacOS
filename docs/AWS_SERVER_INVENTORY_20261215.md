@@ -80,3 +80,37 @@ cd /Users/ted/Documents/workspace/ioant-AI-Agent-Local-MacOS
 bash scripts/aws-server-console.sh install
 launchctl kickstart -k gui/$(id -u)/com.ioant.openclaw.aws-inventory
 ```
+
+## Responsive management UI
+
+The server page now uses the console semantic theme tokens, a bounded desktop
+workspace and responsive server cards. Every cloud card directly shows hardware,
+AWS state, available-memory/disk usage and primary business services. Full systemd
+lists, listeners and containers live in separate collapsed inspection details.
+The top metrics separate server count, bundle estimates, outbound traffic and
+account billing. Dates/currency/units use locale-aware formatting; Chinese/English
+and light/dark/system preferences reuse the primary console preference keys.
+
+Verified through the actual in-app browser: desktop 1440px in light/dark themes,
+390px mobile, and 320px narrow English/Chinese screens with the registration form
+expanded. Fixed a narrow-header selector overflow: final narrow document content
+width equals its 305px client width (320px viewport minus scrollbar). Confirmed
+business service chips stay outside collapsed details; schedule save preserves all
+four selector options; input transformation hints remain disabled. Inspected real
+mobile and desktop screenshots. No production task or AWS refresh was triggered
+by layout checks; schedule remained off. Final 9 inventory/HTTP/UI regression
+checks and diff whitespace validation passed.
+
+The separate module was reloaded once for the new CSS asset route; final static
+HTML/JS/CSS are served without cache. Main Web, MCP Tunnel, AWS services and SSH
+credentials require no restart. The live page only needs a browser refresh.
+
+Mac zsh verification / optional module recovery:
+
+```sh
+cd /Users/ted/Documents/workspace/ioant-AI-Agent-Local-MacOS
+bash scripts/dev-env.sh exec node --test test/server-inventory.test.mjs test/tunnel-console-http.test.mjs test/tunnel-console-ui.test.mjs
+# Only if the independent module is not running:
+launchctl kickstart -k gui/$(id -u)/com.ioant.openclaw.aws-inventory
+open http://127.0.0.1:18519/servers
+```
