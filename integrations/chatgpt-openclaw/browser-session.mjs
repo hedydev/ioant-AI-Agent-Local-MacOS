@@ -35,6 +35,7 @@ export async function openclawCapabilities(input,{load=loadWorkspaceAccess,statu
  const checks=await Promise.allSettled([load(),status(),residency(),laneStatus()]);
  const access=checks[0].status==='fulfilled'?checks[0].value:null;
  return {state:'capabilities',readOnly:true,modelInferenceInvoked:false,
+ awsServers:{catalog:'openclaw_servers',cloudSnapshot:'openclaw_aws_inventory',sshInspect:'openclaw_server_inspect',register:'openclaw_server_register',requiresLocalAwsLogin:true,console:'http://127.0.0.1:18519/servers',refresh:'manual_or_scheduled',credentials:'local_only'},
   repositoryTasks:{implemented:true,queue:{capacity:REPOSITORY_QUEUE_CAPACITY,maxRunning:1,maxWaiting:2,waitTimeoutSeconds:REPOSITORY_QUEUE_WAIT_MS/1000},workspaceAccessConfigured:!!access,projectConnectForNewRepositories:true,
    executionHistory:{hotLimit:EXECUTION_HISTORY_LIMIT,archiveLookupVersion:1,archiveControl:'local_console',retainsOperationClaims:true},
    workspaceModes:['current','in_place','isolated'],defaultWorkspaceMode:'current',execution:'deterministic_async',

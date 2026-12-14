@@ -1,3 +1,5 @@
+import {awsInventory} from './aws-inventory.mjs';
+import {inventoryTool,serverTools} from './server-inventory.mjs';
 import {openclawCapabilities,browserSession} from './browser-session.mjs';
 import {loadWorkspaceAccess,workspaceCandidates,inspectWorkspaceRepository,resolveWorkspaceRepository} from './workspace-access.mjs';
 import {connectWorkspaceProject,existingRepositoryBinding} from './workspace-connect.mjs';
@@ -5,6 +7,8 @@ export async function workspaceTool(name,input,{load=loadWorkspaceAccess,candida
  inspect=inspectWorkspaceRepository,resolve=resolveWorkspaceRepository,lookup=existingRepositoryBinding,
  connect=connectWorkspaceProject}={}){
  try{
+  if(name==='openclaw_aws_inventory')return await awsInventory(input);
+  if(serverTools.some(t=>t.name===name))return await inventoryTool(name,input);
   if(name==='openclaw_capabilities')return await openclawCapabilities(input);
   if(name==='openclaw_browser_session')return await browserSession(input);
   if(name==='openclaw_project_connect')return await connect(input);

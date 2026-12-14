@@ -1,3 +1,5 @@
+import {awsInventory,startAwsRefresh,saveAwsSchedule} from '../integrations/chatgpt-openclaw/aws-inventory.mjs';
+import {inventoryTool} from '../integrations/chatgpt-openclaw/server-inventory.mjs';
 import {removeProject} from './project-removal.mjs';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -8,13 +10,15 @@ import {boundedFetch} from './health.mjs';
 import {archiveHistory} from './execution-history.mjs';
 
 const ASSETS={
+ '/servers':'servers.html','/servers.js':'servers.js',
  '/':'index.html','/app.js':'app.js','/api-client.js':'api-client.js','/i18n.js':'i18n.js',
  '/navigation.js':'navigation.js','/render.js':'render.js','/task-model.js':'task-model.js','/queue-render.js':'queue-render.js','/styles.css':'styles.css','/tokens.css':'tokens.css'
 };
 const TYPES={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8'};
 async function jsonBody(req){let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>4096)throw Error('request_too_large');}try{const data=text?JSON.parse(text):{};if(!data||typeof data!=='object'||Array.isArray(data))throw Error();return data;}catch{throw Error('invalid_json');}}
 function equal(a,b){return typeof a==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));}
-export function createConsoleServer(service,{port=18489,token=randomBytes(32).toString('hex'),report=activityReport,remove=removeProject,archive=archiveHistory,history=executionHistoryPage}={}){
+export function createConsoleServer(service,{port=18489,token=randomBytes(32).toString('hex'),report=activityReport,remove=removeProject,archive=archiveHistory,history=executionHistoryPage,awsScheduling=false}={}){
+ const awsTimer=awsScheduling?startAwsRefresh():null;
  let origin='http://127.0.0.1:'+port;
  const server=createServer(async(req,res)=>{
   const common={'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer',
@@ -26,12 +30,20 @@ export function createConsoleServer(service,{port=18489,token=randomBytes(32).to
    const url=new URL(req.url,origin),path=url.pathname;
    if(req.method==='GET'&&Object.hasOwn(ASSETS,path)){
     let body=await readFile(fileURLToPath(new URL('./web/'+ASSETS[path],import.meta.url)),'utf8');
-    if(path==='/')body=body.replace('{{CONSOLE_TOKEN}}',token);
+    if(path==='/'||path==='/servers')body=body.replace('{{CONSOLE_TOKEN}}',token);
     return reply(200,body,{'content-type':TYPES[ASSETS[path].split('.').at(-1)]});
    }
    if(!path.startsWith('/api/'))return reply(404,{state:'not_found'});
    if(!equal(req.headers['x-console-token'],token)||req.headers.origin&&req.headers.origin!==origin)return reply(403,{state:'blocked',reason:'local_session_required'});
    if(req.method!=='GET'&&req.headers.origin!==origin)return reply(403,{state:'blocked',reason:'same_origin_required'});
+   if(req.method==='GET'&&path==='/api/aws')return reply(200,await awsInventory());
+   if(req.method==='POST'&&path==='/api/aws/refresh')return reply(200,await awsInventory({refresh:true}));
+   if(req.method==='POST'&&path==='/api/aws/schedule')return reply(200,await saveAwsSchedule(await jsonBody(req)));
+   if(req.method==='GET'&&path==='/api/servers')return reply(200,await inventoryTool('openclaw_servers',{}));
+   if(req.method==='POST'&&['/api/servers/register','/api/servers/inspect'].includes(path)){
+    if(req.headers['content-type']?.split(';')[0]!=='application/json')throw Error('json_required');
+    return reply(200,await inventoryTool(path.endsWith('/register')?'openclaw_server_register':'openclaw_server_inspect',await jsonBody(req)));
+   }
    if(req.method==='GET'&&path==='/api/snapshot')return reply(200,service.snapshot??await service.refresh());
    if(req.method==='GET'&&path==='/api/events'){
     res.writeHead(200,{...common,'content-type':'text/event-stream','connection':'keep-alive','x-accel-buffering':'no'});
@@ -93,6 +105,7 @@ export function createConsoleServer(service,{port=18489,token=randomBytes(32).to
    service.diagnostics.record('console_request_failed',{level:'warn',reason,source:'console'});return reply(reason==='request_too_large'?413:400,{state:'blocked',reason});
   }
  });
+ server.on('close',()=>clearInterval(awsTimer));
  server.requestTimeout=10000;server.headersTimeout=10000;
  return {server,get origin(){return 'http://127.0.0.1:'+(server.address()?.port??port);},token};
 }

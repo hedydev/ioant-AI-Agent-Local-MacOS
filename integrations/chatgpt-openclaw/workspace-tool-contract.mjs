@@ -1,5 +1,7 @@
+import {awsTools} from './aws-inventory.mjs';
+import {serverTools} from './server-inventory.mjs';
 // These global tools deliberately have no project_key prerequisite.
-export const workspaceTools=[{
+export const workspaceTools=[...awsTools,...serverTools,{
  name:'openclaw_capabilities',
  description:'Read the actual division of capabilities: Git/scripts/reports use deterministic MCP repository tasks and DO NOT require Chrome Debug, desktop permission or local model inference. Browser debug is optional and only needed for browser UI automation. Reports attachment separately from a merely running browser service. No model, screenshot, window enumeration or mutation.',
  inputSchema:{type:'object',properties:{},additionalProperties:false},
