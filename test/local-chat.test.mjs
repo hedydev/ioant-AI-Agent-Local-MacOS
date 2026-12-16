@@ -1,0 +1,66 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {mkdtemp,rm,symlink,writeFile} from 'node:fs/promises'
+import {realpathSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {execFileSync} from 'node:child_process'
+import {setTimeout as wait} from 'node:timers/promises'
+import {createChat,repository,route,models} from '../console/local-chat.mjs'
+import {createConsoleServer} from '../console/http-server.mjs'
+async function temp(t){
+ const root=await mkdtemp(join(realpathSync(tmpdir()),'oc-chat-'))
+ t.after(()=>rm(root,{recursive:true,force:true}))
+ return root
+}
+test('automatic and manual selection are local only',()=>{
+ assert.equal(route('你好','auto'),models[0])
+ assert.equal(route('写代码','auto'),models[1])
+ assert.equal(route('写代码',models[2]),models[2])
+ assert.throws(()=>route('','cloud'))
+})
+test('only tracked regular source files within root',async t=>{
+ const root=await temp(t)
+ const git=(...a)=>execFileSync('/usr/bin/git',a,{cwd:root})
+ git('init','-q')
+ await writeFile(join(root,'README.md'),'hello')
+ await symlink('/etc/hosts',join(root,'linked.md'))
+ git('add','.')
+ await writeFile(join(root,'hidden.md'),'hidden')
+ git('-c','user.name=Test','-c','user.email=test@example.org','commit','-qm','sample')
+ const read=await repository(root)
+ assert.match(await read({path:'@git'}),/sample/)
+ assert.equal(await read({path:'README.md'}),'hello')
+ for(const path of ['linked.md','../README.md','hidden.md','.git/config'])assert.equal(await read({path}),'Unavailable')
+})
+test('single job, stop, persistence, scoped history and deletion',async t=>{
+ const dir=await temp(t)
+ const chat=await createChat(dir,async({signal,emit,prompt,history})=>{
+  if(prompt==='wait')await wait(5000,null,{signal})
+  emit({part:String(history.length)})
+ })
+ const {id}=await chat({action:'send',prompt:'wait'})
+ await assert.rejects(chat({action:'send',prompt:'other'}),/busy/)
+ await chat({action:'stop',id})
+ const list=()=>chat({action:'list',id})
+ while((await list()).active)await wait(5)
+ assert.equal((await list()).session.messages.at(-1).state,'stopped')
+ await assert.rejects(chat({action:'send',project:'../',prompt:'test',id}))
+ await chat({action:'send',id,prompt:'test'})
+ while((await list()).active)await wait(5)
+ await wait(50)
+ const restored=await createChat(dir)
+ assert.equal((await restored({action:'list',id})).session.messages.at(-1).content,'0')
+ await restored({action:'delete',id})
+ assert.equal((await restored({action:'list'})).sessions.length,0)
+})
+test('workbench rejects unauthenticated, cross-origin and unrelated requests',async t=>{
+ const app=createConsoleServer({diagnostics:{record(){}}},{chat:async()=>({})})
+ await new Promise(r=>app.server.listen(0,'127.0.0.1',r))
+ t.after(()=>app.server.close())
+ const post=(origin,token,path='/api/chat')=>fetch(app.origin+path,{method:'POST',headers:{origin,'x-console-token':token}})
+ assert.equal((await post(app.origin,'wrong')).status,403)
+ assert.equal((await post('https://example.org',app.token)).status,403)
+ assert.equal((await post(app.origin,app.token,'/api/aws')).status,404)
+ assert.equal((await post(app.origin,app.token)).status,200)
+})

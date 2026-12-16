@@ -15,9 +15,10 @@ const ASSETS={
  '/navigation.js':'navigation.js','/render.js':'render.js','/task-model.js':'task-model.js','/queue-render.js':'queue-render.js','/styles.css':'styles.css','/tokens.css':'tokens.css'
 };
 const TYPES={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8'};
-async function jsonBody(req){let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>4096)throw Error('request_too_large');}try{const data=text?JSON.parse(text):{};if(!data||typeof data!=='object'||Array.isArray(data))throw Error();return data;}catch{throw Error('invalid_json');}}
+async function jsonBody(req,limit=4096){let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>limit)throw Error('request_too_large');}try{const data=text?JSON.parse(text):{};if(!data||typeof data!=='object'||Array.isArray(data))throw Error();return data;}catch{throw Error('invalid_json');}}
 function equal(a,b){return typeof a==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));}
-export function createConsoleServer(service,{port=18489,token=randomBytes(32).toString('hex'),report=activityReport,remove=removeProject,archive=archiveHistory,history=executionHistoryPage,awsScheduling=false}={}){
+export function createConsoleServer(service,{port=18489,token=randomBytes(32).toString('hex'),report=activityReport,remove=removeProject,archive=archiveHistory,history=executionHistoryPage,chat,awsScheduling=false}={}){
+ const assets=chat?{'/':'workbench.html','/workbench.js':'workbench.js','/workbench.css':'workbench.css'}:ASSETS;
  const awsTimer=awsScheduling?startAwsRefresh():null;
  let origin='http://127.0.0.1:'+port;
  const server=createServer(async(req,res)=>{
@@ -28,14 +29,18 @@ export function createConsoleServer(service,{port=18489,token=randomBytes(32).to
    origin='http://127.0.0.1:'+(server.address()?.port??port);
    if(req.headers.host!==new URL(origin).host)return reply(403,{state:'blocked',reason:'loopback_host_required'});
    const url=new URL(req.url,origin),path=url.pathname;
-   if(req.method==='GET'&&Object.hasOwn(ASSETS,path)){
-    let body=await readFile(fileURLToPath(new URL('./web/'+ASSETS[path],import.meta.url)),'utf8');
+   if(req.method==='GET'&&Object.hasOwn(assets,path)){
+    let body=await readFile(fileURLToPath(new URL('./web/'+assets[path],import.meta.url)),'utf8');
     if(path==='/'||path==='/servers')body=body.replace('{{CONSOLE_TOKEN}}',token);
-    return reply(200,body,{'content-type':TYPES[ASSETS[path].split('.').at(-1)]});
+    return reply(200,body,{'content-type':TYPES[assets[path].split('.').at(-1)]});
    }
    if(!path.startsWith('/api/'))return reply(404,{state:'not_found'});
    if(!equal(req.headers['x-console-token'],token)||req.headers.origin&&req.headers.origin!==origin)return reply(403,{state:'blocked',reason:'local_session_required'});
    if(req.method!=='GET'&&req.headers.origin!==origin)return reply(403,{state:'blocked',reason:'same_origin_required'});
+   if(chat){
+    if(path!=='/api/chat'||req.method!=='POST')return reply(404,{});
+    return reply(200,await chat(await jsonBody(req,16384)));
+   }
    if(req.method==='GET'&&path==='/api/aws')return reply(200,await awsInventory());
    if(req.method==='POST'&&path==='/api/aws/refresh')return reply(200,await awsInventory({refresh:true}));
    if(req.method==='POST'&&path==='/api/aws/schedule')return reply(200,await saveAwsSchedule(await jsonBody(req)));

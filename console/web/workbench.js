@@ -1,0 +1,115 @@
+const $=s=>document.querySelector(s)
+const en=localStorage.chatLocale==='en'
+const t=(zh,english)=>en?english:zh
+const project=$('#project'),model=$('#model'),input=$('textarea'),feed=$('#feed'),status=$('output')
+document.documentElement.lang=t('zh-CN','en')
+$('#lang').textContent=t('EN','中')
+$('#lang').onclick=()=>{localStorage.chatLocale=t('en','zh');location.reload()}
+$('#back').textContent=t('← 管理控制台','← Console')
+$('#new').textContent=t('＋ 新对话','＋ New chat')
+input.placeholder=t('输入消息，Shift + Enter 换行','Message OpenClaw…')
+const labels={
+ running:t('生成中','Generating'),stopped:t('已停止','Stopped'),timeout:t('超时','Timed out'),
+ interrupted:t('服务中断','Interrupted'),model_busy:t('其他模型正在运行，稍后重试','Another model is loaded. Retry later'),
+ memory_pressure:t('内存不足，已暂停','Low memory'),incomplete:t('达到输出上限','Output limit'),
+ model_error:t('请检查 Ollama 和模型状态','Check Ollama and model status'),empty:t('未返回内容','Empty response'),
+ storage_error:t('保存失败','Save failed'),invalid_root:t('项目路径不可用','Project unavailable'),done:'✓'
+}
+let id=localStorage.chatId||'',timer,active,busy=false,seq=0
+async function api(action,data={}){
+ const r=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json','x-console-token':$('meta[name=console-token]').content},body:JSON.stringify({action,id,...data})})
+ if(!r.ok)throw Error()
+ return r.json()
+}
+function element(parent,tag,text,click){
+ const node=document.createElement(tag)
+ node.textContent=text
+ if(click)node.onclick=click
+ parent.append(node)
+ return node
+}
+function select(key){
+ localStorage.chatId=id=key
+ document.body.classList.remove('open')
+ input.value=''
+ refresh(true)
+}
+$('#menu').onclick=()=>document.body.classList.add('open')
+$('main').addEventListener('click',e=>{if(e.target!==$('#menu'))document.body.classList.remove('open')})
+$('#new').onclick=()=>select('')
+project.onchange=()=>refresh(true)
+function error(){status.textContent=t('请求失败，请刷新后检查任务状态','Request failed. Reload to check status')}
+async function refresh(scroll=false){
+ clearTimeout(timer)
+ const n=++seq
+ try{
+  const d=await api('list')
+  if(n!==seq)return
+  if(!project.length){
+   project.add(new Option(t('自由聊天','Chat'),''))
+   for(const p of d.projects)project.add(new Option(p.replace(/^ioant-(g-)?/,''),p))
+   model.add(new Option(t('自动选择','Auto'),'auto'))
+   for(const m of d.models)model.add(new Option(m,m))
+  }
+  if(id&&!d.session)localStorage.chatId=id=''
+  active=d.active
+  project.disabled=!!id
+  if(id)project.value=d.session.project
+  const running=active&&active===id
+  $('#send').textContent=running?'■':'↑'
+  $('#send').title=running?t('停止','Stop'):t('发送','Send')
+  $('#send').disabled=!!active&&!running
+  input.required=!running
+  status.textContent=active&&!running?t('另一个对话正在工作','Another chat is running'):''
+  $('#hint').textContent=project.value?t('本机处理 · 只读项目 · 仅使用近期对话','Local · Read only · Recent context'):t('本机处理 · 聊天记录保存在本机','Local inference and history')
+  const nav=$('nav')
+  nav.replaceChildren()
+  for(const s of d.sessions){
+   const row=element(nav,'div','')
+   const item=element(row,'button',(active===s.id?'● ':'')+s.title,()=>select(s.id))
+   if(id===s.id)item.className='selected'
+   if(active!==s.id)element(row,'button','×',async()=>{
+    if(!confirm(t('删除该对话？','Delete chat?')))return
+    try{await api('delete',{id:s.id});if(s.id===id)select('');else refresh()}catch{error()}
+   }).title=t('删除','Delete')
+  }
+  const pane=$('section')
+  const bottom=pane.scrollHeight-pane.scrollTop-pane.clientHeight<70
+  feed.replaceChildren()
+  if(!id){
+   element(feed,'h1',t('今天想做什么？','What can I help with?'))
+   element(feed,'small',project.value?t('可按文件名查找并读取项目文档及源码','Find and read tracked project files'):t('选择上方项目，即可让助手查阅文件','Choose a project above to read files'))
+   for(const q of project.value?[t('读取 README.md，总结项目','Summarize README.md'),t('查找架构文档','Find architecture docs')]:[t('帮我规划今天的工作','Plan my day'),t('帮我整理一段文字','Edit my writing')])
+    element(feed,'button',q,()=>{input.value=q;input.focus()})
+  }else for(const m of d.session.messages){
+   if(m.model){
+    element(feed,'small',[m.model,labels[m.state],Math.round(((m.ended||Date.now())-m.started)/1000)+'s'].join(' · '))
+    for(const step of m.steps)element(feed,'small','↳ '+step)
+   }
+   element(feed,'article',m.content).className=m.role
+  }
+  if(scroll||bottom)pane.scrollTop=pane.scrollHeight
+  if(active)timer=setTimeout(()=>refresh(),600)
+ }catch{error()}
+}
+input.onkeydown=e=>{
+ if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&matchMedia('(pointer:fine)').matches){
+  e.preventDefault()
+  if(!active)$('form').requestSubmit()
+ }
+}
+$('form').onsubmit=async e=>{
+ e.preventDefault()
+ if(busy)return
+ busy=true
+ try{
+  if(active===id)await api('stop')
+  else if(!active&&input.value.trim()){
+   const d=await api('send',{prompt:input.value,project:project.value,model:model.value})
+   select(d.id)
+   return
+  }
+  refresh()
+ }catch{error()}finally{busy=false}
+}
+refresh(true)
