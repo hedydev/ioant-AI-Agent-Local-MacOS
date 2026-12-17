@@ -7,12 +7,12 @@ export function createShellQueue({run,maxRunning=4,maxWaiting=16,maxRetained=128
  const lookup=(projectKey,id)=>{const j=jobs.get(id);if(!j||j.projectKey!==projectKey)throw new Error('job_not_found');return j;};
  function drain(){
   while(running<maxRunning&&waiting.length){
-   const j=waiting.shift();running++;j.state='running';j.startedAt=Date.now();
-   Promise.resolve().then(()=>run(j.request,j.context)).then(result=>{
+   const j=waiting.shift();running++;j.controller=new AbortController();j.state='running';j.startedAt=Date.now();
+   Promise.resolve().then(()=>run(j.request,{...j.context,signal:j.controller.signal})).then(result=>{
     j.result=structuredClone(result);
-    j.state=result?.processGroupAbsent===true?(result.ok?'succeeded':'failed'):'inconclusive';
+    j.state=result?.processGroupAbsent===true?(result.cancelled?'cancelled':result.ok?'succeeded':'failed'):'inconclusive';
    }).catch(()=>{j.state='inconclusive';}).finally(()=>{
-    j.finishedAt=Date.now();delete j.request;delete j.context;
+    j.finishedAt=Date.now();delete j.request;delete j.context;delete j.controller;
     // Unknown process outcomes retain capacity until operator reconciliation.
     if(j.state!=='inconclusive')running--;
     drain();
@@ -29,6 +29,13 @@ export function createShellQueue({run,maxRunning=4,maxWaiting=16,maxRetained=128
    jobs.set(id,j);waiting.push(j);drain();return snapshot(j);
   },
   result(projectKey,id){return snapshot(lookup(projectKey,id));},
+  cancel(projectKey,id){
+   const j=lookup(projectKey,id);
+   if(j.state==='queued')return this.cancelQueued(projectKey,id);
+   if(j.state==='running'){j.state='cancelling';j.controller.abort();return snapshot(j);}
+   if(j.state==='cancelling')return snapshot(j);
+   throw new Error('job_not_cancellable');
+  },
   cancelQueued(projectKey,id){
    const j=lookup(projectKey,id);
    if(j.state!=='queued')throw new Error('job_not_queued');
