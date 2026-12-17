@@ -7,14 +7,16 @@ export function openTeamChatRegistry(file){
  const db=new DatabaseSync(file);
  db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS chat_projects(project_key TEXT PRIMARY KEY, alias TEXT NOT NULL UNIQUE, provider_project_id TEXT NOT NULL UNIQUE, next_sequence INTEGER NOT NULL DEFAULT 1); CREATE TABLE IF NOT EXISTS managed_chats(chat_id TEXT PRIMARY KEY, project_key TEXT NOT NULL REFERENCES chat_projects(project_key), sequence INTEGER NOT NULL, member_id TEXT NOT NULL, generation INTEGER NOT NULL, url TEXT NOT NULL, desired_title TEXT NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'pending_verification', UNIQUE(project_key,sequence), UNIQUE(project_key,member_id,generation));");
  if(!db.prepare('PRAGMA table_info(chat_projects)').all().some(c=>c.name==='provider_project_name'))db.exec('ALTER TABLE chat_projects ADD COLUMN provider_project_name TEXT');
+ if(!db.prepare('PRAGMA table_info(chat_projects)').all().some(c=>c.name==='title_prefix'))db.exec('ALTER TABLE chat_projects ADD COLUMN title_prefix TEXT');
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}};
  const project=key=>{const r=db.prepare('SELECT * FROM chat_projects WHERE project_key=?').get(key);if(!r)throw new Error('chat_project_not_registered');return r;};
  const valid=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(v);
  return {
-  registerProject({projectKey,alias,providerProjectId,providerProjectName=null}){
+  registerProject({projectKey,alias,providerProjectId,providerProjectName=null,projectName}){
    if(!valid(projectKey)||typeof alias!=='string'||!/^[a-z0-9_-]{1,20}$/.test(alias)||typeof providerProjectId!=='string'||!/^g-p-[0-9a-f]{32}$/.test(providerProjectId))throw new Error('invalid_chat_project');
    if(providerProjectName!==null&&(typeof providerProjectName!=='string'||!providerProjectName.trim()||providerProjectName.length>200))throw new Error('invalid_project_name');
-   db.prepare('INSERT INTO chat_projects(project_key,alias,provider_project_id,provider_project_name) VALUES (?,?,?,?)').run(projectKey,alias,providerProjectId,providerProjectName?.trim()??null);
+   if(typeof projectName!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(projectName))throw new Error('full_project_name_required');
+   db.prepare('INSERT INTO chat_projects(project_key,alias,provider_project_id,provider_project_name,title_prefix) VALUES (?,?,?,?,?)').run(projectKey,alias,providerProjectId,providerProjectName?.trim()??null,projectName);
    return project(projectKey);
   },
   updateProjectName(projectKey,name){
@@ -22,6 +24,10 @@ export function openTeamChatRegistry(file){
    project(projectKey);
    db.prepare('UPDATE chat_projects SET provider_project_name=? WHERE project_key=?').run(name.trim(),projectKey);
    return project(projectKey);
+  },
+  updateTitlePrefix(projectKey,name){
+   if(typeof name!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(name))throw new Error('invalid_title_prefix');
+   project(projectKey);db.prepare('UPDATE chat_projects SET title_prefix=? WHERE project_key=?').run(name,projectKey);return project(projectKey);
   },
   listProjects(){return db.prepare('SELECT * FROM chat_projects ORDER BY alias').all();},
   registerChat({projectKey,memberId,memberLabel,generation,url,createdAt,timeZone='Asia/Shanghai'}){
@@ -36,7 +42,8 @@ export function openTeamChatRegistry(file){
      return old;
     }
     const sequence=p.next_sequence;
-    const title=managedSessionTitle({projectAlias:p.alias,memberLabel,createdAt,generation,sequence,timeZone});
+    if(!p.title_prefix)throw new Error('full_project_name_required');
+    const title=managedSessionTitle({projectAlias:p.title_prefix,memberLabel,createdAt,generation,sequence,timeZone});
     db.prepare('INSERT INTO managed_chats(chat_id,project_key,sequence,member_id,generation,url,desired_title,created_at) VALUES (?,?,?,?,?,?,?,?)').run(parsed.chatId,projectKey,sequence,memberId,generation,parsed.url,title.desiredTitle,createdAt);
     db.prepare('UPDATE chat_projects SET next_sequence=next_sequence+1 WHERE project_key=?').run(projectKey);
     return db.prepare('SELECT * FROM managed_chats WHERE chat_id=?').get(parsed.chatId);
