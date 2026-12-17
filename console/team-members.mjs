@@ -1,0 +1,38 @@
+import {DatabaseSync} from 'node:sqlite';
+import {randomUUID} from 'node:crypto';
+
+// Internal operator service. Authorization and project enrollment are
+// checked by the calling Console service, not by caller-supplied flags.
+export function openTeamMembers(file){
+ const db=new DatabaseSync(file);
+ db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS team_members (project_key TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, session_key TEXT, generation INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'unbound', task_id TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY(project_key,id)); CREATE UNIQUE INDEX IF NOT EXISTS team_member_session ON team_members(session_key) WHERE session_key IS NOT NULL;");
+ const valid=s=>typeof s==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(s);
+ const get=(project,id)=>{const row=db.prepare('SELECT * FROM team_members WHERE project_key=? AND id=?').get(project,id);if(!row)throw new Error('member_not_found');return row;};
+ const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const value=fn();db.exec('COMMIT');return value;}catch(e){db.exec('ROLLBACK');throw e;}};
+ return {
+  create(project,{name,role='developer'}){
+   if(!valid(project)||typeof name!=='string'||!name.trim()||name.length>100||!['lead','developer','reviewer'].includes(role))throw new Error('invalid_member');
+   const id=randomUUID();
+   db.prepare('INSERT INTO team_members(project_key,id,name,role,updated_at) VALUES (?,?,?,?,?)').run(project,id,name.trim(),role,Date.now());
+   return get(project,id);
+  },
+  list(project){return db.prepare('SELECT * FROM team_members WHERE project_key=? ORDER BY role,name,id').all(project);},
+  get,
+  bind(project,id,{sessionKey,expectedGeneration}){
+   if(!valid(sessionKey)||!Number.isSafeInteger(expectedGeneration))throw new Error('invalid_binding');
+   return tx(()=>{
+    const row=get(project,id);
+    if(row.generation!==expectedGeneration)throw new Error('stale_generation');
+    if(row.task_id!==null||!['unbound','idle'].includes(row.state))throw new Error('handoff_required');
+    db.prepare("UPDATE team_members SET session_key=?,generation=generation+1,state='idle',updated_at=? WHERE project_key=? AND id=?").run(sessionKey,Date.now(),project,id);
+    return get(project,id);
+   });
+  },
+  verifySession(project,id,{sessionKey,generation}){
+   const row=get(project,id);
+   if(!row.session_key||row.session_key!==sessionKey||row.generation!==generation)throw new Error('stale_session');
+   return row;
+  },
+  close(){db.close();}
+ };
+}
