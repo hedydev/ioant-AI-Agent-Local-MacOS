@@ -61,7 +61,15 @@ async function refresh(scroll=false){
   $('#send').disabled=!!active&&!running
   input.required=!running
   status.textContent=active&&!running?t('另一个对话正在工作','Another chat is running'):''
-  $('#hint').textContent=project.value?t('本地 Git · 预览后点击应用写入','Local Git · Review before applying'):t('本机处理 · 聊天记录保存在本机','Local inference and history')
+  const github=project.value==='ioant-g-blockUWorld'
+  $('#hint').textContent=github?t('GitHub · hedydev/ioant-g-blockUWorld · main · 确认后推送新分支','GitHub · main · Review before pushing a new branch'):project.value?t('本地 Git · 预览后点击应用写入','Local Git · Review before applying'):t('本机处理 · 聊天记录保存在本机','Local inference and history')
+  if(github&&!active)element($('#hint'),'button',t('查看分支','Branches'),async()=>{
+   status.textContent=t('正在连接 GitHub…','Connecting to GitHub…')
+   try{
+    const repo=await api('github',{project:project.value})
+    status.textContent='main @ '+repo.revision.slice(0,10)+' · '+repo.branches.join(' · ')
+   }catch{error()}
+  })
   const nav=$('nav')
   nav.replaceChildren()
   for(const s of d.sessions){
@@ -94,11 +102,13 @@ async function refresh(scroll=false){
     element(card,'strong',p.path+' · L'+p.line)
     element(card,'pre',p.before).className='before'
     element(card,'pre',p.after||t('删除这段内容','Remove this text')).className='after'
-    if(!active&&!p.applied&&m.state==='done'&&m===d.session.messages.at(-1)){
-     const apply=element(card,'button',t('应用到本地文件','Apply to local file'),async()=>{
+    if(p.revision)element(card,'small','GitHub · main @ '+p.revision.slice(0,10)+' → openclaw/'+p.id)
+    if(p.attempted&&!p.applied)element(card,'small',t('推送未确认，请检查远程分支','Push unconfirmed, check remote branches'))
+    if(!active&&!p.applied&&!p.attempted&&(!github||p.revision)&&m.state==='done'&&m===d.session.messages.at(-1)){
+     const apply=element(card,'button',github?t('提交并推送到 GitHub 新分支','Commit and push new GitHub branch'):t('应用到本地文件','Apply to local file'),async()=>{
       apply.disabled=true
       try{await api('apply',{patchId:p.id});await refresh(true)}
-      catch{status.textContent=t('无法确认写入，请检查 Git 差异后重新生成','Check Git diff and regenerate')}
+      catch{await refresh();status.textContent=t('无法确认写入，请检查 Git 差异后重新生成','Check Git diff and regenerate')}
      })
     }
    }
