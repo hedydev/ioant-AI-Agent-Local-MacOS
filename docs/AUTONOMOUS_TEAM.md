@@ -26,6 +26,18 @@ Do not assume ordinary ChatGPT web sessions support unattended invocation. Valid
 
 Dispatch structured tasks, not repeated generic continuation messages. Advance only on verified events. Stop on uncertain delivery or execution, exhausted retry budgets, missing authorization, user decisions or provider limits. Persist state before dispatch; reconcile after restart without blindly replaying side effects. Respect project boundaries and existing release approvals.
 
+## Member health, escalation and replacement
+
+Approved requirement: Console and the authorized project lead must see member health and be able to replace a stalled or exhausted Chat without losing its task.
+
+- Track dispatch acknowledgement, last observed response/progress, last successful contact, provider-reported limits, active task, lease and session generation. Distinguish idle, working, slow, unresponsive, context exhausted, usage limited, disconnected, unknown and replacement pending. Do not infer a specific limit from silence alone.
+- Configurable warning and escalation thresholds per provider/task. Slow responses do not prove failure. Notify Console and the project lead through durable events, with deduplication and acknowledgement.
+- Freeze new dispatch on an unhealthy session. Preserve worktree, pinned commit, uncommitted changes, receipts, test evidence and last verified progress. Reconcile outstanding commands and uncertain side effects before transferring write ownership.
+- Prepare a structured handoff containing task requirements, current state, relevant paths, branch/worktree, verified changes, tests, blockers and next action. Never include credentials.
+- Rebind the stable member identity to an authorized new Chat/session, rotate its session generation and task credentials, reject stale writes from the previous session, and resume only after the replacement acknowledges the handoff. Do not blindly repeat unfinished commands.
+- The project lead may request replacement; Console supports operator approval where needed. Automatic replacement is allowed only for supported providers and pre-authorized policies, never to circumvent provider usage limits or access controls. If no eligible provider/session is available, retain the task and notify the owner.
+- Acceptance: simulate silence, explicit provider limit, late old-session response and replacement; verify alerts, preserved work, stale-session rejection, safe ownership transfer and continued task progress. Distinguish provider-reported status from inferred timeout.
+
 ## Release acceptance
 
 Demonstrate a goal decomposed into dependent tasks; at least two reusable members working concurrently in separate worktrees; automatic assignment of a subsequent task without a manual continuation message; test and review gates; pause/resume; an approval request; provider-unavailable handling; restart reconciliation; and a Console completion report. Use disposable fixtures first, then an explicitly authorized real project. Report which provider was actually verified. Do not claim autonomous ChatGPT web operation until demonstrated through a supported mechanism.
