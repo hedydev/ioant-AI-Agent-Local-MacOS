@@ -164,7 +164,7 @@ export async function run(args){
  try{return await inferChat({...args,load})}
  finally{finish();await started?.worker}
 }
-async function inferChat({automatic,indexDir,grant,root,memory,actions,remote,load,reference,pending,prompt,model,project,history=[],signal,emit}){
+async function inferChat({evaluation=false,automatic,indexDir,grant,root,memory,actions,remote,load,reference,pending,prompt,model,project,history=[],signal,emit}){
  if(automatic){
   const installed=(await (await ollama('tags',null,signal)).json()).models.map(m=>m.name)
   const loaded=(await (await ollama('ps',null,signal)).json()).models.map(m=>m.name)
@@ -199,7 +199,7 @@ async function inferChat({automatic,indexDir,grant,root,memory,actions,remote,lo
   return repoRead(...args)
  }:null
  let snapshot=''
- const library=read&&!reference&&catalog().find(r=>r.slug.toLowerCase()==='hedydev/hero-skills'&&r.repo!==root)
+ const library=read&&!reference&&!evaluation&&catalog().find(r=>r.slug.toLowerCase()==='hedydev/hero-skills'&&r.repo!==root)
  const shared=library?await repository(library.repo).catch(()=>null):null
  const handoff=read&&overviewRequest(prompt,project)
  if(reference&&!handoff){
@@ -256,6 +256,7 @@ async function inferChat({automatic,indexDir,grant,root,memory,actions,remote,lo
    emit({step:'核实判断不可用 · 由助手选择工具'})
    return null
   })
+  if(evaluation&&decision&&(decision.route!=='local'&&decision.route!=='direct'||decision.visual&&decision.visual!=='none'))throw Error('unexpected_route')
   if(decision?.route==='prototype'){
    emit({step:'绘制界面原型'})
    const prototype=await design(prompt,history,model,signal,ollama)
@@ -344,6 +345,7 @@ async function inferChat({automatic,indexDir,grant,root,memory,actions,remote,lo
    const args=raw&&typeof raw==='object'?raw:{}
    const key=JSON.stringify([name,{...args,goal:undefined}])
    let result
+   if(evaluation&&!['project','propose_edit','request_mac'].includes(name))throw Error('unexpected_tool')
    if(!name||!tools.some(t=>t.function.name===name))result='工具不可用'
    else if(seen.has(key)||toolBudget<=0)result='已有此结果或达到本轮读取上限，请根据证据总结。'
    else if(name==='request_mac'){
@@ -433,6 +435,10 @@ export async function createChat(dir=join(homedir(),'Library/Application Support
   })
   return metaWrite
  }
+ const reportFile=join(dir,'evaluations.json')
+ const reports=await readFile(reportFile,'utf8').then(JSON.parse).catch(e=>{if(e.code==='ENOENT')return [];throw e})
+ for(const r of reports)if(r.state==='running')r.state='interrupted'
+ let evaluation
  const journal=key=>sessions.filter(x=>x.project===key).flatMap(x=>x.messages
   .filter(m=>m.role==='assistant'&&m.state==='done'&&!m.reference)
   .map(m=>({id:x.id,title:x.title,time:m.ended,summary:m.content.slice(0,240),steps:m.steps.slice(-3)})))
@@ -443,6 +449,29 @@ export async function createChat(dir=join(homedir(),'Library/Application Support
   let entries=grants()
   let g=entries.find(x=>x.key===space?.key)
   if(action==='list')return {projects:spaces.map(x=>x.id),spaces:spaces.map(x=>({id:x.id,name:x.name,repo:entries.find(e=>e.key===x.key)?.slug,branch:entries.find(e=>e.key===x.key)?.branch})),models,active:active?.id,sessions:sessions.map(({id,title,project})=>({id,title,project})),session:s}
+  if(action==='evaluations')return {reports,evaluation}
+  if(action==='stopEvaluation'&&active?.id==='evaluation'){active.controller.abort();return {}}
+  if(action==='evaluate'){
+   if(active)throw Error('busy')
+   if(!models.includes(model))throw Error('invalid_model')
+   const controller=new AbortController()
+   active={id:'evaluation',controller}
+   evaluation={model,time:Date.now(),rows:[],state:'running'}
+   const persist=async()=>{
+    await writeFile(reportFile+'.tmp',JSON.stringify([evaluation,...reports].slice(0,20)),{mode:0o600})
+    await rename(reportFile+'.tmp',reportFile)
+   }
+   void import('../scripts/evaluate-local-chat.mjs').then(({evaluate})=>
+    evaluate(model,undefined,run,{signal:controller.signal,record:async row=>{evaluation.rows.push(row);await persist()}})
+   ).then(rows=>evaluation.state=rows.at(-1)?.failures.includes('memory_pressure')?'memory_pressure':'done',()=>evaluation.state=controller.signal.aborted?'stopped':'error').finally(async()=>{
+    try{await persist()}catch{evaluation.state='storage_error'}
+    reports.unshift(evaluation)
+    reports.length=Math.min(20,reports.length)
+    evaluation=null
+    active=null
+   })
+   return {}
+  }
   if(action==='catalog')return entries.map(({key,slug})=>({key,slug}))
   if(action==='create'){
    if(typeof name!=='string'||!name.trim()||name.length>80||spaces.some(x=>x.name===name.trim())||(key&&!entries.some(e=>e.key===key)))throw Error('invalid_project')

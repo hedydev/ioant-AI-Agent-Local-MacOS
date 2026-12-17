@@ -160,3 +160,4 @@ dialog.lightbox[open]{width:min(94vw,810px);max-height:96dvh}
 .permission b{display:block;white-space:pre-wrap;max-height:32dvh;overflow:auto;font-size:14px}
 .permission small{margin-top:8px}
 .permission button:disabled{opacity:.56;cursor:wait}
+.eval-card{display:grid;gap:6px;padding:14px;margin:12px 0;border:1px solid var(--line);border-radius:14px;overflow-wrap:anywhere;font-size:14px}

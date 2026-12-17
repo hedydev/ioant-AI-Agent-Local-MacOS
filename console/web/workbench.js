@@ -106,6 +106,51 @@ async function loading(title,label,action,data={},kind=''){
   wait.textContent=t('加载失败，请关闭后重试。','Could not load. Close and try again.')
  }
 }
+$('#evaluate').textContent=t('模型评测','Model evaluations')
+$('#evaluate').onclick=async()=>{
+ const title=t('模型评测','Model evaluations')
+ const data=await loading(title,t('读取中…','Loading…'),'evaluations')
+ if(!data)return
+ const body=panel(title)
+ const names={handoff:t('项目接手','Handoff'),approval:t('一次性授权','Approval'),edit:t('修改预览','Patch preview')}
+ const labels={docs:'文档读取',revision:'提交版本',purpose:'项目用途',issue:'交接问题',card:'授权卡',preview:'补丁内容',read:'源码读取',scope:'操作范围',complete:'任务完成',memory_pressure:'内存不足',model_busy:'模型占用',timeout:'超时'}
+ const states={memory_pressure:'内存不足，已停止',running:'评测中',done:'已结束',error:'运行错误',storage_error:'保存失败',interrupted:'已中断',stopped:'已停止'}
+ function render(r,box=element(body,'div','')){
+  box.replaceChildren()
+  box.className='eval-card'
+  element(box,'b',r.model+' · '+t('通过 ','Passed ')+r.rows.filter(v=>v.passed).length+t(' 项 · 已记录 ',' · Recorded ')+r.rows.length+'/3')
+  element(box,'small',new Date(r.time).toLocaleString()+' · '+(en?r.state:states[r.state]||r.state))
+  for(const row of r.rows)element(box,'div',(row.passed?'✓ ':'× ')+names[row.name]+' · '+(row.ms/1000).toFixed(1)+'s '+row.failures.map(f=>en?f:labels[f]||f).join(' / '))
+ }
+ const perform=async(action,button,model)=>{
+  button.disabled=true
+  try{await api(action,{model});await refresh();if(body.isConnected)$('#evaluate').click()}
+  catch{button.disabled=false;error()}
+ }
+ if(data.evaluation){
+  const live=element(body,'div','')
+  render(data.evaluation,live)
+  element(body,'button',t('停止评测','Stop evaluation'),e=>perform('stopEvaluation',e.currentTarget))
+  async function poll(){
+   if(!dialog.open||!body.isConnected)return
+   try{
+    const updated=await api('evaluations')
+    if(!dialog.open||!body.isConnected)return
+    if(!updated.evaluation){$('#evaluate').click();return}
+    render(updated.evaluation,live)
+    setTimeout(poll,4000)
+   }catch{error()}
+  }
+  setTimeout(poll,4000)
+ }else{
+  element(body,'small',t('在临时仓库串行运行 3 项实测，可能需要数分钟。期间聊天暂停。','Runs three isolated checks. Chat pauses for several minutes.'))
+  const select=element(body,'select','')
+  for(const m of [...model.options].slice(1))select.add(new Option(m.value,m.value))
+  if(model.value!=='auto')select.value=model.value
+  element(body,'button',t('开始评测','Start evaluation'),e=>perform('evaluate',e.currentTarget,select.value)).className='primary'
+ }
+ data.reports.forEach(r=>render(r))
+}
 $('#create').onclick=async()=>{
  try{
   const repos=await loading(t('新建项目','New project'),t('正在读取仓库…','Loading repositories…'),'catalog')
@@ -258,7 +303,7 @@ async function refresh(scroll=false){
   const pendingJob=running&&d.session?.messages.at(-1)?.jobs?.at(-1)?.state==='starting'
   $('#send').disabled=!!active&&(!running||pendingJob)
   input.required=!running
-  status.textContent=pendingJob?t('MCP 正在执行，关闭页面后可查回执','Running in MCP · receipt saved'):active&&!running?t('另一个对话正在工作','Another chat is running'):''
+  status.textContent=active==='evaluation'?t('评测中，可在模型评测中停止','Evaluation running'):pendingJob?t('MCP 正在执行，关闭页面后可查回执','Running in MCP · receipt saved'):active&&!running?t('另一个对话正在工作','Another chat is running'):''
   const current=d.spaces.find(p=>p.id===project.value)
   localStorage.space=project.value
   const controls=$('#controls')
