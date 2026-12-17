@@ -125,3 +125,67 @@ test('remote preview uses main, pushes a new branch only and keeps dirty clones 
  assert.equal(await (await repository(root))({path}),'local dirty')
  await assert.rejects(remoteRepo(root,remote=>change(root,{...patch,revision:'old'},true,remote),bare),/file_changed/)
 })
+
+test('project memory persists across chats and models without leaking to another project',async t=>{
+ const root=await temp(t)
+ const infer=async({emit,memory})=>emit({part:memory||'blank'})
+ let chat=await createChat(root,infer)
+ const a=await chat({action:'create',name:'Project one'})
+ const b=await chat({action:'create',name:'Project two'})
+ await assert.rejects(chat({action:'create',name:'Invalid',key:'arbitrary'}))
+ async function send(project,prompt){
+  const {id}=await chat({action:'send',project,prompt,model:models[3]})
+  let d
+  do{await wait(10);d=await chat({action:'list',id})}while(d.active)
+  return d.session.messages.at(-1).content
+ }
+ await send(a.id,'记住：验收在周五')
+ await wait(40)
+ chat=await createChat(root,infer)
+ assert.match(await send(a.id,'何时验收'),/周五/)
+ assert.equal(await send(b.id,'何时验收'),'blank')
+ assert.equal((await chat({action:'memory',project:a.id})).journal.length,2)
+ await assert.rejects(chat({action:'send',project:b.id,prompt:'https://github.com/unknown/never-authorized'}),/not_enrolled/)
+})
+test('GitHub links resolve only to enrolled targets',async()=>{
+ const {linked}=await import('../console/chat-projects.mjs')
+ const grants=[{slug:'team/sample'}]
+ assert.equal(linked('接手 git@github.com:team/sample.git',grants),grants[0])
+ assert.equal(linked('https://github.com/team/Sample',grants),grants[0])
+ assert.throws(()=>linked('https://github.com/team/other',grants))
+})
+
+test('MCP proposal runs only once and a failed check goes to the model with retest context',async t=>{
+ const dir=await temp(t),repo=await temp(t)
+ const git=(...args)=>execFileSync('/usr/bin/git',args,{cwd:repo})
+ git('init','-q')
+ const {mkdir}=await import('node:fs/promises')
+ await mkdir(join(repo,'.openclaw/tasks'),{recursive:true})
+ await writeFile(join(repo,'.openclaw/tasks/test-hud.json'),JSON.stringify({schemaVersion:1,title:'HUD',steps:[{name:'hud',runtime:'node',script:'scripts/hud.js'}]}))
+ git('add','.')
+ git('-c','user.name=Test','-c','user.email=test@example.org','commit','-qm','sample')
+ let count=0
+ const chat=await createChat(dir,async({prompt,emit,actions})=>{
+  assert.match(prompt,/fixture assertion/)
+  assert.equal(actions,null)
+  emit({part:'diagnosis',patch:{path:'hud.ts'}})
+ },async(g,job)=>{
+  count++
+  return {state:'failed',log:'fixture assertion'}
+ },()=>[{key:'demo',slug:'example/demo',repo}])
+ const {id:project}=await chat({action:'create',name:'Demo',key:'demo'})
+ const {id}=await chat({action:'send',project,prompt:'请运行 test-hud'})
+ async function last(){
+  let d
+  do{await wait(10);d=await chat({action:'list',id})}while(d.active)
+  return d.session.messages.at(-1)
+ }
+ const jobId=(await last()).proposal.id
+ assert.equal(count,0)
+ await chat({action:'execute',id,jobId})
+ const reply=await last()
+ assert.equal(reply.patch.retest,'test-hud')
+ assert.match(reply.content,/diagnosis/)
+ await assert.rejects(chat({action:'execute',id,jobId}))
+ assert.equal(count,1)
+})

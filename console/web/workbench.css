@@ -45,3 +45,18 @@ select{flex:1}
 .before{background:#ee44441c;border-left:3px solid #ce5353}
 .after{background:#22bb771c;border-left:3px solid #269269}
 .patch button{background:var(--accent);color:white}
+dialog{width:min(92vw,540px);max-height:82dvh;overflow:auto;border:1px solid var(--line);border-radius:20px;background:var(--paper);color:var(--ink);padding:24px;overflow-wrap:anywhere}
+dialog::backdrop{background:#10142e66}
+dialog h2{margin:0 0 14px}
+dialog .close{float:right}
+dialog input,dialog textarea,dialog select{background:var(--side);max-width:100%;width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;color:inherit;font:inherit;margin-bottom:12px}
+dialog button:not(.close){display:block;text-align:left;overflow-wrap:anywhere}
+dialog pre{white-space:pre-wrap}
+.primary{background:var(--accent);color:white;margin-top:12px}
+.folder{font-weight:650;text-align:left;width:100%;overflow-wrap:anywhere}
+nav div{padding-left:10px}
+#create,#controls button{background:var(--side);border:1px solid var(--line)}
+#controls{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+#controls button{font-size:13px;padding:0 10px;min-height:36px}
+#hint{overflow-wrap:anywhere}
+@media(max-width:760px){#controls button{min-height:44px}}
