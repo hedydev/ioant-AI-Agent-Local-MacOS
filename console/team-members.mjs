@@ -28,6 +28,28 @@ export function openTeamMembers(file){
     return get(project,id);
    });
   },
+  // Internal reservation only; task ownership and worktree authorization
+  // must be coordinated by the scheduler before dispatch.
+  claimTask(project,id,{taskId,sessionKey,generation}){
+   if(!valid(taskId))throw new Error('invalid_task');
+   return tx(()=>{
+    const row=get(project,id);
+    if(!row.session_key||row.session_key!==sessionKey||row.generation!==generation)throw new Error('stale_session');
+    if(row.state!=='idle'||row.task_id!==null)throw new Error('member_busy');
+    if(db.prepare('SELECT id FROM team_members WHERE project_key=? AND task_id=?').get(project,taskId))throw new Error('task_already_assigned');
+    db.prepare("UPDATE team_members SET task_id=?,state='working',updated_at=? WHERE project_key=? AND id=?").run(taskId,Date.now(),project,id);
+    return get(project,id);
+   });
+  },
+  releaseTask(project,id,{taskId,sessionKey,generation,workReconciled}){
+   return tx(()=>{
+    const row=get(project,id);
+    if(!row.session_key||row.session_key!==sessionKey||row.generation!==generation)throw new Error('stale_session');
+    if(row.state!=='working'||row.task_id!==taskId||workReconciled!==true)throw new Error('handoff_required');
+    db.prepare("UPDATE team_members SET task_id=NULL,state='idle',updated_at=? WHERE project_key=? AND id=?").run(Date.now(),project,id);
+    return get(project,id);
+   });
+  },
   verifySession(project,id,{sessionKey,generation}){
    const row=get(project,id);
    if(!row.session_key||row.session_key!==sessionKey||row.generation!==generation)throw new Error('stale_session');
