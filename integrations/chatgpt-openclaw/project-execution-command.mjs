@@ -14,8 +14,10 @@ export function redactExecutionOutput(text){
  return String(text).replace(/-----BEGIN [^-\r\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)/g,'[REDACTED PRIVATE KEY]')
   .split('\n').map(line=>redactFeedback(line)).join('\n');
 }
-export async function executionCommand(file,args,{cwd,timeout=45000,env=executionEnvironment(),limit=262144,onOutput,onSpawn}={}){
+export async function executionCommand(file,args,{cwd,timeout=45000,env=executionEnvironment(),limit=262144,onOutput,onSpawn,signal}={}){
+ if(signal?.aborted)return {ok:false,cancelled:true,stdout:'',stderr:'',processGroupAbsent:true,processId:null,exitCode:null};
  return new Promise(done=>{
+  let cancelled=false;
   let stdout='',stderr='',truncated=false,timedOut=false,settled=false,killTimer;
   let outputQueue=Promise.resolve(),outputFailed=false,streamBytes=0;
   const streams=Object.fromEntries(['stdout','stderr'].map(k=>[k,{decoder:new StringDecoder('utf8'),line:'',drop:false,key:false}]));
@@ -53,6 +55,9 @@ export async function executionCommand(file,args,{cwd,timeout=45000,env=executio
    });
   });
   const timer=setTimeout(()=>{timedOut=true;stop('SIGTERM');killTimer=setTimeout(()=>stop('SIGKILL'),2000);},timeout);
+  const abort=()=>{if(settled||cancelled)return;cancelled=true;stop('SIGTERM');clearTimeout(killTimer);killTimer=setTimeout(()=>stop('SIGKILL'),2000);};
+  signal?.addEventListener('abort',abort,{once:true});
+  if(signal?.aborted)abort();
   const collect=stream=>chunk=>{
    const text=streams[stream].decoder.write(chunk);
    if(stream==='stdout')stdout+=text;else stderr+=text;
@@ -61,7 +66,7 @@ export async function executionCommand(file,args,{cwd,timeout=45000,env=executio
    if(Buffer.byteLength(stderr)>limit){stderr=stderr.slice(-Math.floor(limit/4));truncated=true;}
   };
   child.stdout.on('data',collect('stdout'));child.stderr.on('data',collect('stderr'));
-  const finish=async extra=>{if(settled)return;settled=true;clearTimeout(timer);clearTimeout(killTimer);
+  const finish=async extra=>{if(settled)return;settled=true;signal?.removeEventListener('abort',abort);clearTimeout(timer);clearTimeout(killTimer);
    for(const name of ['stdout','stderr']){
     const tail=streams[name].decoder.end();
     if(name==='stdout')stdout+=tail;else stderr+=tail;
@@ -69,7 +74,7 @@ export async function executionCommand(file,args,{cwd,timeout=45000,env=executio
    }
    await outputQueue;
    let processGroupAbsent=false;try{if(child.pid)process.kill(-child.pid,0);}catch(e){processGroupAbsent=e.code==='ESRCH';}
-   done({ok:extra.exitCode===0&&!timedOut&&!outputFailed,stdout,stderr,truncated,timedOut,outputFailed,
+   done({ok:extra.exitCode===0&&!timedOut&&!outputFailed&&!cancelled,cancelled,stdout,stderr,truncated,timedOut,outputFailed,
     processId:child.pid??null,processGroupAbsent,...extra});};
   child.once('error',()=>finish({exitCode:null,spawnFailed:true}));
   child.once('close',(code,signal)=>finish({exitCode:code,signal}));
