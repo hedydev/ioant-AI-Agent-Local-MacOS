@@ -1,0 +1,40 @@
+import {mkdirSync} from 'node:fs';
+import {join,isAbsolute} from 'node:path';
+import {openTeamMembers} from './team-members.mjs';
+import {openTeamTaskPlan} from './team-task-plan.mjs';
+import {openTeamDispatchStore} from './team-dispatch-store.mjs';
+import {openTeamEvents} from './team-events.mjs';
+import {openTeamWorkspaces} from './team-workspaces.mjs';
+import {openTeamReview} from './team-review.mjs';
+import {createTeamDispatcher} from './team-dispatcher.mjs';
+import {createTeamChatBridge} from './team-chat-bridge.mjs';
+import {createTeamRuntime} from './team-runtime.mjs';
+// Internal composition root. HTTP/MCP authorization belongs at the boundary.
+// Adapters must supply real lease, context, session and health verification.
+export function openTeamService({dataRoot,workspaceRoot,adapters,providers,intervalMs=5000}={}){
+ if(!isAbsolute(dataRoot??'')||!isAbsolute(workspaceRoot??'')||!adapters||['resolveSession','acquireLeases','verifyLeases','buildContext','health','policy'].some(k=>typeof adapters[k]!=='function'))throw new Error('team_service_dependencies_required');
+ mkdirSync(dataRoot,{recursive:true,mode:0o700});
+ const opened=[];
+ const open=(factory,name,options)=>{const s=factory(join(dataRoot,name+'.sqlite'),options);opened.push(s);return s;};
+ try{
+  const members=open(openTeamMembers,'members'),tasks=open(openTeamTaskPlan,'tasks'),dispatches=open(openTeamDispatchStore,'dispatches'),events=open(openTeamEvents,'events'),workspaces=open(openTeamWorkspaces,'workspaces',{workspaceRoot}),reviews=open(openTeamReview,'reviews');
+  const stores={members,tasks,dispatches,events,workspaces,reviews};
+  const bridge=createTeamChatBridge({providers,resolveSession:s=>adapters.resolveSession(s,stores)});
+  const dispatcher=createTeamDispatcher({dispatches,acquireLeases:s=>adapters.acquireLeases(s,stores),verifyLeases:(s,l)=>adapters.verifyLeases(s,l,stores),buildContext:(s,l)=>adapters.buildContext(s,l,stores),send:v=>bridge.send(v),verifyAck:(s,r)=>bridge.verifyAck(s,r)});
+  const snapshot=async projectKey=>{
+   const policy=await adapters.policy(projectKey);
+   if(policy?.authorized!==true)return {paused:true};
+   return {tasks:tasks.list(projectKey),members:members.list(projectKey),health:await adapters.health(projectKey,stores),paused:policy.paused===true,maxParallel:policy.maxParallel??4};
+  };
+  const runtime=createTeamRuntime({snapshot,bridge,dispatcher,events,intervalMs,onError:adapters.onError});
+  const active=new Set();let closed=false;
+  const ensure=()=>{if(closed)throw new Error('team_service_closed');};
+  return {
+   stores,
+   async start(projectKey){ensure();const p=await adapters.policy(projectKey);ensure();if(p?.authorized!==true)throw new Error('project_not_authorized');if(runtime.start(projectKey))active.add(projectKey);},
+   async stop(projectKey){ensure();await runtime.stop(projectKey);active.delete(projectKey);},
+   async board(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return {tasks:tasks.list(projectKey),members:members.list(projectKey),dispatches:dispatches.unsettled(projectKey),workspaces:workspaces.list(projectKey)};},
+   async close(){if(closed)return;closed=true;await Promise.all([...active].map(p=>runtime.stop(p)));for(const s of opened.reverse())s.close();}
+  };
+ }catch(e){for(const s of opened.reverse())s.close();throw e;}
+}
