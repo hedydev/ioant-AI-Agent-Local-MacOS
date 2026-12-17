@@ -41,6 +41,17 @@ export function createShellQueue({run,maxRunning=4,maxWaiting=16,maxRetained=128
    if(j.state!=='queued')throw new Error('job_not_queued');
    waiting.splice(waiting.indexOf(j),1);j.state='cancelled';j.finishedAt=Date.now();delete j.request;delete j.context;return snapshot(j);
   },
+  // Operator-only integration must archive receipts before pruning.
+  // Never prune active or inconclusive jobs, or reuse their IDs.
+  pruneSettled({before,archivedIds}){
+   if(!Number.isSafeInteger(before)||!Array.isArray(archivedIds)||!archivedIds.every(id=>typeof id==='string'))throw new Error('invalid_prune_request');
+   let removed=0;
+   for(const id of new Set(archivedIds)){
+    const j=jobs.get(id);
+    if(j&&['succeeded','failed','cancelled'].includes(j.state)&&j.finishedAt<before){jobs.delete(id);removed++;}
+   }
+   return {removed};
+  },
   status(){return {runningOrUnsettled:running,waiting:waiting.length,maxRunning,maxWaiting,retained:jobs.size,maxRetained};}
  };
 }
