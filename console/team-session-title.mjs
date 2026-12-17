@@ -7,7 +7,7 @@ export function managedSessionTitle({projectAlias,memberLabel,createdAt,generati
  const parts=new Intl.DateTimeFormat('en-GB',{timeZone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);
  const part=k=>parts.find(p=>p.type===k)?.value;
  const day=part('month')+'/'+part('day');
- const generatedTitle='oc.'+projectAlias.toLowerCase()+'.'+memberLabel.toLowerCase()+'.'+day+'.'+String(sequence).padStart(3,'0');
+ const generatedTitle=projectAlias.toLowerCase()+'.'+memberLabel.toLowerCase()+'.'+day+'.'+String(sequence).padStart(3,'0');
  if(override!==undefined&&!label(override,160))throw new Error('invalid_title_override');
  return {generatedTitle,desiredTitle:override===undefined?generatedTitle:override.trim(),generation,sequence,createdAt,timeZone};
 }
