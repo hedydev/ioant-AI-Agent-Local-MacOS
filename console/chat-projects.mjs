@@ -53,7 +53,25 @@ export async function result(g,operation_id){
    log=(last.logText||'').slice(-1600)
   }
  }
- return {operation_id,state:r.state,reason:r.reason,tree:r.testedTree,log}
+ return {operation_id,state:r.state,reason:r.reason,tree:r.testedTree,log,
+  action:r.action,conversation:r.conversationKey,head:r.expectedCommit,file:r.taskFile}
+}
+export async function resumeTask(g,job,session,operation,record,signal,lookup=result){
+ for(;;){
+  signal.throwIfAborted()
+  const r=await lookup(g,operation)
+  signal.throwIfAborted()
+  if(r.state==='not_found')throw Error('receipt_missing')
+  if(r.operation_id!==operation||r.conversation!==session||r.action!=='repository_task'||r.file!==job.file||
+     r.head!==job.head||job.repository!==g.slug||job.branch!==g.branch||
+     (r.state==='passed'&&r.tree!==job.tree))throw Error('receipt_mismatch')
+  if(finalExecution(r.state)){
+   await record(r)
+   return r
+  }
+  if(!['accepted','queued','starting','running'].includes(r.state))throw Error('receipt_missing')
+  await sleep(1500,undefined,{signal})
+ }
 }
 export async function execute(g,job,conversation_key,record,signal){
  const call=await client(g)
@@ -64,7 +82,7 @@ export async function execute(g,job,conversation_key,record,signal){
   await record({operation_id,action,state:'starting'})
   let r=await call('execute',{action,conversation_key,operation_id,...fields},job.candidate)
   for(let n=0;n<900&&!finalExecution(r.state)&&['accepted','queued','running','starting'].includes(r.state);n++){
-   await sleep(1000)
+   await sleep(1000,undefined,{signal})
    r=await call('result',{operation_id})
   }
   const out=finalExecution(r.state)&&r.state!=='blocked'?await result(g,operation_id):{operation_id,state:r.state,reason:r.reason}

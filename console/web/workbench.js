@@ -10,6 +10,7 @@ $('#back').textContent=t('← 管理控制台','← Console')
 $('#new').textContent=t('＋ 新对话','＋ New chat')
 input.placeholder=t('输入消息，Shift + Enter 换行','Message OpenClaw…')
 const labels={
+ receipt_missing:t('未确认任务结果，可重新查询','Receipt unavailable'),receipt_mismatch:t('回执与当前任务不匹配','Receipt mismatch'),model_unavailable:t('没有可用的本机模型','Local model unavailable'),
  remote_unavailable:t('无法读取远端，未使用本机文件替代','Remote unavailable'),head_changed:t('本机与远端版本不一致，已停止','Revision mismatch'),not_enrolled:t('仓库未授权','Not enrolled'),unknown_task:t('未找到项目任务','Unknown task'),invalid_memory:t('记忆过长','Memory too long'),
  analysis_failed:t('分析中断','Analysis interrupted'),operation_failed:t('操作未全部成功','Operation failed'),blocked:t('未完成 · 缺少证据','Incomplete · Missing evidence'),running:t('生成中','Generating'),stopped:t('已停止','Stopped'),timeout:t('超时','Timed out'),
  interrupted:t('服务中断','Interrupted'),model_busy:t('其他模型正在运行，稍后重试','Another model is loaded. Retry later'),
@@ -392,6 +393,14 @@ async function refresh(scroll=false){
    const last=k=>d.session.messages.findLast(m=>m[k])?.[k]
    const mac=last('mac')
    const latest=d.session.messages.at(-1)
+   const task=latest?.jobs?.at(-1)
+   if(latest?.taskId&&!['done','receipt_mismatch'].includes(latest.state)&&task?.action==='repository_task'){
+    const retry=element(feed,'button',t('恢复任务分析 · 不重跑脚本','Resume without rerunning script'),async()=>{
+     retry.disabled=true
+     try{await api('resumeTask',{jobId:task.operation_id,model:model.value});await refresh(true)}
+     catch{await refresh();error()}
+    })
+   }
    if(mac?.used&&latest?.requestId===mac.id&&['interrupted','stopped','analysis_failed'].includes(latest.state)){
     const resume=element(feed,'button',t('继续分析已有回执 · 不重跑原操作','Resume analysis without replay'),async()=>{
      resume.disabled=true
