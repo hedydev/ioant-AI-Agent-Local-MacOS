@@ -11,7 +11,7 @@ export function openTeamMembers(file){
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const value=fn();db.exec('COMMIT');return value;}catch(e){db.exec('ROLLBACK');throw e;}};
  return {
   create(project,{name,role='developer'}){
-   if(!valid(project)||typeof name!=='string'||!name.trim()||name.length>100||!['lead','developer','reviewer'].includes(role))throw new Error('invalid_member');
+   if(!valid(project)||typeof name!=='string'||!name.trim()||name.length>100||!['lead','developer','reviewer','qa','devops','designer','writer'].includes(role))throw new Error('invalid_member');
    const id=randomUUID();
    return tx(()=>{
     if(role==='lead'&&db.prepare("SELECT id FROM team_members WHERE project_key=? AND role='lead'").get(project))throw new Error('project_lead_exists');
