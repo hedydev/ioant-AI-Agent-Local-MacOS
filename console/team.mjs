@@ -23,9 +23,9 @@ const end=['closed','cancelled']
 const allowed=p=>/^(?:docs\/current\/[\w.-]+\.md|apps\/web\/(?:src|test)\/[\w./-]+\.(?:ts|tsx|css))$/.test(p)&&!/(?:\/\.|secret|credential|password|token|private.key)/i.test(p)
 const baseDir=join(homedir(),'Library/Application Support/ioant-openclaw-ops/team')
 export function createTeam({root=baseDir,grants=catalog,run=execute,lookup=result}={}){
- function transaction(fn){
+ function transaction(projectKey,fn){
   mkdirSync(root,{recursive:true,mode:0o700})
-  const db=new DatabaseSync(join(root,'pilot.sqlite'))
+  const db=new DatabaseSync(join(root,projectKey===pilot?'pilot.sqlite':`project-${projectKey}.sqlite`))
   try{
    db.exec('PRAGMA busy_timeout=4000; CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, data TEXT NOT NULL); BEGIN IMMEDIATE')
    const all=db.prepare('SELECT data FROM tasks ORDER BY rowid DESC').all().map(x=>JSON.parse(x.data))
@@ -35,11 +35,15 @@ export function createTeam({root=baseDir,grants=catalog,run=execute,lookup=resul
   }finally{db.close()}
  }
  return async function team(a,operator=false){
-  const g=grants().find(r=>r.key===pilot&&r.slug==='hedydev/ioant-g-blockUWorld'&&r.branch==='main')
-  requireThat(g&&a?.project_key===pilot,'wrong_project')
+  const key=a?.project_key
+  requireThat(typeof key==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(key),'wrong_project')
+  const g=grants().find(r=>r.key===key&&r.branch==='main')
+  requireThat(g&&(key!==pilot||g.slug==='hedydev/ioant-g-blockUWorld'),'wrong_project')
+  const projectModules=key===pilot?modules:[]
+  const transact=fn=>transaction(key,fn)
   const git=async(...args)=>(await exec('/usr/bin/git',['--no-replace-objects','--literal-pathspecs',...args],{cwd:g.repo,env:executionEnvironment(),timeout:10000,maxBuffer:2000000})).stdout
   const head=async()=>(await git('rev-parse','HEAD')).trim()
-  const list=()=>transaction(all=>all)
+  const list=()=>transact(all=>all)
   const view=t=>{
    const {ticket,owner,...rest}=t
    if(!operator)delete rest.patch
@@ -48,15 +52,15 @@ export function createTeam({root=baseDir,grants=catalog,run=execute,lookup=resul
   const action=a.action
   if(action==='board'){
    const revision=await head()
-   return {project:g.slug,revision,modules,tasks:list().slice(0,100).map(t=>operator?view(t):{id:t.id,module:t.module,state:t.state,revision:t.revision,title:t.title})}
+   return {project:g.slug,revision,modules:projectModules,tasks:list().slice(0,100).map(t=>operator?view(t):{id:t.id,module:t.module,state:t.state,revision:t.revision,title:t.title})}
   }
   if(operator&&action==='create'){
-   const m=modules.find(x=>x.key===a.module)
+   const m=projectModules.find(x=>x.key===a.module)
    requireThat(m&&m.paths.includes(a.path),'outside_module')
    const job=await plan(g,m.test)
    requireThat((await git('ls-tree',job.head,'--',a.path)).startsWith('100644 '),'missing_file')
    const t={id:randomUUID(),ticket:randomUUID(),module:m.key,path:a.path,title:clean(a.title,300),state:'ready',revision:1,job,history:[],time:Date.now()}
-   return transaction((all,put)=>{put(t);return view(t)})
+   return transact((all,put)=>{put(t);return view(t)})
   }
   const all=list(),t=all.find(x=>x.id===a.id)
   requireThat(t,'unknown_task')
@@ -68,7 +72,7 @@ export function createTeam({root=baseDir,grants=catalog,run=execute,lookup=resul
    const before=t.revision
    const next={...t,...fields,state,time:Date.now(),revision:before+1}
    if(note)next.history=[...t.history,{note,state,time:next.time,revision:next.revision}].slice(-40)
-   transaction((rows,put)=>{
+   transact((rows,put)=>{
     requireThat(rows.find(x=>x.id===t.id)?.revision===before,'revision_conflict')
     if(state==='working')requireThat(!rows.some(x=>x.id!==t.id&&x.state!=='ready'&&!end.includes(x.state)&&x.path===t.path),'file_busy')
     put(next)
