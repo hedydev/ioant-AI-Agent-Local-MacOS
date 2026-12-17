@@ -20,9 +20,9 @@ Approvals must be operator-issued, project-bound, scoped to canonical paths and 
 - Internal execution adapter reusing executionCommand, with timeout and redacted output.
 - Independent in-memory queue with bounded concurrency and receipt capacity.
 - AbortSignal propagation and cancellation state; uncertain process outcomes retain capacity.
-- Nine shell policy, adapter and queue test cases authored, not yet run on the target Mac.
+- User reports all 14 team and shell tests passed on the target Mac for the requested e4debb25dfe3c338397f08630b3193d36feb82f5 checkout (2026-12-18). Raw test output was not supplied. Runtime enforcement remains unverified.
 - No production shell endpoint, verified sandbox, durable job store, operator reconciliation or Console approval UI yet.
 
 ## Next work
 
-Run all existing and new tests in the isolated feature worktree. Validate a real macOS enforcement provider before exposing arbitrary commands. Implement durable receipts, bounded retention, verified reconciliation and operator grants. Register MCP tools only after the execution boundary is verified. Keep the existing deployed service unchanged until acceptance.
+Validate a real macOS enforcement provider before exposing arbitrary commands. Implement durable receipts, bounded retention, verified reconciliation and operator grants. Register MCP tools only after the execution boundary is verified. Keep the existing deployed service unchanged until acceptance.
