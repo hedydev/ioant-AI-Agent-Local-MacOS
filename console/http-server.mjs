@@ -18,7 +18,7 @@ const TYPES={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8'
 async function jsonBody(req,limit=4096){let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>limit)throw Error('request_too_large');}try{const data=text?JSON.parse(text):{};if(!data||typeof data!=='object'||Array.isArray(data))throw Error();return data;}catch{throw Error('invalid_json');}}
 function equal(a,b){return typeof a==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));}
 export function createConsoleServer(service,{port=18489,token=randomBytes(32).toString('hex'),report=activityReport,remove=removeProject,archive=archiveHistory,history=executionHistoryPage,chat,awsScheduling=false}={}){
- const assets=chat?{'/':'workbench.html','/workbench.js':'workbench.js','/workbench.css':'workbench.css'}:ASSETS;
+ const assets=chat?{'/':'workbench.html','/answer.js':'answer.js','/marked.js':'marked.js','/workbench.js':'workbench.js','/workbench.css':'workbench.css'}:ASSETS;
  const awsTimer=awsScheduling?startAwsRefresh():null;
  let origin='http://127.0.0.1:'+port;
  const server=createServer(async(req,res)=>{

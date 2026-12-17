@@ -114,3 +114,24 @@ dialog.create{width:min(92vw,480px)}
  #controls button{padding:0 2px;line-height:1.25;font-size:13px;overflow-wrap:anywhere}
  nav div button:last-child:not(:first-child){min-width:44px}
 }
+#feed .assistant{white-space:normal;line-height:1.85;font-size:16px;margin:10px 0 32px}
+.assistant :is(h2,h3,h4,h5){font-size:1.09em;line-height:1.5;margin:1.4em 0 .45em}
+.assistant :is(h2,h3){font-size:1.22em}
+.assistant :is(p,ul,ol){margin:.6em 0}
+.assistant :is(ul,ol){padding-left:1.55em}
+.assistant li{margin:.38em 0}
+.assistant li::marker{color:var(--accent)}
+.assistant strong{padding:0;font-size:inherit;font-weight:680}
+.assistant blockquote{border-left:3px solid var(--accent);padding-left:1em;margin:1em 0;color:var(--muted)}
+.assistant code{background:var(--side);padding:.12em .35em;font-size:.89em;border-radius:5px}
+.assistant pre,.table-wrap{overflow:auto;max-width:100%}
+.assistant pre{background:var(--side);border-radius:12px;padding:16px;line-height:1.55}
+.assistant pre code{padding:0}
+.assistant table{border-collapse:collapse;min-width:100%;font-size:.93em}
+.assistant th,.assistant td{border:1px solid var(--line);padding:8px 12px;text-align:left;min-width:6em}
+.assistant th{background:var(--side)}
+#feed .assistant a{display:inline;color:var(--accent);font-size:inherit;padding:0}
+.assistant>:first-child{margin-top:0}
+.mockups{display:flex;gap:14px;overflow:auto;scroll-snap-type:x proximity;padding:6px 1px 20px}
+.mockups>div{min-width:min(78vw,236px);flex:1;max-width:345px;text-align:center;scroll-snap-align:start}
+.mockups canvas{width:100%;display:block;border:1px solid var(--line);border-radius:9%/4.6%}

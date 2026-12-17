@@ -1,3 +1,4 @@
+import {answer,preview} from './answer.js'
 const $=s=>document.querySelector(s)
 const en=localStorage.chatLocale==='en'
 const t=(zh,english)=>en?english:zh
@@ -253,7 +254,8 @@ async function refresh(scroll=false){
     element(feed,'small',[m.model,labels[m.state],Math.round(((m.ended||Date.now())-m.started)/1000)+'s'].join(' · '))
     for(const step of m.steps)element(feed,'small','↳ '+step)
    }
-   element(feed,'article',m.content).className=m.role
+   answer(element(feed,'article',''),m)
+   if(m.prototype)preview(feed,m.prototype,en)
    if(m.link&&!m.link.used&&!active&&m===d.session.messages.at(-1)){
     element(feed,'button',t('克隆或关联并注册到 MCP','Connect and register with MCP'),async e=>{
      e.target.disabled=true

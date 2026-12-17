@@ -274,3 +274,25 @@ test('the verification decision is local and isolated from conversation history'
  })
  assert.equal(result.route,'web')
 })
+
+test('a named second repository is read in isolation without rebinding or exposing edit tools',async t=>{
+ const dir=await temp(t),repo=await temp(t)
+ const git=(...args)=>execFileSync('/usr/bin/git',args,{cwd:repo})
+ git('init','-q')
+ git('-c','user.name=T','-c','user.email=t@example.org','commit','--allow-empty','-qm','first')
+ const grants=()=>[{key:'home',slug:'owner/home-app',repo:dir},{key:'ref',slug:'owner/design-books',repo}]
+ let received
+ const chat=await createChat(dir,async args=>{received=args;args.emit({part:'summary'})},undefined,grants)
+ const {id:project}=await chat({action:'create',name:'home',key:'home'})
+ await chat({action:'memory',project,memory:'unrelated information'})
+ const {id}=await chat({action:'send',project,prompt:'读取github仓库，design-books，了解后告诉我'})
+ let d
+ do{await wait(10);d=await chat({action:'list',id})}while(d.active)
+ assert.equal(received.project,'owner/design-books')
+ assert.equal(received.root,repo)
+ assert.equal(received.memory,'')
+ assert.equal(received.actions,undefined)
+ assert.ok(received.reference.revision)
+ assert.equal(d.spaces.find(x=>x.id===project).repo,'owner/home-app')
+ assert.equal((await chat({action:'memory',project})).journal.length,0)
+})
