@@ -23,7 +23,7 @@ export function createConsoleServer(service,{port=18489,token=randomBytes(32).to
  let origin='http://127.0.0.1:'+port;
  const server=createServer(async(req,res)=>{
   const common={'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer',
-   'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
+   'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:"+(chat?' https://tse1-mm.cn.bing.net https://tse2-mm.cn.bing.net https://tse3-mm.cn.bing.net https://tse4-mm.cn.bing.net':'')+"; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
   const reply=(code,data,headers={})=>{res.writeHead(code,{...common,'content-type':'application/json; charset=utf-8',...headers});res.end(typeof data==='string'?data:JSON.stringify(data));};
   try{
    origin='http://127.0.0.1:'+(server.address()?.port??port);

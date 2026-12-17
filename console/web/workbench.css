@@ -149,3 +149,14 @@ dialog.lightbox[open]{width:min(94vw,810px);max-height:96dvh}
 .lightbox .panelbody>div{position:sticky;bottom:0;left:0;background:var(--side);display:flex;justify-content:center;gap:16px;padding:8px}
 .lightbox button[hidden]{display:none!important}
 .lightbox .panelbody button{background:var(--paper);min-width:44px}
+.illustration{display:flex;gap:12px;overflow:auto;margin:14px 0 18px;scroll-snap-type:x proximity;flex-wrap:nowrap}
+.illustration figure{margin:0;flex:1;min-width:min(70vw,200px);scroll-snap-align:start}
+.illustration img,.illustration canvas{width:100%;border-radius:14px;cursor:zoom-in;object-fit:contain;background:var(--side)}
+.illustration img{height:clamp(168px,25vw,280px)}
+.illustration:has(canvas){display:block}
+.illustration canvas{display:block;max-width:600px}
+#feed .illustration a{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--muted)}
+.permission{background:var(--side);border:1px solid var(--line);border-radius:16px;padding:16px;margin:18px 0}
+.permission b{display:block;white-space:pre-wrap;max-height:32dvh;overflow:auto;font-size:14px}
+.permission small{margin-top:8px}
+.permission button:disabled{opacity:.56;cursor:wait}

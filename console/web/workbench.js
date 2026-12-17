@@ -1,4 +1,4 @@
-import {answer,preview} from './answer.js'
+import {answer,preview,illustration} from './answer.js'
 const $=s=>document.querySelector(s)
 const en=localStorage.chatLocale==='en'
 const t=(zh,english)=>en?english:zh
@@ -10,7 +10,7 @@ $('#back').textContent=t('← 管理控制台','← Console')
 $('#new').textContent=t('＋ 新对话','＋ New chat')
 input.placeholder=t('输入消息，Shift + Enter 换行','Message OpenClaw…')
 const labels={
- head_changed:t('版本已改变，请重新选择任务','Revision changed'),not_enrolled:t('仓库未授权','Not enrolled'),unknown_task:t('未找到项目任务','Unknown task'),invalid_memory:t('记忆过长','Memory too long'),
+ remote_unavailable:t('无法读取远端，未使用本机文件替代','Remote unavailable'),head_changed:t('本机与远端版本不一致，已停止','Revision mismatch'),not_enrolled:t('仓库未授权','Not enrolled'),unknown_task:t('未找到项目任务','Unknown task'),invalid_memory:t('记忆过长','Memory too long'),
  running:t('生成中','Generating'),stopped:t('已停止','Stopped'),timeout:t('超时','Timed out'),
  interrupted:t('服务中断','Interrupted'),model_busy:t('其他模型正在运行，稍后重试','Another model is loaded. Retry later'),
  memory_pressure:t('内存不足，已暂停','Low memory'),incomplete:t('达到输出上限','Output limit'),
@@ -54,7 +54,15 @@ function showScreen(images,index){
  const picture=element(body,'img','')
  const bar=element(body,'div','')
  const prev=element(bar,'button','←',()=>display(index-1))
- const save=element(bar,'button',t('下载 PNG','Save PNG'),()=>images[index].save.click())
+ const save=element(bar,'button',t('下载 PNG','Save PNG'),()=>{
+  const item=images[index]
+  if(item.url)return item.link.click()
+  if(item.save)return item.save.click()
+  const a=document.createElement('a')
+  a.download=item.title.split('/').pop()
+  a.href=item.src
+  a.click()
+ })
  const next=element(bar,'button','→',()=>display(index+1))
  prev.setAttribute('aria-label',t('上一张','Previous'))
  next.setAttribute('aria-label',t('下一张','Next'))
@@ -62,7 +70,8 @@ function showScreen(images,index){
   index=(n+images.length)%images.length
   const item=images[index]
   title.textContent=item.title+' · '+(index+1)+' / '+images.length
-  picture.src=item.canvas.toDataURL()
+  save.textContent=item.url?t('查看来源','Source'):item.src?t('下载图片','Download'):t('下载 PNG','Save PNG')
+  picture.src=item.src||item.canvas.toDataURL()
   picture.alt=item.title
   picture.classList.remove('zoom')
   body.scrollTop=0
@@ -172,6 +181,23 @@ async function taskPanel(){
   q.oninput()
  }catch{error()}
 }
+function permission(parent,request,description,action){
+ const card=element(parent,'div','')
+ card.className='permission'
+ element(card,'b',description)
+ const info=element(card,'small',t('仅本次授权，不会记住选择。','One operation only.'))
+ const respond=async choice=>{
+  for(const btn of card.querySelectorAll('button'))btn.disabled=true
+  info.textContent=choice==='reject'?t('正在拒绝…','Declining…'):t('正在处理，请稍候…','Processing…')
+  try{
+   await api(choice,{jobId:request.id,patchId:request.id,model:model.value})
+   await refresh(true)
+  }catch{await refresh();error()}
+ }
+ element(card,'button',t('仅允许一次','Allow once'),()=>respond(action)).className='primary'
+ element(card,'button',t('拒绝','Deny'),()=>respond('reject'))
+ return card
+}
 function select(key){
  collapsed=null
  localStorage.removeItem('closedFolder')
@@ -216,10 +242,10 @@ async function refresh(scroll=false){
   localStorage.space=project.value
   const controls=$('#controls')
   controls.replaceChildren()
-  $('#hint').textContent=current?.repo?current.repo+' · '+t('本地工作区','Local checkout'):current?t('项目聊天 · 发送 GitHub 地址关联仓库','Project chat · Paste an enrolled GitHub URL'):t('本地历史 · 可检查本机、联网搜索、关联仓库','Local chat and history')
+  $('#hint').textContent=current?.repo?current.repo+' · '+t('远程 Git · 本机运行任务','Remote Git · Local tasks'):current?t('项目聊天 · 发送 GitHub 地址关联仓库','Project chat · Paste an enrolled GitHub URL'):t('本地历史 · 可检查本机、联网搜索、关联仓库','Local chat and history')
   if(current)element(controls,'button',t('项目记忆','Memory'),memory)
   if(current?.repo&&!active){
-   element(controls,'button',t('同步代码','Sync'),async e=>{
+   element(controls,'button',t('获取远端','Fetch'),async e=>{
     if(busy)return
     const btn=e.currentTarget
     const draft=input.value
@@ -230,7 +256,7 @@ async function refresh(scroll=false){
      const result=await api('send',{prompt:'/sync',project:project.value,model:model.value})
      select(result.id)
      input.value=draft
-    }catch{btn.disabled=false;btn.textContent=t('同步代码','Sync');error()}finally{busy=false}
+    }catch{btn.disabled=false;btn.textContent=t('获取远端','Fetch');error()}finally{busy=false}
    })
    element(controls,'button',t('运行任务','Tasks'),taskPanel)
    if(current.branch==='main')element(controls,'button',t('分支','Branches'),async()=>{
@@ -288,6 +314,8 @@ async function refresh(scroll=false){
     element(feed,'small',[m.model,labels[m.state],Math.round(((m.ended||Date.now())-m.started)/1000)+'s'].join(' · '))
     for(const step of m.steps)element(feed,'small','↳ '+step)
    }
+   if(m.visual)illustration(feed,m.visual,en,showScreen)
+   else if(m.visualPending&&m.state==='running')element(feed,'div',t('正在准备配图…','Preparing images…')).className='waiting'
    answer(element(feed,'article',''),m)
    if(m.prototype)preview(feed,m.prototype,en,showScreen)
    else if(m.state==='running'&&m.steps.includes('绘制界面原型')){
@@ -296,13 +324,10 @@ async function refresh(scroll=false){
     pending.setAttribute('role','status')
     element(pending,'div',t('正在生成原型图，完成后会直接显示在这里','Generating previews. They will appear here.')).className='waiting'
    }
-   if(m.link&&!m.link.used&&!active&&m===d.session.messages.at(-1)){
-    element(feed,'button',t('克隆或关联并注册到 MCP','Connect and register with MCP'),async e=>{
-     e.target.disabled=true
-     status.textContent=t('正在接入仓库…','Connecting…')
-     try{await api('enroll',{jobId:m.link.id,model:model.value});refresh(true)}catch{await refresh();error()}
-    })
+   for(const req of [m.link,m.proposal,m.patch]){
+    if(req?.rejected)element(feed,'small',t('已拒绝 · 未执行','Denied · not executed'))
    }
+   if(m.link?.connected)element(feed,'small',t('已接入 MCP','Connected to MCP'))
    if(m.evidence?.length){
     const details=element(feed,'details','')
     element(details,'summary',t('查看实际检查结果','Inspection results'))
@@ -314,12 +339,6 @@ async function refresh(scroll=false){
     a.href=source.url
     a.target='_blank'
     a.rel='noopener noreferrer'
-   }
-   if(m.proposal&&!m.proposal.used&&!active&&m===d.session.messages.at(-1)){
-    const b=element(feed,'button',t('确认在本机执行','Run locally'),async()=>{
-     b.disabled=true
-     try{await api('execute',{jobId:m.proposal.id,model:model.value});refresh(true)}catch{error()}
-    })
    }
    for(const j of m.jobs||[]){
     element(feed,'button',t('查看回执','Receipt')+' · '+j.state,async()=>{
@@ -339,30 +358,26 @@ async function refresh(scroll=false){
     element(card,'strong',p.path+' · L'+p.line)
     element(card,'pre',p.before).className='before'
     element(card,'pre',p.after||t('删除这段内容','Remove this text')).className='after'
-    if(p.applied&&p.retest&&!active&&m===d.session.messages.at(-1)){
-     element(card,'button',t('重新检查任务','Review retest')+' · '+p.retest,()=>{
-      input.value='/run '+p.retest
-      $('form').requestSubmit()
-     })
-    }
-    if(p.applied&&p.baseRevision&&!p.attempted&&!active){
-     element(card,'small',current.repo+' · main @ '+p.baseRevision.slice(0,10)+' → openclaw/'+p.id)
-     element(card,'button',t('仅推送这处修改到新分支','Push only this change to new branch'),async e=>{
-      e.target.disabled=true
-      try{await api('publish',{patchId:p.id});refresh()}catch{await refresh();error()}
-     })
-    }
-    if(p.revision)element(card,'small','GitHub · main @ '+p.revision.slice(0,10)+' → openclaw/'+p.id)
-    if(p.attempted&&!p.published&&(!p.applied||!p.revision))element(card,'small',t('推送未确认，请检查远程分支','Push unconfirmed, check remote branches'))
-    if(!active&&!p.applied&&!p.attempted&&m.state==='done'&&m===d.session.messages.at(-1)){
-     const apply=element(card,'button',p.revision?t('提交并推送到 GitHub 新分支','Commit and push new GitHub branch'):t('应用到本地文件','Apply to local file'),async()=>{
-      apply.disabled=true
-      try{await api('apply',{patchId:p.id});await refresh(true)}
-      catch{await refresh();status.textContent=t('无法确认写入，请检查 Git 差异后重新生成','Check Git diff and regenerate')}
-     })
-    }
+    if(p.published)element(card,'small','Git · '+p.published.branch+' · '+p.published.sha.slice(0,12))
+    if(p.attempted&&!p.applied)element(card,'small',t('未确认推送，请核查远端','Push unverified'))
    }
-
+  }
+  if(d.session&&!active){
+   const last=k=>d.session.messages.findLast(m=>m[k])?.[k]
+   const link=last('link'),job=last('proposal'),patch=last('patch')
+   if(link&&!link.used&&!current?.repo){
+    const card=permission(feed,link,t('克隆或关联仓库并注册 MCP · ','Connect repository · ')+link.slug,'enroll')
+    element(card,'button',t('只读 README','Read README'),async()=>{
+     const data=await loading(link.slug,t('读取公开文档…','Loading…'),'readme',{jobId:link.id},'receipt')
+     if(!data)return
+     const body=panel(link.slug,'receipt')
+     answer(element(body,'article',''),{role:'assistant',content:data.text})
+    })
+   }
+   if(job&&!job.used&&job.repository===current?.repo)permission(feed,job,t('在本机运行 · ','Run locally · ')+job.name+' @ '+job.head.slice(0,10)+'\n'+job.steps.join('\n'),'execute')
+   if(patch?.revision&&patch.repository===current?.repo&&!patch.used&&!patch.attempted&&!patch.applied){
+    permission(feed,patch,t('推送新分支 · ','Push new branch · ')+patch.repository+' @ '+patch.revision.slice(0,12)+' → openclaw/'+patch.id+'\n'+patch.path+' · L'+patch.line+'\n− '+patch.before+'\n+ '+patch.after,'apply')
+   }
   }
   if(scroll||bottom)pane.scrollTop=pane.scrollHeight
   if(active)timer=setTimeout(()=>refresh(),600)

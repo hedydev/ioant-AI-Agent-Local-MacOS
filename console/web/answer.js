@@ -144,3 +144,67 @@ export function preview(parent,design,english,open){
   }
  }
 }
+
+export function illustration(parent,visual,english,open){
+ const box=node(parent,'div')
+ box.className='illustration'
+ const gallery=[]
+ if(visual.images){
+  for(const image of visual.images){
+   const card=node(box,'figure')
+   const img=node(card,'img')
+   img.alt=image.title
+   img.referrerPolicy='no-referrer'
+   img.onerror=()=>{img.hidden=true}
+   img.src=image.src
+   const link=node(card,image.url?'a':'small',image.title)
+   if(image.url){
+    link.href=image.url
+    link.rel='noopener noreferrer'
+    link.target='_blank'
+   }
+   const index=gallery.push({...image,link})-1
+   img.tabIndex=0
+   img.setAttribute('role','button')
+   img.onclick=()=>open(gallery,index)
+   img.onkeydown=e=>{if(e.key==='Enter')img.click()}
+  }
+  return
+ }
+ const chart=visual.kind==='chart'
+ const canvas=node(box,'canvas')
+ const height=84+visual.items.length*78
+ canvas.width=1200;canvas.height=height*2
+ const ctx=canvas.getContext('2d')
+ ctx.scale(2,2)
+ ctx.fillStyle='#f6f6fc';ctx.fillRect(0,0,600,height)
+ function text(label,x,y,w,size=16,color='#252440'){
+  ctx.font='600 '+size+'px system-ui'
+  ctx.fillStyle=color
+  ctx.fillText(label,x,y,w)
+ }
+ text(visual.title,24,40,550,21)
+ const max=chart?Math.max(1,...visual.items.map(i=>i[1])):1
+ visual.items.forEach(([label,value],i)=>{
+  const y=64+i*78
+  ctx.fillStyle='#fff'
+  ctx.beginPath();ctx.roundRect(18,y,564,62,12);ctx.fill()
+  if(chart){
+   text(label,34,y+37,125)
+   ctx.fillStyle='#6452d9';ctx.fillRect(176,y+20,304*value/max,22)
+   text(String(value),500,y+37,68)
+  }else{
+   text(String(i+1).padStart(2,'0'),33,y+37,30,16,'#6452d9')
+   text(label,74,y+37,147)
+   text(value,235,y+37,328,15,'#595e73')
+   if(i<visual.items.length-1)text('↓',38,y+76,24,18,'#6452d9')
+  }
+ })
+ canvas.setAttribute('aria-label',visual.title)
+ canvas.tabIndex=0
+ canvas.setAttribute('role','button')
+ const save=node(box,'a',english?'Save PNG':'下载 PNG')
+ save.download='diagram.png';save.href=canvas.toDataURL()
+ canvas.onclick=()=>open([{title:visual.title,canvas,save}],0)
+ canvas.onkeydown=e=>{if(e.key==='Enter')canvas.click()}
+}

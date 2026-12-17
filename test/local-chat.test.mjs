@@ -129,7 +129,7 @@ test('remote preview uses main, pushes a new branch only and keeps dirty clones 
 test('project memory persists across chats and models without leaking to another project',async t=>{
  const root=await temp(t)
  const infer=async({emit,memory})=>emit({part:memory||'blank'})
- let chat=await createChat(root,infer)
+ let chat=await createChat(root,infer,undefined,undefined,async()=>'README')
  const a=await chat({action:'create',name:'Project one'})
  const b=await chat({action:'create',name:'Project two'})
  await assert.rejects(chat({action:'create',name:'Invalid',key:'arbitrary'}))
@@ -141,7 +141,7 @@ test('project memory persists across chats and models without leaking to another
  }
  await send(a.id,'记住：验收在周五')
  await wait(40)
- chat=await createChat(root,infer)
+ chat=await createChat(root,infer,undefined,undefined,async()=>'README')
  assert.match(await send(a.id,'何时验收'),/周五/)
  assert.equal(await send(b.id,'何时验收'),'blank')
  assert.equal((await chat({action:'memory',project:a.id})).journal.length,2)
@@ -295,4 +295,46 @@ test('a named second repository is read in isolation without rebinding or exposi
  assert.ok(received.reference.revision)
  assert.equal(d.spaces.find(x=>x.id===project).repo,'owner/home-app')
  assert.equal((await chat({action:'memory',project})).journal.length,0)
+})
+
+test('permission survives a followup and denial prevents execution',async t=>{
+ const root=await temp(t)
+ const chat=await createChat(root,async()=>{},undefined,()=>[],async()=> 'A public README')
+ const {id}=await chat({action:'send',prompt:'team/example/tree/main 这个项目'})
+ await wait(30)
+ const {session}=await chat({action:'list',id})
+ const jobId=session.messages.at(-1).link.id
+ await chat({action:'send',id,prompt:'clone吧'})
+ await wait(30)
+ assert.equal((await chat({action:'readme',id,jobId})).text,'A public README')
+ await chat({action:'reject',id,jobId})
+ await assert.rejects(chat({action:'enroll',id,jobId}))
+ await assert.rejects(chat({action:'reject',id,jobId}))
+})
+test('only an approved remote patch is published once and the local checkout is preserved',async t=>{
+ const dir=await temp(t),root=await temp(t),bare=await temp(t)
+ const git=(...args)=>execFileSync('/usr/bin/git',args,{cwd:root}).toString().trim()
+ git('init','-q','-b','main')
+ await writeFile(join(root,'file.ts'),'const a=1\n')
+ git('add','.')
+ git('-c','user.name=T','-c','user.email=t@example.org','commit','-qm','first')
+ git('clone','--bare','-q',root,bare)
+ await writeFile(join(root,'file.ts'),'dirty')
+ const {remoteRepo}=await import('../console/github-chat.mjs')
+ const {change}=await import('../console/local-chat.mjs')
+ const g={slug:'team/source',key:'repo',repo:root,origins:[bare],branch:'main'}
+ const chat=await createChat(dir,async({emit})=>{
+  const patch=await remoteRepo(root,remote=>change(root,{path:'file.ts',before:'a=1',after:'a=2'},false,remote),bare)
+  emit({patch:{...patch,repository:g.slug}})
+ },undefined,()=>[g])
+ const {id:project}=await chat({action:'create',key:g.key,name:'demo'})
+ const {id}=await chat({action:'send',project,prompt:'edit'})
+ let d
+ do{await wait(30);d=await chat({action:'list',id})}while(d.active)
+ const patchId=d.session.messages.at(-1).patch.id
+ await chat({action:'apply',id,patchId})
+ await assert.rejects(chat({action:'apply',id,patchId}))
+ assert.equal(git('--git-dir='+bare,'show','openclaw/'+patchId+':file.ts'),'const a=2')
+ assert.equal(git('--git-dir='+bare,'show','main:file.ts'),'const a=1')
+ assert.equal(await (await repository(root))({path:'file.ts'}),'dirty')
 })

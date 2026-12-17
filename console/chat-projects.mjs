@@ -31,11 +31,11 @@ export async function tasks(g){
 }
 export async function plan(g,name){
  const {head,names}=await tasks(g)
- if(name==='@sync')return {name,head,steps:['origin/'+g.branch+' → HEAD']}
+ if(name==='@sync')return {name,head,steps:['fetch origin/'+g.branch]}
  if(!names.includes(name))throw Error('unknown_task')
  const file='.openclaw/tasks/'+name+'.json'
  const def=parseRepositoryTask(await git(g,'show',head+':'+file))
- return {head,name,file,title:def.title,steps:def.steps.map(s=>[s.runtime,s.script,...s.args].join(' '))}
+ return {head,name,file,repository:g.slug,branch:g.branch,title:def.title,steps:def.steps.map(s=>[s.runtime,s.script,...s.args].join(' '))}
 }
 async function client(g){
  const found=await existingRepositoryBinding(g.repo)
@@ -72,21 +72,24 @@ export async function execute(g,job,conversation_key,record,signal){
   return out
  }
  if(job.name!=='@sync'){
+  if(job.repository!==g.slug||job.branch!==g.branch)throw Error('head_changed')
   const checked=await plan(g,job.name)
   if(checked.head!==job.head)throw Error('head_changed')
+  const sync=await submit('repository_fetch',{})
+  if(sync.state!=='passed')return sync
+  if(await git(g,'rev-parse','refs/remotes/origin/'+g.branch)!==job.head)throw Error('head_changed')
   return submit('repository_task',{expected_commit:job.head,task_file:checked.file})
  }
  const fetch=await submit('repository_fetch',{})
  if(fetch.state!=='passed')return fetch
  const sha=await git(g,'rev-parse','refs/remotes/origin/'+g.branch)
- if(sha===job.head)return {...fetch,head:sha}
- if(await git(g,'branch','--show-current')!==g.branch||await git(g,'rev-parse','HEAD')!==job.head)throw Error('head_changed')
- return {...await submit('repository_sync',{expected_commit:sha}),head:sha}
+ return {...fetch,head:sha}
 }
 
 export function repositoryIntent(text,entries){
  const match=text.match(/(?:https:\/\/github\.com\/|git@github\.com:|github\.com\/)([\w.-]+\/[\w.-]+)/i)
- const slug=(match?.[1]||text.match(/(?:仓库|项目|repository|repo)\s*[:：]?\s*([\w.-]+\/[\w.-]+)/i)?.[1])?.replace(/\.git$/i,'')
+ const plain=text.match(/^\s*([a-zA-Z0-9_-]+\/[\w.-]+)(?:\/tree\/[^\s]+)?(?:\s|$)/)
+ const slug=(match?.[1]||plain?.[1]||text.match(/(?:仓库|项目|repository|repo)\s*[:：]?\s*([\w.-]+\/[\w.-]+)/i)?.[1])?.replace(/\.git$/i,'')
  if(slug){
   if(!/^[a-z0-9][a-z0-9-]*\/[a-z0-9_][a-z0-9._-]{0,99}$/i.test(slug)||/alice|minecraft/i.test(slug))throw Error('invalid_project')
   return {slug,grant:entries.find(e=>e.slug.toLowerCase()===slug.toLowerCase())}
@@ -124,4 +127,10 @@ export async function enroll(slug,operation_id){
  const reply=await connectWorkspaceProject({repository_id:candidate.repository_id,operation_id})
  if(reply.state!=='connected')throw Error(reply.reason||'not_enrolled')
  return reply.project_key
+}
+
+export async function publicReadme(slug,signal){
+ if(!/^[a-z0-9][a-z0-9-]*\/[a-z0-9_][a-z0-9._-]{0,99}$/i.test(slug))throw Error('invalid_project')
+ const {stdout}=await exec('/usr/bin/curl',['-q','-fsS','--max-time','9','-H','Accept: application/vnd.github.raw+json','https://api.github.com/repos/'+slug+'/readme'],{signal,timeout:11000,maxBuffer:800000})
+ return stdout.replace(/<[^>]+>/g,'').replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\n{3,}/g,'\n\n').trim().slice(0,3400)
 }
