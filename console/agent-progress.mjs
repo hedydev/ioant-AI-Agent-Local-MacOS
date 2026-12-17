@@ -1,5 +1,5 @@
 // Plans describe required evidence. They confer no authority to invoke a tool.
-const kinds=new Set(['repository','source','git','tasks','system','processes','listeners','services','network','catalog','edit','run'])
+const kinds=new Set(['repository','source','git','tasks','system','processes','listeners','services','network','catalog','edit','run','mac'])
 const failed=/^(?:Unavailable|No matches|No change|Tool unavailable|Search requires|Set query|未获取结果|已有此结果|只能使用|联网已关闭|任务未登记|已登记的 MCP 仓库中没有匹配项|工具不可用)/
 function categories(name,args){
  if(name==='inspect_mac')return [args.kind]
@@ -25,7 +25,7 @@ export function agentProgress(decision,emit){
  function publish(phase,step){emit({progress:state(phase),step})}
  if(required.length)publish('working','目标 · '+(goal||required.join(' → ')))
  return {
-  guide:required.length?'本次所需证据：'+required.join('、')+'。按目标调用工具。source 必须读具体文件，git 查记录，repository 查仓库，catalog 查登记列表，其他本机指标用 inspect_mac。edit 用 propose_edit，run 用 @tasks 后 @run。不得以计划代替结果。':'',
+  guide:required.length?'本次所需证据：'+required.join('、')+'。按目标调用工具。source 必须读具体文件，git 查记录，repository 查仓库，catalog 查登记列表，mac 必须用 request_mac 申请，其他本机指标用 inspect_mac。edit 用 propose_edit，run 用 @tasks 后 @run。不得以计划代替结果。':'',
   observe(name,args,result){
    attempts++
    const keys=categories(name,args)

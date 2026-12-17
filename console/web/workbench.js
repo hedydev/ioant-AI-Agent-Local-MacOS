@@ -11,7 +11,7 @@ $('#new').textContent=t('＋ 新对话','＋ New chat')
 input.placeholder=t('输入消息，Shift + Enter 换行','Message OpenClaw…')
 const labels={
  remote_unavailable:t('无法读取远端，未使用本机文件替代','Remote unavailable'),head_changed:t('本机与远端版本不一致，已停止','Revision mismatch'),not_enrolled:t('仓库未授权','Not enrolled'),unknown_task:t('未找到项目任务','Unknown task'),invalid_memory:t('记忆过长','Memory too long'),
- blocked:t('未完成 · 缺少证据','Incomplete · Missing evidence'),running:t('生成中','Generating'),stopped:t('已停止','Stopped'),timeout:t('超时','Timed out'),
+ operation_failed:t('操作未全部成功','Operation failed'),blocked:t('未完成 · 缺少证据','Incomplete · Missing evidence'),running:t('生成中','Generating'),stopped:t('已停止','Stopped'),timeout:t('超时','Timed out'),
  interrupted:t('服务中断','Interrupted'),model_busy:t('其他模型正在运行，稍后重试','Another model is loaded. Retry later'),
  memory_pressure:t('内存不足，已暂停','Low memory'),incomplete:t('达到输出上限','Output limit'),
  model_error:t('请检查 Ollama 和模型状态','Check Ollama and model status'),empty:t('未返回内容','Empty response'),
@@ -333,7 +333,7 @@ async function refresh(scroll=false){
    if(m.model){
     element(feed,'small',[m.model,labels[m.state],Math.round(((m.ended||Date.now())-m.started)/1000)+'s'].join(' · '))
     const progress=m.progress
-    if(progress?.required.length){
+    if(progress?.required.length&&progress.phase!=='approval'){
      const count=progress.required.length-progress.missing.length
      element(feed,'small',t('已取得证据 ','Evidence collected ')+count+'/'+progress.required.length+(progress.retries?t(' · 补查 ',' · Retries ')+progress.retries:''))
     }
@@ -349,14 +349,14 @@ async function refresh(scroll=false){
     pending.setAttribute('role','status')
     element(pending,'div',t('正在生成原型图，完成后会直接显示在这里','Generating previews. They will appear here.')).className='waiting'
    }
-   for(const req of [m.link,m.proposal,m.patch]){
+   for(const req of [m.mac,m.link,m.proposal,m.patch]){
     if(req?.rejected)element(feed,'small',t('已拒绝 · 未执行','Denied · not executed'))
    }
    if(m.link?.connected)element(feed,'small',t('已接入 MCP','Connected to MCP'))
    if(m.evidence?.length){
     const details=element(feed,'details','')
     element(details,'summary',t('查看实际检查结果','Inspection results'))
-    for(const item of m.evidence)element(details,'pre',item.output)
+    for(const item of m.evidence)element(details,'pre',m.requestId?item.tag+'\n'+item.output:item.output)
    }
    for(const [i,source] of (m.sources||[]).entries()){
     if(!/^https?:\/\//.test(source.url))continue
@@ -390,6 +390,11 @@ async function refresh(scroll=false){
   }
   if(d.session&&!active){
    const last=k=>d.session.messages.findLast(m=>m[k])?.[k]
+   const mac=last('mac')
+   if(mac&&!mac.used){
+    if(mac.expires>Date.now())permission(feed,mac,t('Mac 本机操作 · 到期时间 ','Mac actions · Expires ')+new Date(mac.expires).toLocaleTimeString()+'\n'+mac.steps.map(s=>s.title+'\n'+s.argv.join(' ')).join('\n'),'executeMac')
+    else element(feed,'small',t('本机授权已过期，未执行','Mac permission expired. Not run.'))
+   }
    const link=last('link'),job=last('proposal'),patch=last('patch')
    if(link&&!link.used&&!current?.repo){
     const card=permission(feed,link,t('克隆或关联仓库并注册 MCP · ','Connect repository · ')+link.slug,'enroll')
