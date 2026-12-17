@@ -31,24 +31,49 @@ function element(parent,tag,text,click){
 }
 const dialog=$('dialog')
 $('#create').textContent=t('＋ 新建项目','＋ New project')
-function panel(title){
+let collapsed=localStorage.closedFolder??null
+function panel(title,kind=''){
  dialog.replaceChildren()
- element(dialog,'button','×',()=>dialog.close()).className='close'
- element(dialog,'h2',title)
- dialog.showModal()
+ dialog.className=kind
+ const bar=element(dialog,'div','')
+ bar.className='panelbar'
+ element(bar,'h2',title).id='panel-title'
+ dialog.setAttribute('aria-labelledby','panel-title')
+ const close=element(bar,'button','×',()=>dialog.close())
+ close.className='close'
+ close.setAttribute('aria-label',t('关闭','Close'))
+ const body=element(dialog,'div','')
+ body.className='panelbody'
+ if(!dialog.open)dialog.showModal()
+ return body
+}
+async function loading(title,label,action,data={},kind=''){
+ const body=panel(title,kind)
+ const wait=element(body,'div',label)
+ wait.className='waiting'
+ wait.setAttribute('role','status')
+ try{
+  const result=await api(action,data)
+  if(dialog.open&&body.isConnected)return result
+ }catch{
+  if(!dialog.open||!body.isConnected)return
+  wait.className='failure'
+  wait.textContent=t('加载失败，请关闭后重试。','Could not load. Close and try again.')
+ }
 }
 $('#create').onclick=async()=>{
  try{
-  const repos=await api('catalog')
-  panel(t('新建项目','New project'))
-  const field=element(dialog,'input','')
+  const repos=await loading(t('新建项目','New project'),t('正在读取仓库…','Loading repositories…'),'catalog')
+  if(!repos)return
+  const body=panel(t('新建项目','New project'),'create')
+  const field=element(body,'input','')
   field.placeholder=t('项目名称','Project name')
   field.maxLength=80
-  const repo=element(dialog,'select','')
+  const repo=element(body,'select','')
   repo.add(new Option(t('稍后在聊天里粘贴 GitHub 地址','Paste GitHub URL in chat later'),''))
   for(const r of repos)repo.add(new Option(r.slug,r.key))
-  const msg=element(dialog,'small',t('可先聊天。发送 GitHub 地址后，可以关联或接入新仓库。','You can also share a GitHub URL in chat.'))
-  element(dialog,'button',t('创建并开始聊天','Create project'),async()=>{
+  const msg=element(body,'small',t('可先聊天。发送 GitHub 地址后，可以关联或接入新仓库。','You can also share a GitHub URL in chat.'))
+  element(body,'button',t('创建并开始聊天','Create project'),async()=>{
    try{
     const data=await api('create',{name:field.value,key:repo.value})
     dialog.close()
@@ -62,31 +87,45 @@ $('#create').onclick=async()=>{
 async function memory(){
  try{
   const key=project.value
-  const data=await api('memory',{id:'',project:key})
-  panel(t('项目记忆','Project memory'))
-  const notes=element(dialog,'textarea','')
-  notes.rows=6
+  const data=await loading(t('项目记忆','Project memory'),t('正在读取记忆…','Loading memory…'),'memory',{id:'',project:key},'memory')
+  if(!data)return
+  const body=panel(t('项目记忆','Project memory'),'memory')
+  const editor=element(body,'div','')
+  editor.className='editor'
+  element(editor,'h3',t('长期约定','Project notes'))
+  const notes=element(editor,'textarea','')
+  notes.rows=5
   notes.maxLength=3000
   notes.value=data.memory
   notes.placeholder=t('长期有效的约定，也可以在聊天中输入「记住：…」','Project notes, or send “remember: …”')
-  element(dialog,'button',t('保存约定','Save notes'),async()=>{
-   try{await api('memory',{id:'',project:key,memory:notes.value});dialog.close()}catch{error()}
+  element(editor,'button',t('保存约定','Save notes'),async e=>{
+   const button=e.currentTarget
+   button.disabled=true
+   button.textContent=t('保存中…','Saving…')
+   try{await api('memory',{id:'',project:key,memory:notes.value});if(editor.isConnected)dialog.close()}catch{button.disabled=false;button.textContent=t("保存失败，重试","Retry save")}
   }).className='primary'
-  element(dialog,'h3',t('最近工作 · 历史回答仅供参考','Recent work · Unverified excerpts'))
+  const journal=element(body,'div','')
+  journal.className='journal'
+  element(journal,'h3',t('最近工作','Recent work'))
+  if(!data.journal.length)element(journal,'small',t('暂无工作记录','No activity yet'))
   for(const j of data.journal){
-   element(dialog,'button',j.title,()=>{dialog.close();select(j.id)})
-   element(dialog,'small',new Date(j.time).toLocaleString()+' · '+j.summary)
+   const card=element(journal,'button','',()=>{dialog.close();select(j.id)})
+   element(card,'b',j.title)
+   element(card,'time',new Date(j.time).toLocaleString(en?'en-US':'zh-CN',{dateStyle:'short',timeStyle:'short'}))
+   element(card,'small',j.summary)
   }
  }catch{error()}
 }
 async function taskPanel(){
  try{
-  const data=await api('tasks',{project:project.value})
-  panel(t('MCP 项目任务','MCP tasks'))
-  element(dialog,'small','HEAD · '+data.head.slice(0,10)+' · '+data.names.length)
-  const q=element(dialog,'input','')
+  const data=await loading(t('MCP 项目任务','MCP tasks'),t('正在读取任务…','Loading tasks…'),'tasks',{project:project.value},'tasks')
+  if(!data)return
+  const body=panel(t('MCP 项目任务','MCP tasks'),'tasks')
+  element(body,'small','HEAD · '+data.head.slice(0,10)+' · '+data.names.length)
+  const q=element(body,'input','')
   q.placeholder=t('筛选任务名','Filter tasks')
-  const list=element(dialog,'div','')
+  const list=element(body,'div','')
+  list.className='tasklist'
   q.oninput=()=>{
    list.replaceChildren()
    for(const n of data.names.filter(n=>n.includes(q.value)))element(list,'button',n,()=>{
@@ -99,6 +138,8 @@ async function taskPanel(){
  }catch{error()}
 }
 function select(key){
+ collapsed=null
+ localStorage.removeItem('closedFolder')
  localStorage.chatId=id=key
  document.body.classList.remove('open')
  input.value=''
@@ -143,32 +184,62 @@ async function refresh(scroll=false){
   $('#hint').textContent=current?.repo?current.repo+' · '+t('本地工作区','Local checkout'):current?t('项目聊天 · 发送 GitHub 地址关联仓库','Project chat · Paste an enrolled GitHub URL'):t('本地历史 · 可检查本机、联网搜索、关联仓库','Local chat and history')
   if(current)element(controls,'button',t('项目记忆','Memory'),memory)
   if(current?.repo&&!active){
-   element(controls,'button',t('同步代码','Sync'),()=>{input.value='/sync';$('form').requestSubmit()})
+   element(controls,'button',t('同步代码','Sync'),async e=>{
+    if(busy)return
+    const btn=e.currentTarget
+    const draft=input.value
+    busy=true
+    btn.disabled=true
+    btn.textContent=t('同步中…','Syncing…')
+    try{
+     const result=await api('send',{prompt:'/sync',project:project.value,model:model.value})
+     select(result.id)
+     input.value=draft
+    }catch{btn.disabled=false;btn.textContent=t('同步代码','Sync');error()}finally{busy=false}
+   })
    element(controls,'button',t('运行任务','Tasks'),taskPanel)
    if(current.branch==='main')element(controls,'button',t('分支','Branches'),async()=>{
     try{
-     const r=await api('github',{project:project.value})
-     panel('main @ '+r.revision.slice(0,10))
-     element(dialog,'pre',r.branches.join('\n'))
+     const r=await loading(t('远程分支','Remote branches'),t('正在查询 GitHub 分支…','Fetching GitHub branches…'),'github',{project:project.value})
+     if(!r)return
+     const body=panel(t('远程分支','Remote branches'))
+     element(body,'small','main @ '+r.revision.slice(0,10)+' · '+r.branches.length)
+     for(const name of r.branches)element(body,'div',name).className='branch'
     }catch{error()}
    })
   }
   const nav=$('nav')
+  const position=nav.scrollTop
   nav.replaceChildren()
   for(const p of [...d.spaces,{id:'',name:t('自由聊天','Free chat')}]){
-   const folder=element(nav,'button',(p.id===project.value?'▾  ':'▸  ')+p.name,()=>{project.value=p.id;project.onchange()})
+   const selected=p.id===project.value
+   const expanded=selected&&collapsed!==p.id
+   const folder=element(nav,'button',p.name,()=>{
+    if(!selected){
+     project.value=p.id
+     project.onchange()
+     return
+    }
+    collapsed=expanded?p.id:null
+    if(expanded)localStorage.closedFolder=p.id
+    else localStorage.removeItem('closedFolder')
+    refresh()
+   })
    folder.className='folder'
-   if(p.id!==project.value)continue
+   folder.setAttribute('aria-expanded',String(expanded))
+   if(selected)folder.setAttribute('aria-current','true')
+   if(!expanded)continue
    for(const s of d.sessions.filter(s=>s.project===p.id)){
    const row=element(nav,'div','')
    const item=element(row,'button',(active===s.id?'● ':'')+s.title,()=>select(s.id))
-   if(id===s.id)item.className='selected'
+   if(id===s.id){row.className='current-chat';item.setAttribute('aria-current','page')}
    if(active!==s.id)element(row,'button','×',async()=>{
     if(!confirm(t('删除该对话？','Delete chat?')))return
     try{await api('delete',{id:s.id});if(s.id===id)select('');else refresh()}catch{error()}
    }).title=t('删除','Delete')
   }
   }
+  nav.scrollTop=position
   const pane=$('section')
   const bottom=pane.scrollHeight-pane.scrollTop-pane.clientHeight<70
   feed.replaceChildren()
@@ -211,10 +282,11 @@ async function refresh(scroll=false){
    for(const j of m.jobs||[]){
     element(feed,'button',t('查看回执','Receipt')+' · '+j.state,async()=>{
      try{
-      const r=await api('receipt',{jobId:j.operation_id})
-      panel('MCP · '+r.state)
-      element(dialog,'small',j.operation_id)
-      element(dialog,'pre',r.log||r.reason||r.state)
+      const r=await loading('MCP',t('正在查询回执…','Loading receipt…'),'receipt',{jobId:j.operation_id})
+      if(!r)return
+      const body=panel('MCP · '+r.state,'receipt')
+      element(body,'small',j.operation_id)
+      element(body,'pre',r.log||r.reason||r.state)
      }catch{error()}
     })
    }
