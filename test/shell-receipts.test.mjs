@@ -44,3 +44,42 @@ test('uncertain receipts survive and cannot be treated as archived',async t=>{
   assert.throws(()=>db.update({...a,state:'succeeded'}),/invalid_receipt_transition/);
  }finally{db.close();}
 });
+
+test('queue persists admission before running and archives before releasing capacity',async t=>{
+ const {createShellQueue}=await import('../integrations/chatgpt-openclaw/shell-queue.mjs');
+ const root=await mkdtemp(join(tmpdir(),'openclaw-queue-receipts-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const db=openShellReceipts(join(root,'jobs.sqlite'));
+ try{
+  let finish;
+  const q=createShellQueue({receipts:db,maxRunning:1,maxWaiting:1,maxRetained:4,run:async()=>{
+   assert.equal(db.result('p','a').state,'running');
+   return new Promise(resolve=>{finish=resolve;});
+  }});
+  q.submit({id:'a',projectKey:'p',request:{command:'echo OK'}});
+  q.submit({id:'b',projectKey:'p',request:{command:'echo OK'}});
+  assert.equal(db.result('p','b').state,'queued');
+  q.cancelQueued('p','b');
+  assert.equal(db.result('p','b').state,'cancelled');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.throws(()=>createShellQueue({receipts:db,run:async()=>({})}),/receipt_reconciliation_required/);
+  finish({ok:true,processGroupAbsent:true});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(db.archived('p','a'),true);
+  assert.equal(q.status().runningOrUnsettled,0);
+  assert.equal(q.pruneSettled({before:Date.now()+1000,archivedIds:['a','b']}).removed,2);
+  assert.throws(()=>q.submit({id:'a',projectKey:'p',request:{command:'echo OK'}}),/duplicate_job/);
+ }finally{db.close();}
+});
+
+test('receipt write failure prevents command launch',async()=>{
+ const {createShellQueue}=await import('../integrations/chatgpt-openclaw/shell-queue.mjs');
+ let calls=0;
+ const receipts={unsettled:()=>[],admit:()=>{},update:()=>{throw new Error('disk failure');}};
+ const q=createShellQueue({receipts,run:async()=>{calls++;return {ok:true,processGroupAbsent:true};}});
+ q.submit({id:'a',projectKey:'p',request:{command:'echo OK'}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(calls,0);
+ assert.equal(q.result('p','a').state,'inconclusive');
+ assert.equal(q.status().runningOrUnsettled,1);
+});
