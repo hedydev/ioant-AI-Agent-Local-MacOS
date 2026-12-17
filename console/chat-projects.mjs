@@ -104,6 +104,12 @@ export function repositoryIntent(text,entries){
   return alias.length>=4&&text.toLowerCase().includes(alias.toLowerCase())
  })
  if(hits.length===1)return {slug:hits[0].slug,grant:hits[0]}
+ // Partial names may only open a read-only reference, never bind a project.
+ if(!hits.length&&/了解|看看|做什么|分析|介绍/.test(text)){
+  const words=text.toLowerCase().match(/[a-z0-9][a-z0-9_-]{5,}/g)||[]
+  const refs=entries.filter(e=>words.some(w=>e.slug.split('/')[1].toLowerCase().startsWith(w+'-')))
+  if(refs.length===1)return {slug:refs[0].slug,grant:refs[0],partial:true}
+ }
 }
 export async function enroll(slug,operation_id){
  const {loadWorkspaceAccess,workspaceCandidates,inspectWorkspaceRepository,verifyWorkspaceRoot,repositoryId}=await import('../integrations/chatgpt-openclaw/workspace-access.mjs')

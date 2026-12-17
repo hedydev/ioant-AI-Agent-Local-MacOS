@@ -146,6 +146,7 @@ test('project memory persists across chats and models without leaking to another
  assert.equal(await send(b.id,'何时验收'),'blank')
  assert.equal((await chat({action:'memory',project:a.id})).journal.length,2)
  const request=await chat({action:'send',project:b.id,prompt:'https://github.com/unknown/never-authorized'})
+ while((await chat({action:"list",id:request.id})).active)await wait(10)
  const snapshot=await chat({action:'list',id:request.id})
  assert.equal(snapshot.session.messages.at(-1).link.slug,'unknown/never-authorized')
  assert.equal(snapshot.spaces.find(x=>x.id===b.id).repo,undefined)
@@ -355,4 +356,18 @@ test('only an approved remote patch is published once and the local checkout is 
  assert.equal(git('--git-dir='+bare,'show','openclaw/'+patchId+':file.ts'),'const a=2')
  assert.equal(git('--git-dir='+bare,'show','main:file.ts'),'const a=1')
  assert.equal(await (await repository(root))({path:'file.ts'}),'dirty')
+})
+
+test('overview follows project-specific handoff, issue notes and entry points',async()=>{
+ const {overviewParts,overviewRequest}=await import('../console/project-overview.mjs')
+ const {repositoryIntent}=await import('../console/chat-projects.mjs')
+ const prompt='你看看我的git仓库，有个ioant-workbench项目，你先看看项目做什么'
+ const g={slug:'team/ioant-workbench-agent'}
+ assert.equal(repositoryIntent(prompt,[g]).partial,true)
+ assert.equal(repositoryIntent(prompt,[g,{slug:'team/ioant-workbench-web'}]),undefined)
+ for(const text of [prompt,'你直接自己去了解项目的所有代码吗','ioant-workbench-agent，这个，本地已经拉取项目了'])assert.ok(overviewRequest(text,g.slug))
+ assert.equal(overviewRequest('修改项目架构',g.slug),false)
+ const files=['AGENTS.md','docs/AI_INDEX.md','docs/HANDOFF_2026-09-10.md','docs/HANDOFF_2026-10-16.md','docs/BUG_ISSUES.md','src/main.rs','apps/web/index.ts']
+ const parts=await overviewParts(async({path},internal)=>internal?files:'text')
+ assert.deepEqual(parts.map(p=>p.file),[files[0],files[1],...files.slice(3,5),'目录概览',...files.slice(5)])
 })
