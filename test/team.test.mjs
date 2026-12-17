@@ -69,3 +69,22 @@ test('MCP cannot reach operator actions',async()=>{
  await assert.rejects(moduleCall('openclaw_module_board',{action:'publish'},{projectKey:pilot}),/invalid_input/)
  await assert.rejects(moduleCall('openclaw_module_board',{},{projectKey:'other'}),/wrong_project/)
 })
+
+test('enrolled projects have isolated boards and cannot access pilot tasks',async t=>{
+ const {repo,create,ticket}=await setup(t)
+ const task=ticket(await create())
+ const root=join(repo,'..')
+ const grants=()=>[
+  {repo,key:pilot,branch:'main',slug:'hedydev/ioant-g-blockUWorld',origins:[repo]},
+  {repo,key:'openclaw-workflow',branch:'main',slug:'hedydev/ioant-AI-Agent-Local-MacOS',origins:[repo]}
+ ]
+ const service=createTeam({root,grants})
+ const board=await service({action:'board',project_key:'openclaw-workflow'})
+ assert.equal(board.project,'hedydev/ioant-AI-Agent-Local-MacOS')
+ assert.deepEqual(board.modules,[])
+ assert.deepEqual(board.tasks,[])
+ assert.equal((await service({action:'board',project_key:pilot})).tasks.length,1)
+ await assert.rejects(service({...task,action:'context',project_key:'openclaw-workflow'}),/unknown_task/)
+ await assert.rejects(service({action:'board',project_key:'../escape'}),/wrong_project/)
+ await assert.rejects(service({action:'board',project_key:'unenrolled'}),/wrong_project/)
+})
