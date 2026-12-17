@@ -41,6 +41,23 @@ export function createWorkspaceGit({workspaceRoot,resolveRepository,run=executio
    if(result.commit!==record.base_commit)throw new Error('workspace_initial_commit_mismatch');
    return result;
   },
-  async inspect(record){return verify(record,await scope(record));}
+  async inspect(record){return verify(record,await scope(record));},
+  async changes(record){
+   const s=await scope(record),identity=await verify(record,s);
+   const status=await command(s.path,['status','--porcelain=v1','-z','--untracked-files=all']);
+   const committed=await command(s.path,['diff','--name-status','-z',record.base_commit,identity.commit,'--']);
+   return {identity,clean:status.length===0,status,committed};
+  },
+  async remove(record,{expectedCommit,settlementVerified=false}={}){
+   if(record.state!=='frozen'||settlementVerified!==true||!/^[a-f0-9]{40,64}$/.test(expectedCommit??''))throw new Error('workspace_release_not_authorized');
+   const s=await scope(record),identity=await verify(record,s);
+   if(identity.commit!==expectedCommit)throw new Error('workspace_head_changed');
+   if(await command(s.path,['status','--porcelain=v1','--untracked-files=all','--ignored']))throw new Error('workspace_not_clean');
+   // Never force removal or delete the task branch. Git retains the commit.
+   await command(s.repo,['worktree','remove',s.path]);
+   if(!await absent(s.path))throw new Error('workspace_removal_unverified');
+   if(await command(s.repo,['rev-parse','--verify','refs/heads/'+record.branch])!==expectedCommit)throw new Error('workspace_branch_changed');
+   return {id:record.id,commit:expectedCommit,branchRetained:true,removed:true};
+  }
  };
 }
