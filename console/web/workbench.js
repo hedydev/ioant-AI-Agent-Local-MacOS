@@ -48,6 +48,40 @@ function panel(title,kind=''){
  if(!dialog.open)dialog.showModal()
  return body
 }
+function showScreen(images,index){
+ const body=panel('', 'lightbox')
+ const title=$('#panel-title')
+ const picture=element(body,'img','')
+ const bar=element(body,'div','')
+ const prev=element(bar,'button','←',()=>display(index-1))
+ const save=element(bar,'button',t('下载 PNG','Save PNG'),()=>images[index].save.click())
+ const next=element(bar,'button','→',()=>display(index+1))
+ prev.setAttribute('aria-label',t('上一张','Previous'))
+ next.setAttribute('aria-label',t('下一张','Next'))
+ function display(n){
+  index=(n+images.length)%images.length
+  const item=images[index]
+  title.textContent=item.title+' · '+(index+1)+' / '+images.length
+  picture.src=item.canvas.toDataURL()
+  picture.alt=item.title
+  picture.classList.remove('zoom')
+  body.scrollTop=0
+ }
+ prev.hidden=next.hidden=images.length===1
+ picture.onclick=()=>picture.classList.toggle('zoom')
+ body.parentNode.onkeydown=e=>{
+  if(!body.isConnected)return
+  if(e.key==='ArrowLeft')display(index-1)
+  if(e.key==='ArrowRight')display(index+1)
+ }
+ let x
+ picture.ontouchstart=e=>{x=e.touches[0].clientX}
+ picture.ontouchend=e=>{
+  const dx=e.changedTouches[0].clientX-x
+  if(Math.abs(dx)>55&&!picture.classList.contains('zoom'))display(index-Math.sign(dx))
+ }
+ display(index)
+}
 async function loading(title,label,action,data={},kind=''){
  const body=panel(title,kind)
  const wait=element(body,'div',label)
@@ -255,7 +289,13 @@ async function refresh(scroll=false){
     for(const step of m.steps)element(feed,'small','↳ '+step)
    }
    answer(element(feed,'article',''),m)
-   if(m.prototype)preview(feed,m.prototype,en)
+   if(m.prototype)preview(feed,m.prototype,en,showScreen)
+   else if(m.state==='running'&&m.steps.includes('绘制界面原型')){
+    const pending=element(feed,'div','')
+    pending.className='drawing'
+    pending.setAttribute('role','status')
+    element(pending,'div',t('正在生成原型图，完成后会直接显示在这里','Generating previews. They will appear here.')).className='waiting'
+   }
    if(m.link&&!m.link.used&&!active&&m===d.session.messages.at(-1)){
     element(feed,'button',t('克隆或关联并注册到 MCP','Connect and register with MCP'),async e=>{
      e.target.disabled=true

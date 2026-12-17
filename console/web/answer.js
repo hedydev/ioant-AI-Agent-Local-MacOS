@@ -50,7 +50,9 @@ export function answer(el,m){
 }
 
 // Render a constrained layout, never model-supplied markup or JavaScript.
-export function preview(parent,design,english){
+export function preview(parent,design,english,open){
+ const images=[]
+ node(parent,'small',english?'Select an image to enlarge':'点击图片放大查看')
  const group=node(parent,'div')
  group.className='mockups'
  const ink='#181827',accent='#6046e8',muted='#737483'
@@ -126,7 +128,14 @@ export function preview(parent,design,english){
    design.screens.forEach((p,i)=>text(p.title,43+w*i,651,14,i===index?'#dcff84':'#e0e0ea',650,w-22))
   }
   box(126,685,108,5,3,ink)
+  canvas.tabIndex=0
+  canvas.setAttribute('role','button')
+  canvas.onclick=()=>open?.(images,index)
+  canvas.onkeydown=e=>{
+   if(e.key==='Enter'||e.key===' '){e.preventDefault();canvas.click()}
+  }
   const save=node(card,'button',(english?'Save PNG':'下载 PNG')+' · '+s.title)
+  images.push({title:s.title,canvas,save})
   save.onclick=()=>{
    const link=document.createElement('a')
    link.download='screen-'+(index+1)+'.png'

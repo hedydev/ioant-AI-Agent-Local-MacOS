@@ -135,3 +135,17 @@ dialog.create{width:min(92vw,480px)}
 .mockups{display:flex;gap:14px;overflow:auto;scroll-snap-type:x proximity;padding:6px 1px 20px}
 .mockups>div{min-width:min(78vw,236px);flex:1;max-width:345px;text-align:center;scroll-snap-align:start}
 .mockups canvas{width:100%;display:block;border:1px solid var(--line);border-radius:9%/4.6%}
+.mockups canvas{cursor:zoom-in}
+.drawing{border-radius:20px;margin:16px 0;background:linear-gradient(105deg,var(--side) 28%,var(--tint) 50%,var(--side) 72%);background-size:220% 100%;animation:glow 2.4s linear infinite}
+.drawing .waiting{min-height:min(38dvh,300px);padding:20px}
+@keyframes glow{to{background-position:220% 0}}
+@media(prefers-reduced-motion:reduce){.drawing{animation:none}}
+dialog.lightbox[open]{width:min(94vw,810px);max-height:96dvh}
+.lightbox .panelbar{padding:4px 12px 4px 18px}
+.lightbox h2{font-size:16px}
+.lightbox .panelbody{padding:10px 10px 0;background:var(--side)}
+.lightbox img{display:block;max-width:100%;max-height:calc(96dvh - 138px);margin:auto;border-radius:18px;cursor:zoom-in}
+.lightbox img.zoom{max-height:none;width:720px;max-width:none;cursor:zoom-out}
+.lightbox .panelbody>div{position:sticky;bottom:0;left:0;background:var(--side);display:flex;justify-content:center;gap:16px;padding:8px}
+.lightbox button[hidden]{display:none!important}
+.lightbox .panelbody button{background:var(--paper);min-width:44px}
