@@ -1,3 +1,4 @@
+import {agentProgress} from './agent-progress.mjs'
 import {overviewParts,overviewRequest} from './project-overview.mjs'
 import {visuals} from './visual-response.mjs'
 import {design} from './prototype.mjs'
@@ -224,10 +225,10 @@ async function inferChat({root,memory,actions,remote,load,reference,pending,prom
   emit(event)
   return event.sources
  }
- let allowWeb=true
+ let allowWeb=true,decision
  if(!pending&&!reference&&!handoff&&!prompt.startsWith('刚执行的测试 ')){
-  emit({step:'判断是否需要外部核实'})
-  const decision=await decide(prompt,model,signal,ollama).catch(()=>{
+  emit({step:'分析目标与所需证据'})
+  decision=await decide(prompt,model,signal,ollama).catch(()=>{
    signal.throwIfAborted()
    emit({step:'核实判断不可用 · 由助手选择工具'})
    return null
@@ -271,6 +272,8 @@ async function inferChat({root,memory,actions,remote,load,reference,pending,prom
   }
   if(decision?.route==='direct')allowWeb=false
  }
+ const work=agentProgress(decision?.route==='local'?decision:null,emit)
+ messages[0].content+=work.guide
  const seen=new Set()
  let toolBudget=6400
  for(let i=0;i<8;i++){
@@ -286,27 +289,34 @@ async function inferChat({root,memory,actions,remote,load,reference,pending,prom
     const v=JSON.parse(line)
     if(v.error)throw Error('model_error')
     const part=v.message?.content
-    if(part){content+=part;emit({part})}
+    if(part){content+=part;if(!tools&&!seen.size&&decision?.route!=='local')emit({part})}
     calls.push(...(v.message?.tool_calls||[]))
     if(v.done)done=v.done_reason||'stop'
    }
   }
   if(!done||done==='length')throw Error('incomplete')
   if(!calls.length){
-   if(content.trim())return
-   if(!evidence)throw Error('empty')
-   emit({part:'工具实际返回的结果（未生成分析）\n'+evidence})
-   return
+   if(!tools&&!seen.size&&decision?.route!=='local'&&content.trim())return
+   const verdict=work.finish(content,!!tools&&i<6&&toolBudget>0)
+   if(verdict==='answer'){emit({part:content});return}
+   if(verdict==='blocked'){
+    emit({part:'本轮未取得完成任务所需的证据，已停止重试。'+(evidence?'\n\n已取得的部分结果：\n'+evidence:'')})
+    return
+   }
+   messages.push({role:'user',content:verdict})
+   continue
   }
   if(!tools)throw Error('invalid_tool')
   const batch=calls.slice(0,5)
   messages.push({role:'assistant',content,tool_calls:batch})
   for(const call of batch){
    signal.throwIfAborted()
-   const {name,arguments:args}=call.function
+   const {name,arguments:raw}=call.function||{}
+   const args=raw&&typeof raw==='object'?raw:{}
    const key=JSON.stringify([name,{...args,goal:undefined}])
    let result
-   if(seen.has(key)||toolBudget<=0)result='已有此结果或达到本轮读取上限，请根据证据总结。'
+   if(!name||!tools.some(t=>t.function.name===name))result='工具不可用'
+   else if(seen.has(key)||toolBudget<=0)result='已有此结果或达到本轮读取上限，请根据证据总结。'
    else if(name==='find_repository'){
     const query=String(args.query||'').toLowerCase()
     result=catalog().filter(g=>g.slug.toLowerCase().includes(query)).map(g=>g.slug+' · '+g.branch).join('\n')||'已登记的 MCP 仓库中没有匹配项，未查询整个 GitHub 账号'
@@ -325,6 +335,7 @@ async function inferChat({root,memory,actions,remote,load,reference,pending,prom
      patch.repository=project
      if(typeof args.test_task==='string')patch.retest=args.test_task
      signal.throwIfAborted()
+     work.approval('edit')
      emit({patch,part:'\n已检查 Git 差异，等待授权推送新分支。未执行项目测试。'})
      return
     }catch{
@@ -337,7 +348,7 @@ async function inferChat({root,memory,actions,remote,load,reference,pending,prom
      result=typeof path==='string'&&!path.startsWith('@')?await shared({path,line:args.line}).catch(()=>'Unavailable'):'Unavailable'
      emit({step:library.slug+' / '+(path||'目录')})
     }else if(actions&&args.path==='@run'){
-     try{await actions.propose(args.query);return}catch{result='任务未登记。请先查 @tasks。'}
+     try{await actions.propose(args.query);work.approval('run');return}catch{result='任务未登记。请先查 @tasks。'}
     }else{
      try{
       result=actions&&args.path==='@tasks'?await actions.list(args.query):await read(args)
@@ -347,6 +358,7 @@ async function inferChat({root,memory,actions,remote,load,reference,pending,prom
    }else result='Tool unavailable'
    seen.add(key)
    result=String(result||'No matches').slice(0,Math.max(40,toolBudget))
+   work.observe(name,args,result)
    toolBudget-=result.length+120
    messages.push({role:'tool',tool_name:name,content:result})
   }
@@ -565,7 +577,11 @@ export async function createChat(dir=join(homedir(),'Library/Application Support
   session.messages.push({role:'user',content:prompt},answer)
   const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(900000)])
   try{if(newLink)await saveSpaces();await save()}catch(e){active=null;answer.state='storage_error';throw e}
-  const emit=({part,step,patch,proposal,sources,evidence,prototype,visual,visualPending})=>{
+  const emit=({progress,part,step,patch,proposal,sources,evidence,prototype,visual,visualPending})=>{
+   if(progress){
+    answer.progress=progress
+    if(progress.phase==='working'||progress.phase==='retry')void save().catch(()=>{})
+   }
    if(visual)answer.visual=visual
    if(visualPending!==undefined)answer.visualPending=visualPending
    if(prototype)answer.prototype=prototype
@@ -670,7 +686,7 @@ export async function createChat(dir=join(homedir(),'Library/Application Support
     catch{emit({part:'\n无法准备推荐测试，请核对登记任务与基准版本。'})}
    }
   }
-  void dispatch().then(()=>answer.state='done',e=>{
+  void dispatch().then(()=>answer.state=answer.progress?.phase==='blocked'?'blocked':'done',e=>{
    answer.state=controller.signal.aborted?'stopped':signal.aborted?'timeout':
     ['remote_unavailable','head_changed','not_enrolled','unknown_task','invalid_memory','memory_pressure','model_busy','incomplete','invalid_root','empty'].includes(e.message)?e.message:'model_error'
   }).finally(async()=>{
