@@ -13,8 +13,11 @@ export function openTeamMembers(file){
   create(project,{name,role='developer'}){
    if(!valid(project)||typeof name!=='string'||!name.trim()||name.length>100||!['lead','developer','reviewer'].includes(role))throw new Error('invalid_member');
    const id=randomUUID();
-   db.prepare('INSERT INTO team_members(project_key,id,name,role,updated_at) VALUES (?,?,?,?,?)').run(project,id,name.trim(),role,Date.now());
-   return get(project,id);
+   return tx(()=>{
+    if(role==='lead'&&db.prepare("SELECT id FROM team_members WHERE project_key=? AND role='lead'").get(project))throw new Error('project_lead_exists');
+    db.prepare('INSERT INTO team_members(project_key,id,name,role,updated_at) VALUES (?,?,?,?,?)').run(project,id,name.trim(),role,Date.now());
+    return get(project,id);
+   });
   },
   list(project){return db.prepare('SELECT * FROM team_members WHERE project_key=? ORDER BY role,name,id').all(project);},
   get,
