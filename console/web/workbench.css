@@ -60,3 +60,6 @@ nav div{padding-left:10px}
 #controls button{font-size:13px;padding:0 10px;min-height:36px}
 #hint{overflow-wrap:anywhere}
 @media(max-width:760px){#controls button{min-height:44px}}
+#feed details{margin:10px 0}
+#feed details pre{font-size:12px;overflow:auto;max-height:250px;background:var(--side);padding:12px}
+#feed a{display:block;padding:5px 0;color:var(--ink);text-decoration:underline;text-underline-offset:3px}

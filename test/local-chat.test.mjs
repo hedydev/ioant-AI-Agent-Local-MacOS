@@ -145,7 +145,11 @@ test('project memory persists across chats and models without leaking to another
  assert.match(await send(a.id,'何时验收'),/周五/)
  assert.equal(await send(b.id,'何时验收'),'blank')
  assert.equal((await chat({action:'memory',project:a.id})).journal.length,2)
- await assert.rejects(chat({action:'send',project:b.id,prompt:'https://github.com/unknown/never-authorized'}),/not_enrolled/)
+ const request=await chat({action:'send',project:b.id,prompt:'https://github.com/unknown/never-authorized'})
+ const snapshot=await chat({action:'list',id:request.id})
+ assert.equal(snapshot.session.messages.at(-1).link.slug,'unknown/never-authorized')
+ assert.equal(snapshot.spaces.find(x=>x.id===b.id).repo,undefined)
+ await assert.rejects(chat({action:'enroll',id:request.id,jobId:'wrong'}))
 })
 test('GitHub links resolve only to enrolled targets',async()=>{
  const {linked}=await import('../console/chat-projects.mjs')
@@ -188,4 +192,62 @@ test('MCP proposal runs only once and a failed check goes to the model with rete
  assert.match(reply.content,/diagnosis/)
  await assert.rejects(chat({action:'execute',id,jobId}))
  assert.equal(count,1)
+})
+
+test('free conversation becomes project work without losing requirements',async t=>{
+ const dir=await temp(t)
+ const g={key:'test',slug:'team/example-app',repo:dir,branch:'main'}
+ execFileSync('/usr/bin/git',['init','-q'],{cwd:dir})
+ execFileSync('/usr/bin/git',['-c','user.name=T','-c','user.email=t@example.org','commit','--allow-empty','-qm','first'],{cwd:dir})
+ const chat=await createChat(dir,async({history,emit,project})=>emit({part:project+' '+history[0]?.content}),async()=>({state:'passed'}),()=>[g])
+ const {id}=await chat({action:'send',prompt:'Keep the title green'})
+ const poll=async()=>{
+  let d
+  do{await wait(10);d=await chat({action:'list',id})}while(d.active)
+  return d.session
+ }
+ await poll()
+ await chat({action:'send',id,prompt:'接手 https://github.com/team/example-app'})
+ const s=await poll()
+ assert.ok(s.project)
+ assert.match(s.messages.at(-1).content,/team\/example-app Keep the title green/)
+})
+test('tool observations distinguish missing results from evidence and exclude stale links',async()=>{
+ const {rss,observe}=await import('../console/workbench-tools.mjs')
+ const row=(link,date)=>'<item><title>headline</title><link>'+link+'</link><pubDate>'+date+'</pubDate></item>'
+ const now=Date.now()
+ assert.equal(rss(row('javascript:bad',new Date())+row('https://stale',new Date(0))+row('https://valid',new Date()),true,now+1000).length,1)
+ const events=[]
+ const text=await observe({function:{name:'inspect_mac',arguments:{kind:'listeners'}}},null,event=>events.push(event),null,async()=> 'sample:18520')
+ assert.equal(events.at(-1).evidence.output,text)
+})
+
+test('agent handles multiple calls, reads observations and changes approach on error',async t=>{
+ const {run}=await import('../console/local-chat.mjs')
+ const old=globalThis.fetch
+ t.after(()=>{globalThis.fetch=old})
+ let round=0
+ const call=(name,args)=>({function:{name,arguments:args}})
+ globalThis.fetch=async(url,options)=>{
+  if(url.endsWith('/ps'))return Response.json({models:[]})
+  const {messages,tools}=JSON.parse(options.body)
+  assert.ok(tools.some(x=>x.function.name==='inspect_mac'))
+  let message
+  if(!round)message={tool_calls:[call('inspect_mac',{kind:'unknown'}),call('search_web',{kind:'search',query:'secret@example.org'})]}
+  else if(round===1){
+   assert.deepEqual(messages.slice(-2).map(m=>m.tool_name),['inspect_mac','search_web'])
+   assert.match(messages.at(-1).content,/公开关键词/)
+   message={tool_calls:[call('inspect_mac',{kind:'system'})]}
+  }else{
+   assert.match(messages.at(-1).content,/sw_vers/)
+   message={content:'verified'}
+  }
+  round++
+  return new Response(JSON.stringify({message,done:true})+'\n')
+ }
+ const events=[]
+ await run({prompt:'check system',model:models[0],signal:AbortSignal.timeout(15000),emit:e=>events.push(e)})
+ assert.equal(round,3)
+ assert.equal(events.at(-1).part,'verified')
+ assert.ok(events.some(e=>e.evidence))
 })

@@ -47,7 +47,7 @@ $('#create').onclick=async()=>{
   const repo=element(dialog,'select','')
   repo.add(new Option(t('稍后在聊天里粘贴 GitHub 地址','Paste GitHub URL in chat later'),''))
   for(const r of repos)repo.add(new Option(r.slug,r.key))
-  const msg=element(dialog,'small',t('只列出本机 MCP 已授权的仓库。','Only enrolled repositories are available.'))
+  const msg=element(dialog,'small',t('可先聊天。发送 GitHub 地址后，可以关联或接入新仓库。','You can also share a GitHub URL in chat.'))
   element(dialog,'button',t('创建并开始聊天','Create project'),async()=>{
    try{
     const data=await api('create',{name:field.value,key:repo.value})
@@ -140,7 +140,7 @@ async function refresh(scroll=false){
   localStorage.space=project.value
   const controls=$('#controls')
   controls.replaceChildren()
-  $('#hint').textContent=current?.repo?current.repo+' · '+t('本地工作区','Local checkout'):current?t('项目聊天 · 粘贴已授权的 GitHub 地址关联仓库','Project chat · Paste an enrolled GitHub URL'):t('本机处理 · 本地历史','Local chat and history')
+  $('#hint').textContent=current?.repo?current.repo+' · '+t('本地工作区','Local checkout'):current?t('项目聊天 · 发送 GitHub 地址关联仓库','Project chat · Paste an enrolled GitHub URL'):t('本地历史 · 可检查本机、联网搜索、关联仓库','Local chat and history')
   if(current)element(controls,'button',t('项目记忆','Memory'),memory)
   if(current?.repo&&!active){
    element(controls,'button',t('同步代码','Sync'),()=>{input.value='/sync';$('form').requestSubmit()})
@@ -174,7 +174,7 @@ async function refresh(scroll=false){
   feed.replaceChildren()
   if(!id){
    element(feed,'h1',current?.name||t('今天想做什么？','What can I help with?'))
-   element(feed,'small',current&&!current.repo?t('告诉我项目目标，或发送 GitHub 仓库地址。','Describe the project or share a repository URL.'):project.value?t('可按文件名查找并读取项目文档及源码','Find and read tracked project files'):t('选择上方项目，即可让助手查阅文件','Choose a project above to read files'))
+   element(feed,'small',current&&!current.repo?t('告诉我项目目标，或发送 GitHub 仓库地址。','Describe the project or share a repository URL.'):project.value?t('可按文件名查找并读取项目文档及源码','Find and read tracked project files'):t('直接描述任务，或粘贴 GitHub 仓库地址','Describe a task or paste a GitHub URL'))
    for(const q of current?.repo?[t('读取 README.md，总结项目','Summarize README.md'),t('查找架构文档','Find architecture docs')]:[t('帮我规划今天的工作','Plan my day'),t('帮我整理一段文字','Edit my writing')])
     element(feed,'button',q,()=>{input.value=q;input.focus()})
   }else for(const m of d.session.messages){
@@ -183,6 +183,25 @@ async function refresh(scroll=false){
     for(const step of m.steps)element(feed,'small','↳ '+step)
    }
    element(feed,'article',m.content).className=m.role
+   if(m.link&&!m.link.used&&!active&&m===d.session.messages.at(-1)){
+    element(feed,'button',t('克隆或关联并注册到 MCP','Connect and register with MCP'),async e=>{
+     e.target.disabled=true
+     status.textContent=t('正在接入仓库…','Connecting…')
+     try{await api('enroll',{jobId:m.link.id,model:model.value});refresh(true)}catch{await refresh();error()}
+    })
+   }
+   if(m.evidence?.length){
+    const details=element(feed,'details','')
+    element(details,'summary',t('查看实际检查结果','Inspection results'))
+    for(const item of m.evidence)element(details,'pre',item.output)
+   }
+   for(const [i,source] of (m.sources||[]).entries()){
+    if(!/^https?:\/\//.test(source.url))continue
+    const a=element(feed,'a','['+(i+1)+'] '+source.title+' '+source.date)
+    a.href=source.url
+    a.target='_blank'
+    a.rel='noopener noreferrer'
+   }
    if(m.proposal&&!m.proposal.used&&!active&&m===d.session.messages.at(-1)){
     const b=element(feed,'button',t('确认在本机执行','Run locally'),async()=>{
      b.disabled=true

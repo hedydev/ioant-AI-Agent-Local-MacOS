@@ -83,3 +83,45 @@ export async function execute(g,job,conversation_key,record,signal){
  if(await git(g,'branch','--show-current')!==g.branch||await git(g,'rev-parse','HEAD')!==job.head)throw Error('head_changed')
  return {...await submit('repository_sync',{expected_commit:sha}),head:sha}
 }
+
+export function repositoryIntent(text,entries){
+ const match=text.match(/(?:https:\/\/github\.com\/|git@github\.com:|github\.com\/)([\w.-]+\/[\w.-]+)/i)
+ const slug=(match?.[1]||text.match(/(?:仓库|项目|repository|repo)\s*[:：]?\s*([\w.-]+\/[\w.-]+)/i)?.[1])?.replace(/\.git$/i,'')
+ if(slug){
+  if(!/^[a-z0-9][a-z0-9-]*\/[a-z0-9_][a-z0-9._-]{0,99}$/i.test(slug)||/alice|minecraft/i.test(slug))throw Error('invalid_project')
+  return {slug,grant:entries.find(e=>e.slug.toLowerCase()===slug.toLowerCase())}
+ }
+ if(!/项目|仓库|接手|github|repo|代码|开发|了解|工作/i.test(text))return
+ const hits=entries.filter(e=>{
+  const alias=e.slug.split('/').pop().replace(/^ioant-(g-)?/i,'')
+  return alias.length>=4&&text.toLowerCase().includes(alias.toLowerCase())
+ })
+ if(hits.length===1)return {slug:hits[0].slug,grant:hits[0]}
+}
+export async function enroll(slug,operation_id){
+ const {loadWorkspaceAccess,workspaceCandidates,inspectWorkspaceRepository,verifyWorkspaceRoot,repositoryId}=await import('../integrations/chatgpt-openclaw/workspace-access.mjs')
+ const {connectWorkspaceProject}=await import('../integrations/chatgpt-openclaw/workspace-connect.mjs')
+ const {join}=await import('node:path')
+ const {mkdir}=await import('node:fs/promises')
+ if(repositoryIntent('https://github.com/'+slug,[])?.slug!==slug)throw Error('invalid_project')
+ const access=await loadWorkspaceAccess()
+ const folder=slug.split('/')[1]
+ const candidates=await workspaceCandidates(access)
+ let candidate=candidates.find(c=>c.name.toLowerCase()===folder.toLowerCase())
+ if(!candidate){
+  const root=access.roots.find(r=>r.path.endsWith('/Documents/workspace'))
+  if(!root)throw Error('not_enrolled')
+  await verifyWorkspaceRoot(root.path)
+  const repo=join(root.path,folder)
+  await mkdir(repo,{mode:0o700})
+  await exec('/usr/bin/git',['-c','core.hooksPath=/dev/null','clone','--no-recurse-submodules','--','git@github.com:'+slug+'.git',repo],{
+   timeout:180000,env:{...process.env,GIT_TERMINAL_PROMPT:'0',GIT_SSH_COMMAND:'/usr/bin/ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10'}
+  })
+  candidate={repo,repository_id:repositoryId(repo)}
+ }
+ const checked=await inspectWorkspaceRepository(candidate)
+ if(checked.repository.toLowerCase()!=='github.com/'+slug.toLowerCase())throw Error('repository_mismatch')
+ const reply=await connectWorkspaceProject({repository_id:candidate.repository_id,operation_id})
+ if(reply.state!=='connected')throw Error(reply.reason||'not_enrolled')
+ return reply.project_key
+}
