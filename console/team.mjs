@@ -27,9 +27,10 @@ export function createTeam({root=baseDir,grants=catalog,run=execute,lookup=resul
   mkdirSync(root,{recursive:true,mode:0o700})
   const db=new DatabaseSync(join(root,projectKey===pilot?'pilot.sqlite':`project-${projectKey}.sqlite`))
   try{
-   db.exec('PRAGMA busy_timeout=4000; CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, data TEXT NOT NULL); BEGIN IMMEDIATE')
+   db.exec('PRAGMA busy_timeout=4000; CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS modules(key TEXT PRIMARY KEY, data TEXT NOT NULL); BEGIN IMMEDIATE')
    const all=db.prepare('SELECT data FROM tasks ORDER BY rowid DESC').all().map(x=>JSON.parse(x.data))
-   const value=fn(all,t=>db.prepare('INSERT OR REPLACE INTO tasks VALUES(?,?)').run(t.id,JSON.stringify(t)))
+   const registered=db.prepare('SELECT data FROM modules ORDER BY key').all().map(x=>JSON.parse(x.data))
+   const value=fn(all,t=>db.prepare('INSERT OR REPLACE INTO tasks VALUES(?,?)').run(t.id,JSON.stringify(t)),registered,m=>db.prepare('INSERT INTO modules VALUES(?,?)').run(m.key,JSON.stringify(m)))
    db.exec('COMMIT')
    return value
   }finally{db.close()}
@@ -39,7 +40,7 @@ export function createTeam({root=baseDir,grants=catalog,run=execute,lookup=resul
   requireThat(typeof key==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(key),'wrong_project')
   const g=grants().find(r=>r.key===key&&r.branch==='main')
   requireThat(g&&(key!==pilot||g.slug==='hedydev/ioant-g-blockUWorld'),'wrong_project')
-  const projectModules=key===pilot?modules:[]
+  const defaults=key===pilot?modules:[]
   const transact=fn=>transaction(key,fn)
   const git=async(...args)=>(await exec('/usr/bin/git',['--no-replace-objects','--literal-pathspecs',...args],{cwd:g.repo,env:executionEnvironment(),timeout:10000,maxBuffer:2000000})).stdout
   const head=async()=>(await git('rev-parse','HEAD')).trim()
@@ -50,6 +51,22 @@ export function createTeam({root=baseDir,grants=catalog,run=execute,lookup=resul
    return operator?{...rest,ticket,owner}:rest
   }
   const action=a.action
+  if(action==='register_module'){
+   requireThat(operator,'forbidden')
+   const m=a.module
+   requireThat(m&&typeof m.key==='string'&&/^[a-z][a-z0-9_-]{0,63}$/.test(m.key),'invalid_module')
+   requireThat(typeof m.test==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(m.test),'invalid_module')
+   requireThat(Array.isArray(m.paths)&&m.paths.length>0&&m.paths.length<=100&&m.paths.every(p=>typeof p==='string'&&allowed(p)),'outside_scope')
+   const entry={key:m.key,name:clean(m.name,100),test:m.test,paths:[...new Set(m.paths)]}
+   const job=await plan(g,entry.test)
+   for(const p of entry.paths)requireThat((await git('ls-tree',job.head,'--',p)).startsWith('100644 '),'missing_file')
+   return transact((_rows,_put,registered,insert)=>{
+    requireThat(![...defaults,...registered].some(x=>x.key===entry.key),'module_exists')
+    insert(entry)
+    return entry
+   })
+  }
+  const projectModules=transact((_rows,_put,registered)=>[...defaults,...registered])
   if(action==='board'){
    const revision=await head()
    return {project:g.slug,revision,modules:projectModules,tasks:list().slice(0,100).map(t=>operator?view(t):{id:t.id,module:t.module,state:t.state,revision:t.revision,title:t.title})}
