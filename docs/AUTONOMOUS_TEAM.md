@@ -45,3 +45,7 @@ Demonstrate a goal decomposed into dependent tasks; at least two reusable member
 ## Status
 
 Design approved, implementation pending. Existing team and shell primitives are foundations, not proof of autonomous orchestration. Runtime shell enforcement, durable queue integration and provider communication remain open dependencies.
+
+## Managed Chat titles
+
+Required Console and Chat Bridge feature: generate a stable human-readable title for each managed session using project alias, stable role/member label, session creation date (YYYYMMDD in configured project timezone), and session generation (G01, G02...). Example: OpenClaw · Dev01 · 20261218 · G01. The lead has a single stable Lead label. Task/module reassignment does not rename the session. Replacement preserves the member label and updates creation date and generation. Store desired title separately from observed provider title and immutable provider session ID. Allow operator override. Apply titles automatically only through supported authorized provider capabilities; otherwise expose the desired title and manual rename instructions. Never assume a title change succeeded without provider confirmation. Historical sessions remain distinguishable. Acceptance: create, reuse, replace, manual fallback, title collision and provider failure tests; Console displays desired and observed title status.
