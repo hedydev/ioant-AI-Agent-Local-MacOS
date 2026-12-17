@@ -88,3 +88,24 @@ test('enrolled projects have isolated boards and cannot access pilot tasks',asyn
  await assert.rejects(service({action:'board',project_key:'../escape'}),/wrong_project/)
  await assert.rejects(service({action:'board',project_key:'unenrolled'}),/wrong_project/)
 })
+
+test('module registration is operator-only, persistent and project-scoped',async t=>{
+ const {repo,path}=await setup(t)
+ const root=join(repo,'..')
+ const key='another-project'
+ const grants=()=>[
+  {repo,key,branch:'main',slug:'hedydev/another-project',origins:[repo]},
+  {repo,key:pilot,branch:'main',slug:'hedydev/ioant-g-blockUWorld',origins:[repo]}
+ ]
+ const instance=()=>createTeam({root,grants})
+ const module={key:'combat',name:'Combat',test:'validate-adventure-companion-combat',paths:[path]}
+ const request={action:'register_module',project_key:key,module}
+ await assert.rejects(instance()(request),/forbidden/)
+ await assert.rejects(instance()({...request,module:{...module,paths:['.git/config']}},true),/outside_scope/)
+ assert.deepEqual(await instance()(request,true),module)
+ await assert.rejects(instance()(request,true),/module_exists/)
+ assert.deepEqual((await instance()({action:'board',project_key:key})).modules,[module])
+ assert.equal((await instance()({action:'board',project_key:pilot})).modules.length,3)
+ const task=await instance()({action:'create',project_key:key,module:'combat',path,title:'test'},true)
+ assert.equal(task.state,'ready')
+})
