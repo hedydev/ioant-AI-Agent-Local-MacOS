@@ -33,6 +33,20 @@ export function openTeamWorkspaces(file,{workspaceRoot}={}){
     return get(projectKey,id);
    });
   },
+  transfer(projectKey,id,{expectedGeneration,newGeneration,memberId,oldAccessRevoked=false,workReconciled=false}={}){
+   return tx(()=>{
+    const r=get(projectKey,id);
+    if(r.state!=='frozen'||r.generation!==expectedGeneration||r.member_id!==memberId||!Number.isSafeInteger(newGeneration)||newGeneration<=expectedGeneration)throw new Error('workspace_transfer_conflict');
+    if(oldAccessRevoked!==true||workReconciled!==true)throw new Error('workspace_transfer_unverified');
+    db.prepare('UPDATE team_workspaces SET generation=?,updated_at=? WHERE project_key=? AND id=?').run(newGeneration,Date.now(),projectKey,id);
+    return get(projectKey,id);
+   });
+  },
+  assertOwner(projectKey,id,{memberId,generation,dispatchId}={}){
+   const r=get(projectKey,id);
+   if(r.state!=='active'||r.member_id!==memberId||r.generation!==generation||r.dispatch_id!==dispatchId)throw new Error('workspace_access_denied');
+   return r;
+  },
   list(projectKey){return db.prepare('SELECT * FROM team_workspaces WHERE project_key=? ORDER BY updated_at,id').all(projectKey);},
   close(){db.close();}
  };
