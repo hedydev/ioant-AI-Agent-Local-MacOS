@@ -1,0 +1,40 @@
+import {DatabaseSync} from 'node:sqlite';
+import {parseChatGPTSessionUrl,assertChatProjectBinding} from './team-chat-url.mjs';
+import {managedSessionTitle} from './team-session-title.mjs';
+
+// Internal registry. Caller must enforce operator authorization and enrollment.
+export function openTeamChatRegistry(file){
+ const db=new DatabaseSync(file);
+ db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS chat_projects(project_key TEXT PRIMARY KEY, alias TEXT NOT NULL UNIQUE, provider_project_id TEXT NOT NULL UNIQUE, next_sequence INTEGER NOT NULL DEFAULT 1); CREATE TABLE IF NOT EXISTS managed_chats(chat_id TEXT PRIMARY KEY, project_key TEXT NOT NULL REFERENCES chat_projects(project_key), sequence INTEGER NOT NULL, member_id TEXT NOT NULL, generation INTEGER NOT NULL, url TEXT NOT NULL, desired_title TEXT NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'pending_verification', UNIQUE(project_key,sequence), UNIQUE(project_key,member_id,generation));");
+ const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}};
+ const project=key=>{const r=db.prepare('SELECT * FROM chat_projects WHERE project_key=?').get(key);if(!r)throw new Error('chat_project_not_registered');return r;};
+ const valid=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(v);
+ return {
+  registerProject({projectKey,alias,providerProjectId}){
+   if(!valid(projectKey)||typeof alias!=='string'||!/^[a-z0-9_-]{1,20}$/.test(alias)||typeof providerProjectId!=='string'||!/^g-p-[0-9a-f]{32}$/.test(providerProjectId))throw new Error('invalid_chat_project');
+   db.prepare('INSERT INTO chat_projects(project_key,alias,provider_project_id) VALUES (?,?,?)').run(projectKey,alias,providerProjectId);
+   return project(projectKey);
+  },
+  registerChat({projectKey,memberId,memberLabel,generation,url,createdAt,timeZone='Asia/Shanghai'}){
+   if(!valid(memberId)||!Number.isSafeInteger(generation)||generation<1)throw new Error('invalid_member');
+   const parsed=parseChatGPTSessionUrl(url);
+   return tx(()=>{
+    const p=project(projectKey);
+    assertChatProjectBinding(parsed,p.provider_project_id);
+    const old=db.prepare('SELECT * FROM managed_chats WHERE chat_id=?').get(parsed.chatId);
+    if(old){
+     if(old.project_key!==projectKey||old.member_id!==memberId||old.generation!==generation)throw new Error('chat_identity_conflict');
+     return old;
+    }
+    const sequence=p.next_sequence;
+    const title=managedSessionTitle({projectAlias:p.alias,memberLabel,createdAt,generation,sequence,timeZone});
+    db.prepare('INSERT INTO managed_chats(chat_id,project_key,sequence,member_id,generation,url,desired_title,created_at) VALUES (?,?,?,?,?,?,?,?)').run(parsed.chatId,projectKey,sequence,memberId,generation,parsed.url,title.desiredTitle,createdAt);
+    db.prepare('UPDATE chat_projects SET next_sequence=next_sequence+1 WHERE project_key=?').run(projectKey);
+    return db.prepare('SELECT * FROM managed_chats WHERE chat_id=?').get(parsed.chatId);
+   });
+  },
+  list(projectKey){project(projectKey);return db.prepare('SELECT * FROM managed_chats WHERE project_key=? ORDER BY sequence').all(projectKey);},
+  get(projectKey,chatId){return db.prepare('SELECT * FROM managed_chats WHERE project_key=? AND chat_id=?').get(projectKey,chatId)??null;},
+  close(){db.close();}
+ };
+}
