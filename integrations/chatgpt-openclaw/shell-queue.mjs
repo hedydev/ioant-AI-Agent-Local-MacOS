@@ -1,0 +1,39 @@
+// In-memory scheduler only. No automatic retries or restart recovery.
+export function createShellQueue({run,maxRunning=4,maxWaiting=16,maxRetained=128}={}){
+ if(typeof run!=='function'||![maxRunning,maxWaiting,maxRetained].every(Number.isSafeInteger)||maxRunning<1||maxWaiting<0||maxRetained<maxRunning+maxWaiting)throw new Error('invalid_queue_config');
+ const jobs=new Map(),waiting=[];
+ let running=0;
+ const snapshot=j=>({id:j.id,projectKey:j.projectKey,state:j.state,createdAt:j.createdAt,startedAt:j.startedAt??null,finishedAt:j.finishedAt??null,...(j.result===undefined?{}:{result:structuredClone(j.result)})});
+ const lookup=(projectKey,id)=>{const j=jobs.get(id);if(!j||j.projectKey!==projectKey)throw new Error('job_not_found');return j;};
+ function drain(){
+  while(running<maxRunning&&waiting.length){
+   const j=waiting.shift();running++;j.state='running';j.startedAt=Date.now();
+   Promise.resolve().then(()=>run(j.request,j.context)).then(result=>{
+    j.result=structuredClone(result);
+    j.state=result?.processGroupAbsent===true?(result.ok?'succeeded':'failed'):'inconclusive';
+   }).catch(()=>{j.state='inconclusive';}).finally(()=>{
+    j.finishedAt=Date.now();delete j.request;delete j.context;
+    // Unknown process outcomes retain capacity until operator reconciliation.
+    if(j.state!=='inconclusive')running--;
+    drain();
+   });
+  }
+ }
+ return {
+  submit({id,projectKey,request,context}){
+   if(typeof id!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(id)||typeof projectKey!=='string'||!projectKey)throw new Error('invalid_job');
+   if(jobs.has(id))throw new Error('duplicate_job');
+   if(jobs.size>=maxRetained)throw new Error('receipt_capacity_reached');
+   if(running>=maxRunning&&waiting.length>=maxWaiting)throw new Error('queue_full');
+   const j={id,projectKey,request:structuredClone(request),context,state:'queued',createdAt:Date.now()};
+   jobs.set(id,j);waiting.push(j);drain();return snapshot(j);
+  },
+  result(projectKey,id){return snapshot(lookup(projectKey,id));},
+  cancelQueued(projectKey,id){
+   const j=lookup(projectKey,id);
+   if(j.state!=='queued')throw new Error('job_not_queued');
+   waiting.splice(waiting.indexOf(j),1);j.state='cancelled';j.finishedAt=Date.now();delete j.request;delete j.context;return snapshot(j);
+  },
+  status(){return {runningOrUnsettled:running,waiting:waiting.length,maxRunning,maxWaiting,retained:jobs.size,maxRetained};}
+ };
+}
