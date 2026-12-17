@@ -231,6 +231,7 @@ test('agent handles multiple calls, reads observations and changes approach on e
  globalThis.fetch=async(url,options)=>{
   if(url.endsWith('/ps'))return Response.json({models:[]})
   const {messages,tools}=JSON.parse(options.body)
+  if(!tools)return Response.json({message:{content:'{"route":"local"}'}})
   assert.ok(tools.some(x=>x.function.name==='inspect_mac'))
   let message
   if(!round)message={tool_calls:[call('inspect_mac',{kind:'unknown'}),call('search_web',{kind:'search',query:'secret@example.org'})]}
@@ -250,4 +251,26 @@ test('agent handles multiple calls, reads observations and changes approach on e
  assert.equal(round,3)
  assert.equal(events.at(-1).part,'verified')
  assert.ok(events.some(e=>e.evidence))
+})
+
+test('verification discards invented query terms, irrelevant pages and duplicate sources',async()=>{
+ const {verify}=await import('../console/verification.mjs')
+ const queries=[]
+ const rows=await verify({route:'web',query:'示例品牌 hiddenword'},'示例品牌换了负责人吗',new AbortController().signal,async({query})=>{
+  queries.push(query)
+  return [{title:'词典',summary:'示',url:'https://wrong.example'},{title:'示例品牌公告',summary:'announcement',url:'https://source.example/1'}]
+ },()=>{})
+ assert.equal(queries.length,2)
+ assert.ok(queries.every(q=>!q.includes('hiddenword')))
+ assert.deepEqual(rows.map(r=>r.domain),['source.example'])
+})
+test('the verification decision is local and isolated from conversation history',async()=>{
+ const {decide}=await import('../console/verification.mjs')
+ const query='What changed?'
+ const result=await decide(query,models[0],null,async(_,req)=>{
+  assert.equal(req.messages.length,2)
+  assert.equal(req.messages[1].content,query)
+  return Response.json({message:{content:'{"route":"web","query":"changed"}'}})
+ })
+ assert.equal(result.route,'web')
 })
