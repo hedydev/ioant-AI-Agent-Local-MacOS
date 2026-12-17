@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Private stdio MCP adapter. No HTTP listener or exposure of Gateway secrets.
 import {inspectDirectAgent,messageDirectAgent} from './agent.mjs';
+import {moduleCall,teamTools} from './team-tools.mjs';
 import {loadSdk} from './sdk.mjs';
 import {runComputerTask,computerTaskResult} from './computer-agent.mjs';
 import {projectBinding} from './project-binding.mjs';
@@ -62,11 +63,15 @@ export async function serve(binding=projectBinding(),route={shared:false,binding
  const {Server,StdioServerTransport,ListToolsRequestSchema,CallToolRequestSchema}=await loadSdk();
  const server=new Server({name:'ioant-openclaw-direct',version:'0.13.1'},
   {capabilities:{tools:{}},instructions:routeInstructions(route)});
- server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:routedCatalog(tools,route,[...handoffTools,...executionTools])}));
+ server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:routedCatalog(tools,route,[...handoffTools,...executionTools,...teamTools])}));
  server.setRequestHandler(CallToolRequestSchema,async request=>{
   try{return await observeMcpCall(request.params.name,request.params.arguments??{},()=>routeCall(request.params.name,request.params.arguments??{},{route,
    globalInvoke:async(name,args)=>{const result=await workspaceTool(name,args);return {content:[{type:'text',text:JSON.stringify(result)}],isError:['blocked','inconclusive'].includes(result.state)};},
    invoke:async(name,args,selected)=>{
+    if(route.shared&&teamTools.some(t=>t.name===name)){
+     try{return {content:[{type:'text',text:JSON.stringify(await moduleCall(name,args,selected))}]}}
+     catch(e){return {isError:true,content:[{type:'text',text:/^[a-z_]+$/.test(e.message)?e.message:'module_operation_failed'}]}}
+    }
     if(route.shared&&executionTools.some(t=>t.name===name)){
      const result=await projectExecution(name,args,{binding:selected});
      if(name==='openclaw_project_report')return reportToolResult(result);

@@ -17,8 +17,8 @@ const ASSETS={
 const TYPES={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8'};
 async function jsonBody(req,limit=4096){let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>limit)throw Error('request_too_large');}try{const data=text?JSON.parse(text):{};if(!data||typeof data!=='object'||Array.isArray(data))throw Error();return data;}catch{throw Error('invalid_json');}}
 function equal(a,b){return typeof a==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));}
-export function createConsoleServer(service,{port=18489,token=randomBytes(32).toString('hex'),report=activityReport,remove=removeProject,archive=archiveHistory,history=executionHistoryPage,chat,awsScheduling=false}={}){
- const assets=chat?{'/':'workbench.html','/answer.js':'answer.js','/marked.js':'marked.js','/workbench.js':'workbench.js','/workbench.css':'workbench.css'}:ASSETS;
+export function createConsoleServer(service,{port=18489,token=randomBytes(32).toString('hex'),report=activityReport,remove=removeProject,archive=archiveHistory,history=executionHistoryPage,chat,team=false,awsScheduling=false}={}){
+ const assets=team?{'/':'team.html','/team.css':'team.css','/team.js':'team.js'}:chat?{'/':'workbench.html','/answer.js':'answer.js','/marked.js':'marked.js','/workbench.js':'workbench.js','/workbench.css':'workbench.css'}:ASSETS;
  const awsTimer=awsScheduling?startAwsRefresh():null;
  let origin='http://127.0.0.1:'+port;
  const server=createServer(async(req,res)=>{
@@ -31,12 +31,21 @@ export function createConsoleServer(service,{port=18489,token=randomBytes(32).to
    const url=new URL(req.url,origin),path=url.pathname;
    if(req.method==='GET'&&Object.hasOwn(assets,path)){
     let body=await readFile(fileURLToPath(new URL('./web/'+assets[path],import.meta.url)),'utf8');
-    if(path==='/'||path==='/servers')body=body.replace('{{CONSOLE_TOKEN}}',token);
+    if(path==='/'||path==='/servers'||path==='/team')body=body.replace('{{CONSOLE_TOKEN}}',token);
     return reply(200,body,{'content-type':TYPES[assets[path].split('.').at(-1)]});
    }
    if(!path.startsWith('/api/'))return reply(404,{state:'not_found'});
    if(!equal(req.headers['x-console-token'],token)||req.headers.origin&&req.headers.origin!==origin)return reply(403,{state:'blocked',reason:'local_session_required'});
    if(req.method!=='GET'&&req.headers.origin!==origin)return reply(403,{state:'blocked',reason:'same_origin_required'});
+   if(team){
+    if(path==='/api/team'&&req.method==='POST'){
+     if(req.headers['content-type']?.split(';')[0]!=='application/json')throw Error('json_required')
+     const body=await jsonBody(req,4096)
+     const {pilot,pilotTeam}=await import('./team.mjs')
+     return reply(200,await pilotTeam({...body,project_key:pilot},true))
+    }
+    return reply(404,{});
+   }
    if(chat){
     if(path!=='/api/chat'||req.method!=='POST')return reply(404,{});
     return reply(200,await chat(await jsonBody(req,16384)));

@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="console-token" content="{{CONSOLE_TOKEN}}"><title>开发中心 · OpenClaw</title>
+<link rel="stylesheet" href="/team.css"><script type="module" src="/team.js"></script></head>
+<body><header><a href="http://127.0.0.1:18489/">◈　OpenClaw</a><span>开发中心</span><button id="refresh">刷新进度</button></header>
+<main><div class="title"><div><small>多会话协作　 /　 试点项目</small><h1>BlockUWorld</h1><code id="base"></code></div><button class="primary" id="add">＋ 新建任务</button></div>
+<p id="status" role="status"></p><div id="board"></div>
+<footer>复制接手指令到对应的 Instant 对话。聊天需手动启动，进度来自 MCP 回执。文件占用仅约束开发中心内的任务。</footer></main>
+<dialog><form id="form"><h2>新建任务</h2><label>负责模块<select id="module"></select></label><label>允许修改的文件<select id="path"></select></label><label>目标与验收标准<textarea maxlength="300" id="goal" required rows="5"></textarea></label><div class="actions"><button type="button" id="cancel">取消</button><button class="primary">创建任务</button></div></form></dialog>
+<dialog id="confirm"><h2 id="heading"></h2><pre></pre><div class="actions"><button id="back">返回</button><button id="ok" class="primary">确认</button></div></dialog></body></html>
