@@ -9,7 +9,7 @@ export function createShellQueue({run,maxRunning=4,maxWaiting=16,maxRetained=128
  function drain(){
   while(running<maxRunning&&waiting.length){
    const j=waiting.shift();running++;j.controller=new AbortController();j.state='running';j.startedAt=Date.now();
-   Promise.resolve().then(()=>{receipts?.update({...snapshot(j),state:'running'});return run(j.request,{...j.context,signal:j.controller.signal});}).then(result=>{
+   Promise.resolve().then(()=>{receipts?.update({...snapshot(j),state:'running'});j.runningPersisted=true;if(j.state==='cancelling'){receipts?.update(snapshot(j));return {ok:false,cancelled:true,processGroupAbsent:true};}return run(j.request,{...j.context,signal:j.controller.signal});}).then(result=>{
     j.result=structuredClone(result);
     j.state=result?.processGroupAbsent===true?(result.cancelled?'cancelled':result.ok?'succeeded':'failed'):'inconclusive';
    }).catch(()=>{j.state='inconclusive';}).finally(()=>{
@@ -32,11 +32,17 @@ export function createShellQueue({run,maxRunning=4,maxWaiting=16,maxRetained=128
    receipts?.admit(snapshot(j));
    jobs.set(id,j);waiting.push(j);drain();return snapshot(j);
   },
-  result(projectKey,id){return snapshot(lookup(projectKey,id));},
+  result(projectKey,id){const j=jobs.get(id);if(j)return snapshot(lookup(projectKey,id));if(receipts)return receipts.result(projectKey,id);throw new Error('job_not_found');},
   cancel(projectKey,id){
    const j=lookup(projectKey,id);
    if(j.state==='queued')return this.cancelQueued(projectKey,id);
-   if(j.state==='running'){j.state='cancelling';j.controller.abort();return snapshot(j);}
+   if(j.state==='running'){
+    // Admission to the running lane may precede the runner microtask.
+    // Abort immediately, then persist cancelling once running is durable.
+    j.state='cancelling';j.controller.abort();
+    if(j.runningPersisted)receipts?.update(snapshot(j));
+    return snapshot(j);
+   }
    if(j.state==='cancelling')return snapshot(j);
    throw new Error('job_not_cancellable');
   },
