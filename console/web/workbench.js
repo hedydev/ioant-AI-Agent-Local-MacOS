@@ -150,6 +150,16 @@ async function memory(){
   }).className='primary'
   const journal=element(body,'div','')
   journal.className='journal'
+  if(data.index){
+   const x=data.index
+   element(journal,'h3',t('项目索引 · 上次读取','Last indexed revision'))
+   element(journal,'b',x.branch+' · '+x.revision.slice(0,12)+' · '+x.count+t(' 个文件',' files'))
+   element(journal,'small',new Date(x.time).toLocaleString()+' · +'+x.added+' ~'+x.changed+' −'+x.removed)
+   const info=element(journal,'details','')
+   element(info,'summary',t('模块与资料来源','Modules and sources'))
+   element(info,'p',x.modules)
+   for(const path of x.sources)element(info,'div',path)
+  }
   element(journal,'h3',t('最近工作','Recent work'))
   if(!data.journal.length)element(journal,'small',t('暂无工作记录','No activity yet'))
   for(const j of data.journal){
