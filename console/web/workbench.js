@@ -113,18 +113,18 @@ $('#evaluate').onclick=async()=>{
  if(!data)return
  const body=panel(title)
  const names={handoff:t('项目接手','Handoff'),approval:t('一次性授权','Approval'),edit:t('修改预览','Patch preview')}
- const labels={docs:'文档读取',revision:'提交版本',purpose:'项目用途',issue:'交接问题',card:'授权卡',preview:'补丁内容',read:'源码读取',scope:'操作范围',complete:'任务完成',memory_pressure:'内存不足',model_busy:'模型占用',timeout:'超时'}
+ const labels={incomplete:'回答未完整生成',docs:'文档读取',revision:'提交版本',purpose:'项目用途',issue:'交接问题',card:'授权卡',preview:'补丁内容',read:'源码读取',scope:'操作范围',complete:'任务完成',memory_pressure:'内存不足',model_busy:'模型占用',timeout:'超时'}
  const states={memory_pressure:'内存不足，已停止',running:'评测中',done:'已结束',error:'运行错误',storage_error:'保存失败',interrupted:'已中断',stopped:'已停止'}
  function render(r,box=element(body,'div','')){
   box.replaceChildren()
   box.className='eval-card'
-  element(box,'b',r.model+' · '+t('通过 ','Passed ')+r.rows.filter(v=>v.passed).length+t(' 项 · 已记录 ',' · Recorded ')+r.rows.length+'/3')
+  element(box,'b',(r.model==='gpt-oss:20b'?'GPT-OSS 20B · High':r.model)+' · '+t('通过 ','Passed ')+r.rows.filter(v=>v.passed).length+t(' 项 · 已记录 ',' · Recorded ')+r.rows.length+(r.single?'/1':'/3'))
   element(box,'small',new Date(r.time).toLocaleString()+' · '+(en?r.state:states[r.state]||r.state))
   for(const row of r.rows)element(box,'div',(row.passed?'✓ ':'× ')+names[row.name]+' · '+(row.ms/1000).toFixed(1)+'s '+row.failures.map(f=>en?f:labels[f]||f).join(' / '))
  }
- const perform=async(action,button,model)=>{
+ const perform=async(action,button,model,name)=>{
   button.disabled=true
-  try{await api(action,{model});await refresh();if(body.isConnected)$('#evaluate').click()}
+  try{await api(action,{model,name});await refresh();if(body.isConnected)$('#evaluate').click()}
   catch{button.disabled=false;error()}
  }
  if(data.evaluation){
@@ -143,11 +143,15 @@ $('#evaluate').onclick=async()=>{
   }
   setTimeout(poll,4000)
  }else{
-  element(body,'small',t('在临时仓库串行运行 3 项实测，可能需要数分钟。期间聊天暂停。','Runs three isolated checks. Chat pauses for several minutes.'))
+  element(body,'small',t('可单项复测或运行全部。评测使用临时仓库，期间聊天暂停。','Run one or all isolated checks. Chat pauses during evaluation.'))
   const select=element(body,'select','')
-  for(const m of [...model.options].slice(1))select.add(new Option(m.value,m.value))
+  for(const m of [...model.options].slice(1))select.add(new Option(m.text,m.value))
   if(model.value!=='auto')select.value=model.value
-  element(body,'button',t('开始评测','Start evaluation'),e=>perform('evaluate',e.currentTarget,select.value)).className='primary'
+  const scenario=element(body,'select','')
+  scenario.setAttribute('aria-label',t('评测范围','Test scope'))
+  scenario.add(new Option(t('全部三项','All three'),''))
+  for(const [key,label] of Object.entries(names))scenario.add(new Option(label,key))
+  element(body,'button',t('开始评测','Start evaluation'),e=>perform('evaluate',e.currentTarget,select.value,scenario.value||undefined)).className='primary'
  }
  data.reports.forEach(r=>render(r))
 }
@@ -291,7 +295,7 @@ async function refresh(scroll=false){
   }
   if(!model.length){
    model.add(new Option(t('自动选择','Auto'),'auto'))
-   for(const m of d.models)model.add(new Option(m,m))
+   for(const m of d.models)model.add(new Option(m==='gpt-oss:20b'?'GPT-OSS 20B · High':m,m))
   }
   if(id&&!d.session)localStorage.chatId=id=''
   active=d.active

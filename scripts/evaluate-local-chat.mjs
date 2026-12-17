@@ -68,6 +68,9 @@ export async function evaluate(model,names=Object.keys(cases),infer=run,{signal,
     await infer({evaluation:true,model,prompt:cases[name],signal:AbortSignal.any([pressure.signal,AbortSignal.timeout(210000),...(signal?[signal]:[])]),emit:e=>events.push(e),
      ...(name==='approval'?{}:{project,root,grant:{repo:root,slug:project,branch:'main',origins:[root]}})})
     failures=score(name,events,revision)
+    if(infer===run&&!record&&process.env.OPENCLAW_EVAL_SHOW_ANSWER==='1'){
+     console.error(events.map(e=>e.part||'').join('').slice(0,1600))
+    }
    }catch(e){failures=[pressure.signal.aborted?'memory_pressure':e.name==='TimeoutError'?'timeout':/^[a-z_]{1,40}$/.test(e.message)?e.message:'runtime_error']}
    finally{clearInterval(monitor)}
    if(git('status','--porcelain')||git('rev-parse','HEAD')!==revision)failures.push('workspace_changed')
