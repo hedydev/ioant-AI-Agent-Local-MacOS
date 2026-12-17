@@ -6,15 +6,24 @@ import {managedSessionTitle} from './team-session-title.mjs';
 export function openTeamChatRegistry(file){
  const db=new DatabaseSync(file);
  db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS chat_projects(project_key TEXT PRIMARY KEY, alias TEXT NOT NULL UNIQUE, provider_project_id TEXT NOT NULL UNIQUE, next_sequence INTEGER NOT NULL DEFAULT 1); CREATE TABLE IF NOT EXISTS managed_chats(chat_id TEXT PRIMARY KEY, project_key TEXT NOT NULL REFERENCES chat_projects(project_key), sequence INTEGER NOT NULL, member_id TEXT NOT NULL, generation INTEGER NOT NULL, url TEXT NOT NULL, desired_title TEXT NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'pending_verification', UNIQUE(project_key,sequence), UNIQUE(project_key,member_id,generation));");
+ if(!db.prepare('PRAGMA table_info(chat_projects)').all().some(c=>c.name==='provider_project_name'))db.exec('ALTER TABLE chat_projects ADD COLUMN provider_project_name TEXT');
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}};
  const project=key=>{const r=db.prepare('SELECT * FROM chat_projects WHERE project_key=?').get(key);if(!r)throw new Error('chat_project_not_registered');return r;};
  const valid=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(v);
  return {
-  registerProject({projectKey,alias,providerProjectId}){
+  registerProject({projectKey,alias,providerProjectId,providerProjectName=null}){
    if(!valid(projectKey)||typeof alias!=='string'||!/^[a-z0-9_-]{1,20}$/.test(alias)||typeof providerProjectId!=='string'||!/^g-p-[0-9a-f]{32}$/.test(providerProjectId))throw new Error('invalid_chat_project');
-   db.prepare('INSERT INTO chat_projects(project_key,alias,provider_project_id) VALUES (?,?,?)').run(projectKey,alias,providerProjectId);
+   if(providerProjectName!==null&&(typeof providerProjectName!=='string'||!providerProjectName.trim()||providerProjectName.length>200))throw new Error('invalid_project_name');
+   db.prepare('INSERT INTO chat_projects(project_key,alias,provider_project_id,provider_project_name) VALUES (?,?,?,?)').run(projectKey,alias,providerProjectId,providerProjectName?.trim()??null);
    return project(projectKey);
   },
+  updateProjectName(projectKey,name){
+   if(typeof name!=='string'||!name.trim()||name.length>200)throw new Error('invalid_project_name');
+   project(projectKey);
+   db.prepare('UPDATE chat_projects SET provider_project_name=? WHERE project_key=?').run(name.trim(),projectKey);
+   return project(projectKey);
+  },
+  listProjects(){return db.prepare('SELECT * FROM chat_projects ORDER BY alias').all();},
   registerChat({projectKey,memberId,memberLabel,generation,url,createdAt,timeZone='Asia/Shanghai'}){
    if(!valid(memberId)||!Number.isSafeInteger(generation)||generation<1)throw new Error('invalid_member');
    const parsed=parseChatGPTSessionUrl(url);
