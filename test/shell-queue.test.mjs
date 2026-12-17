@@ -46,3 +46,34 @@ test('runner errors retain capacity and receipt limit is explicit',async()=>{
  assert.equal(q.status().runningOrUnsettled,1);
  assert.throws(()=>q.submit(job('b')),/receipt_capacity_reached/);
 });
+
+test('running cancellation waits for verified process exit before releasing capacity',async()=>{
+ let finish,observedSignal;
+ const q=createShellQueue({maxRunning:1,maxWaiting:1,maxRetained:4,run:async(request,{signal})=>{
+  observedSignal=signal;
+  return new Promise(resolve=>{finish=resolve;});
+ }});
+ q.submit(job('a'));q.submit(job('b'));await tick();
+ assert.throws(()=>q.cancel('other','a'),/job_not_found/);
+ assert.equal(q.cancel('p','a').state,'cancelling');
+ assert.equal(observedSignal.aborted,true);
+ assert.equal(q.cancel('p','a').state,'cancelling');
+ assert.equal(q.status().runningOrUnsettled,1);
+ assert.equal(q.result('p','b').state,'queued');
+ finish({ok:false,cancelled:true,processGroupAbsent:true});await tick();
+ assert.equal(q.result('p','a').state,'cancelled');
+ assert.equal(q.result('p','b').state,'running');
+ finish(success);await tick();
+ assert.equal(q.status().runningOrUnsettled,0);
+});
+
+test('cancelled command with surviving process group remains inconclusive',async()=>{
+ const q=createShellQueue({maxRunning:1,maxWaiting:1,maxRetained:4,run:async(request,{signal})=>{
+  if(!signal.aborted)await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+  return {ok:false,cancelled:true,processGroupAbsent:false};
+ }});
+ q.submit(job('a'));q.submit(job('b'));q.cancel('p','a');await tick();
+ assert.equal(q.result('p','a').state,'inconclusive');
+ assert.equal(q.result('p','b').state,'queued');
+ assert.equal(q.status().runningOrUnsettled,1);
+});
