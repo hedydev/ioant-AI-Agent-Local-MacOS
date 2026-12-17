@@ -1,3 +1,4 @@
+import {checkedCandidate} from './candidate-check.mjs'
 // Async MCP admission and receipt/report reads. New process survives MCP disconnect.
 import {inspectionTool,inspectProjectRepository} from './project-inspection.mjs';
 import {projectRetired} from './project-lifecycle.mjs';
@@ -68,7 +69,7 @@ async function launchExecution(binding,id){
   child.once('error',bad);child.once('spawn',()=>{child.unref();ok();});
  });
 }
-export async function projectExecution(name,args,{binding,store=new ProjectExecutionStore(binding),
+export async function projectExecution(name,args,{binding,candidate,store=new ProjectExecutionStore(binding),
  policy=executionPolicy,launch=launchExecution,lifecycleApproval=aliceLifecycleApproval}={}){
  try{
   if(!args||typeof args!=='object'||Array.isArray(args))throw Error('invalid_project_execution_input');
@@ -118,8 +119,10 @@ export async function projectExecution(name,args,{binding,store=new ProjectExecu
   // Only a genuinely new request defaults to current; reads never migrate work.
   const legacyMode=previous&&previous.input.workspace_mode===undefined;
   const mode=args.workspace_mode??(legacyMode?'in_place':'current');
+  if(candidate&&(mode!=='isolated'||args.action!=='repository_task'||!/^\.openclaw\/tasks\/(test|check|validate)[_-]/.test(args.task_file)))throw Error('invalid_candidate_scope')
+  const preview=candidate?checkedCandidate(candidate,args.expected_commit):null
   const digest=createHash('sha256').update(JSON.stringify([binding.projectKey,binding.agentId,
-   args.operation_id,args.conversation_key,args.action,args.expected_commit,
+   args.operation_id,args.conversation_key,args.action,args.expected_commit,...(preview?[preview]:[]),
    ...(args.action==='repository_delete_branch'?[args.branch,args.expected_branch_commit]:[]),
    ...(args.action==='repository_task'?[args.task_file,...(['isolated','current'].includes(mode)?[mode]:[])]:[])])).digest('hex');
   if(previous)return previous.digest===digest?await receipt(previous):{state:'blocked',reason:'operation_id_conflict'};
@@ -132,7 +135,7 @@ export async function projectExecution(name,args,{binding,store=new ProjectExecu
    if(mode!=='current')return {state:'blocked',reason:'alice_lifecycle_current_workspace_required'};
    lifecycle=await lifecycleApproval(binding);
   }
-  const input=args.action==='repository_task'?{...args,workspace_mode:mode}:args;
+  const input=args.action==='repository_task'?{...args,workspace_mode:mode,...(preview?{candidate:preview}:{})}:args;
   const claim=await store.begin(input,digest);
   if(!claim.created)return claim.record.digest===digest?await receipt(claim.record):{state:'blocked',reason:'operation_id_conflict'};
   if(lifecycle){claim.record.lifecycleApproval={approvalSha256:lifecycle.approvalSha256,reference:lifecycle.authorization.reference,platformReviewRequired:true};await store.save(claim.record);}

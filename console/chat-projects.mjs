@@ -40,7 +40,7 @@ export async function plan(g,name){
 async function client(g){
  const found=await existingRepositoryBinding(g.repo)
  if(!found?.generic||found.binding.projectKey!==g.key)throw Error('not_enrolled')
- return (method,args)=>projectExecution('openclaw_project_'+method,args,{binding:found.binding})
+ return (method,args,candidate)=>projectExecution('openclaw_project_'+method,args,{binding:found.binding,candidate})
 }
 export async function result(g,operation_id){
  const call=await client(g)
@@ -53,16 +53,16 @@ export async function result(g,operation_id){
    log=(last.logText||'').slice(-1600)
   }
  }
- return {operation_id,state:r.state,reason:r.reason,log}
+ return {operation_id,state:r.state,reason:r.reason,tree:r.testedTree,log}
 }
 export async function execute(g,job,conversation_key,record,signal){
  const call=await client(g)
- if(job.head!==await git(g,'rev-parse','HEAD'))throw Error('head_changed')
+ if(!job.candidate&&job.head!==await git(g,'rev-parse','HEAD'))throw Error('head_changed')
  async function submit(action,fields){
   signal?.throwIfAborted()
   const operation_id='chat_'+randomUUID()
   await record({operation_id,action,state:'starting'})
-  let r=await call('execute',{action,conversation_key,operation_id,...fields})
+  let r=await call('execute',{action,conversation_key,operation_id,...fields},job.candidate)
   for(let n=0;n<900&&!finalExecution(r.state)&&['accepted','queued','running','starting'].includes(r.state);n++){
    await sleep(1000)
    r=await call('result',{operation_id})
@@ -73,6 +73,10 @@ export async function execute(g,job,conversation_key,record,signal){
  }
  if(job.name!=='@sync'){
   if(job.repository!==g.slug||job.branch!==g.branch)throw Error('head_changed')
+  if(job.candidate){
+   if(job.head!==job.candidate.revision||job.file!=='.openclaw/tasks/'+job.name+'.json')throw Error('head_changed')
+   return submit('repository_task',{expected_commit:job.head,task_file:job.file,workspace_mode:'isolated'})
+  }
   const checked=await plan(g,job.name)
   if(checked.head!==job.head)throw Error('head_changed')
   const sync=await submit('repository_fetch',{})

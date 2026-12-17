@@ -160,11 +160,16 @@ async function memory(){
   }
  }catch{error()}
 }
-async function taskPanel(){
+async function taskPanel(patch){
  try{
   const data=await loading(t('MCP 项目任务','MCP tasks'),t('正在读取任务…','Loading tasks…'),'tasks',{project:project.value},'tasks')
   if(!data)return
   const body=panel(t('MCP 项目任务','MCP tasks'),'tasks')
+  if(patch){
+   if(patch.revision!==data.head)return element(body,'p',t('版本不一致，请先同步代码并重新检查修改。','Sync and review the change first.'))
+   data.names=data.names.filter(n=>/^(test|validate|check)[-_]/.test(n))
+   if(!data.names.length)return element(body,'p',t('没有登记可用的验证任务','No registered checks'))
+  }
   element(body,'small','HEAD · '+data.head.slice(0,10)+' · '+data.names.length)
   const q=element(body,'input','')
   q.placeholder=t('筛选任务名','Filter tasks')
@@ -172,7 +177,12 @@ async function taskPanel(){
   list.className='tasklist'
   q.oninput=()=>{
    list.replaceChildren()
-   for(const n of data.names.filter(n=>n.includes(q.value)))element(list,'button',n,()=>{
+   for(const n of data.names.filter(n=>n.includes(q.value)))element(list,'button',n,async()=>{
+    if(patch){
+     list.textContent=t('正在准备验证…','Preparing…')
+     try{await api('reviewTest',{patchId:patch.id,name:n});dialog.close();await refresh(true)}catch{dialog.close();error()}
+     return
+    }
     dialog.close()
     input.value='/run '+n
     $('form').requestSubmit()
@@ -258,7 +268,7 @@ async function refresh(scroll=false){
      input.value=draft
     }catch{btn.disabled=false;btn.textContent=t('获取远端','Fetch');error()}finally{busy=false}
    })
-   element(controls,'button',t('运行任务','Tasks'),taskPanel)
+   element(controls,'button',t('运行任务','Tasks'),()=>taskPanel())
    if(current.branch==='main')element(controls,'button',t('分支','Branches'),async()=>{
     try{
      const r=await loading(t('远程分支','Remote branches'),t('正在查询 GitHub 分支…','Fetching GitHub branches…'),'github',{project:project.value})
@@ -358,6 +368,7 @@ async function refresh(scroll=false){
     element(card,'strong',p.path+' · L'+p.line)
     element(card,'pre',p.before).className='before'
     element(card,'pre',p.after||t('删除这段内容','Remove this text')).className='after'
+    if(p.verification)element(card,'small',p.verification.name+' · '+p.verification.state+' · '+p.tree.slice(0,12))
     if(p.published)element(card,'small','Git · '+p.published.branch+' · '+p.published.sha.slice(0,12))
     if(p.attempted&&!p.applied)element(card,'small',t('未确认推送，请核查远端','Push unverified'))
    }
@@ -374,9 +385,11 @@ async function refresh(scroll=false){
      answer(element(body,'article',''),{role:'assistant',content:data.text})
     })
    }
-   if(job&&!job.used&&job.repository===current?.repo)permission(feed,job,t('在本机运行 · ','Run locally · ')+job.name+' @ '+job.head.slice(0,10)+'\n'+job.steps.join('\n'),'execute')
+   if(job&&!job.used&&job.repository===current?.repo&&(!job.patchId||(job.patchId===patch?.id&&!patch.used)))permission(feed,job,(job.patchId?t('隔离验证含修改的代码 · ','Test patched copy · ')+job.tree.slice(0,12)+' · ':t('在本机运行 · ','Run locally · '))+job.name+' @ '+job.head.slice(0,10)+'\n'+job.steps.join('\n'),'execute')
    if(patch?.revision&&patch.repository===current?.repo&&!patch.used&&!patch.attempted&&!patch.applied){
-    permission(feed,patch,t('推送新分支 · ','Push new branch · ')+patch.repository+' @ '+patch.revision.slice(0,12)+' → openclaw/'+patch.id+'\n'+patch.path+' · L'+patch.line+'\n− '+patch.before+'\n+ '+patch.after,'apply')
+    if(patch.tree)element(feed,'button',t('验证这次修改','Test this change'),()=>taskPanel(patch))
+    if(patch.verification&&patch.verification.state!=='passed')element(feed,'small',t('验证未通过，暂停推送。','Check not passed. Push blocked.'))
+    else permission(feed,patch,(patch.verification?t('推送新分支 · ','Push new branch · '):t('未经测试 · 推送新分支 · ','Untested · Push new branch · '))+patch.repository+' @ '+patch.revision.slice(0,12)+' → openclaw/'+patch.id+'\n'+patch.path+' · L'+patch.line+'\n− '+patch.before+'\n+ '+patch.after,'apply')
    }
   }
   if(scroll||bottom)pane.scrollTop=pane.scrollHeight

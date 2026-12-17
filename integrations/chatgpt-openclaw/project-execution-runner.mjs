@@ -1,3 +1,4 @@
+import {stageCandidate} from './candidate-check.mjs'
 // One registered Git fast-forward + Python test run. No arbitrary shell and no AI.
 import {assertNonoverlappingUpdate,verifyPreservation,preservationSnapshot} from './repository-preservation.mjs';
 import {lstat,realpath,readFile} from 'node:fs/promises';
@@ -134,6 +135,7 @@ export async function runRegisteredExecution(binding,operationId,{store,policyLo
    }
    record.resultScope=lifecycle?'Approved Alice client lifecycle with verified replacement heartbeat/game session when passed; not movement/gameplay acceptance. No BDS/world control.':'Current workspace task with pinned committed entry scripts; other files may contain local edits. No fetch, update, branch switch, HEAD attachment or clone; no independent deployment acceptance.';return;
   }
+  const originalRepo=policy.repo;
   if(isolated){record.sourceWorktreeDirty=before.dirty===true;policy=await createIsolatedRepository(policy,before.origin??policy.origins[0],{store,operationId,step});record.checkoutPath=policy.repo;}
   await save();
   const git=(name,args)=>step(name,'/usr/bin/git',[...GIT_ARGS,...args]);
@@ -177,7 +179,12 @@ export async function runRegisteredExecution(binding,operationId,{store,policyLo
   }
   const updated=await inspect(policy,{command});
   if(updated.head!==fetched)throw Error('updated_commit_unverified');record.actualCommit=updated.head;
-  record.testedCommit=fetched;await save();
+  if(record.input.candidate){
+   if(!isolated||!plan)throw Error('invalid_candidate_scope')
+   record.candidate=await stageCandidate({source:originalRepo,repo:policy.repo,plan,patch:record.input.candidate,git})
+   record.testedTree=record.candidate.tree
+  }else record.testedCommit=fetched;
+  await save();
   if(plan){
    const outputDir=await store.outputDirectory(operationId);
    record.task=await executeRepositoryTask(plan,policy,{operationId,outputDir,step,
@@ -201,13 +208,16 @@ export async function runRegisteredExecution(binding,operationId,{store,policyLo
   }
   const end=await inspect(policy,{command,allowDirty:isolated});
   if(end.head!==fetched)throw Error('repository_changed_during_tests');
-  if(isolated&&end.dirty){
+  if(record.candidate){
+   if((await git('verified_tree',['write-tree'])).stdout.trim()!==record.testedTree)throw Error('candidate_tree_changed')
+   await git('verified_files',['diff','--no-ext-diff','--quiet','--'])
+  }else if(isolated&&end.dirty){
    const tracked=await command('/usr/bin/git',[...GIT_ARGS,'diff','--no-ext-diff','--quiet','HEAD','--'],{cwd:policy.repo});
    if(!tracked.ok)throw Error('tracked_checkout_changed_during_tests');
   }
   record.actualCommit=end.head;record.worktreeClean=!end.dirty;record.state='passed';
   if(isolated){record.sourceCheckoutUpdated=false;record.generatedCheckoutFiles=end.dirty===true;}
-  record.resultScope=plan?'Pinned repository task steps exited successfully; no independent deployment or application-effect acceptance.':'Local pinned Git update and Mac Python regressions only; no deployment or gameplay acceptance.';
+  record.resultScope=record.candidate?'Approved task passed on isolated candidate tree. No push or deployment.':plan?'Pinned repository task steps exited successfully; no independent deployment or application-effect acceptance.':'Local pinned Git update and Mac Python regressions only; no deployment or gameplay acceptance.';
  }catch(e){
   record.state=retainLock?'inconclusive':record.actualCommit?'failed':'blocked';
   record.reason=/^[a-z_]+$/.test(e.message)?e.message:'project_execution_requires_review';

@@ -43,6 +43,7 @@ export async function remoteRepo(root,callback,url=origin,baseBranch='main'){
   }
   const publish=async(patch,data)=>{
    const tree=await prepare(patch,data)
+   if(patch.tree&&patch.tree!==tree)throw Error('candidate_tree_changed')
    if(!(await branches()).includes(revision+'\t'+baseRef+'\n'))throw Error('head_changed')
    const sha=(await git('-c','user.name=OpenClaw','-c','user.email=openclaw@localhost','commit-tree',tree,'-p',revision,'-m','Update '+patch.path)).trim()
    const branch='openclaw/'+patch.id

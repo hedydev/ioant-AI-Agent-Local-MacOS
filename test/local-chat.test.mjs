@@ -172,9 +172,11 @@ test('MCP proposal runs only once and a failed check goes to the model with rete
  const chat=await createChat(dir,async({prompt,emit,actions})=>{
   assert.match(prompt,/fixture assertion/)
   assert.equal(actions,null)
-  emit({part:'diagnosis',patch:{path:'hud.ts'}})
+  emit({part:'diagnosis',patch:{path:'hud.ts',id:'patch'+count,repository:'example/demo',revision:git('rev-parse','HEAD').toString().trim(),tree:String(count).repeat(40)}})
  },async(g,job)=>{
   count++
+  if(count>1)assert.equal(job.candidate.tree,job.tree)
+  if(count===3)return {state:'passed',tree:job.tree}
   return {state:'failed',log:'fixture assertion'}
  },()=>[{key:'demo',slug:'example/demo',repo}])
  const {id:project}=await chat({action:'create',name:'Demo',key:'demo'})
@@ -192,6 +194,22 @@ test('MCP proposal runs only once and a failed check goes to the model with rete
  assert.match(reply.content,/diagnosis/)
  await assert.rejects(chat({action:'execute',id,jobId}))
  assert.equal(count,1)
+ const request={action:'reviewTest',id,patchId:'patch1',name:'test-hud'}
+ await assert.rejects(chat({...request,name:'deploy-app'}))
+ await chat({action:'reject',id,jobId:reply.proposal.id})
+ await assert.rejects(chat({action:'execute',id,jobId:reply.proposal.id}))
+ await chat(request)
+ const check=(await last()).proposal
+ assert.equal(count,1)
+ await chat({action:'execute',id,jobId:check.id})
+ const retry=await last()
+ assert.equal(reply.patch.verification.state,'failed')
+ await assert.rejects(chat(request))
+ await assert.rejects(chat({action:'execute',id,jobId:check.id}))
+ await chat({action:'execute',id,jobId:retry.proposal.id})
+ await last()
+ assert.equal(retry.patch.verification.state,'passed')
+ assert.equal(count,3)
 })
 
 test('free conversation becomes project work without losing requirements',async t=>{
