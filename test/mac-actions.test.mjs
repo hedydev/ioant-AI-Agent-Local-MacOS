@@ -51,3 +51,53 @@ test('Mac actions need a matching unused approval and retain receipts across res
  await assert.rejects(chat(request))
  assert.equal((await last()).requestId,jobId)
 })
+
+test('failed operations trigger bounded alternative checks and a separate permission',async()=>{
+ const {followMac}=await import('../console/mac-followup.mjs')
+ const request={...macRequest(['cpu']),project:'x',goal:'check',model:'demo'}
+ const answer={steps:[],evidence:[{ok:false,tag:'cpu',output:'timeout'}]}
+ const replies=[
+  {name:'inspect_mac',arguments:{kind:'processes'}},
+  {name:'request_mac',arguments:{operations:['cpu','activity','memory']}}
+ ]
+ let calls=0
+ const ollama=async(_,req)=>{
+  if(calls)assert.equal(req.messages.at(-1).content,'sample')
+  return Response.json({message:{tool_calls:[{function:replies[calls++]}]}})
+ }
+ const state=await followMac({request,answer,signal:new AbortController().signal,save:async()=>{},ollama,probe:async()=> 'sample'})
+ assert.equal(state,'done')
+ assert.equal(answer.evidence.length,2)
+ assert.deepEqual(answer.mac.keys,['memory'])
+ assert.equal(answer.mac.parent,request.id)
+ assert.notEqual(answer.mac.id,request.id)
+ assert.equal(answer.mac.used,undefined)
+})
+
+test('restart resumes saved receipts and never replays missing or completed operations',async t=>{
+ const {writeFile}=await import('node:fs/promises')
+ const dir=await mkdtemp(join(tmpdir(),'oc-resume-'))
+ t.after(()=>rm(dir,{recursive:true,force:true}))
+ const mac={...macRequest(['swap','memory']),project:'',used:true,goal:'check',model:'demo'}
+ const message={role:'assistant',state:'running',model:'Mac',requestId:mac.id,steps:[],evidence:[{ok:true,tag:'swap',output:'saved-only'}]}
+ await writeFile(join(dir,'sessions.json'),JSON.stringify([{id:'s',project:'',messages:[{role:'assistant',state:'done',mac},message]}]))
+ const original=globalThis.fetch
+ t.after(()=>{globalThis.fetch=original})
+ globalThis.fetch=async(_,opts)=>{
+  const text=JSON.parse(opts.body).messages[1].content
+  assert.match(text,/saved-only/)
+  assert.match(text,/未确认执行结果/)
+  return Response.json({message:{content:'partial'}})
+ }
+ const chat=await createChat(dir,undefined,undefined,()=>[])
+ const args={action:'resumeMac',id:'s',jobId:mac.id}
+ await assert.rejects(chat({...args,action:'executeMac'}))
+ await chat(args)
+ let data
+ do{await wait(10);data=await chat({action:'list',id:'s'})}while(data.active)
+ const reply=data.session.messages.at(-1)
+ assert.equal(reply.state,'operation_failed')
+ assert.match(reply.content,/partial/)
+ assert.deepEqual(reply.evidence,message.evidence)
+ await assert.rejects(chat(args))
+})
