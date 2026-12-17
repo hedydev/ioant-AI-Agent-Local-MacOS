@@ -42,6 +42,21 @@ export function openShellReceipts(file){
   },
   result(projectKey,id){const row=get(projectKey,id);if(!row)throw new Error('job_not_found');return JSON.parse(row.data);},
   unsettled(){return db.prepare("SELECT data FROM shell_receipts WHERE state IN ('queued','running','cancelling','inconclusive')").all().map(row=>JSON.parse(row.data));},
+  // Internal recovery only: queued receipts can be cancelled after exclusive
+  // ownership of the previous scheduler has been established by the caller.
+  // Running/uncertain commands require independent process reconciliation.
+  cancelAbandonedQueued(projectKey,id,{exclusiveOwnerVerified=false}={}){
+   if(exclusiveOwnerVerified!==true)throw new Error('exclusive_owner_required');
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    const old=get(projectKey,id);
+    if(!old)throw new Error('job_not_found');
+    if(old.state!=='queued')throw new Error('job_requires_reconciliation');
+    const data={...JSON.parse(old.data),state:'cancelled',finishedAt:Date.now(),recovery:'abandoned_before_launch'};
+    db.prepare('UPDATE shell_receipts SET state=?,data=? WHERE id=? AND project_key=?').run(data.state,JSON.stringify(data),id,projectKey);
+    db.exec('COMMIT');return data;
+   }catch(error){db.exec('ROLLBACK');throw error;}
+  },
   archived(projectKey,id){const row=get(projectKey,id);return !!row&&terminal.has(row.state);},
   close(){db.close();}
  };
