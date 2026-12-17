@@ -53,6 +53,36 @@ export function openTeamMembers(file){
     return get(project,id);
    });
   },
+  // Internal handoff state machine. External task credentials and worktree
+  // leases must also be revoked by the coordinator before replacement.
+  beginReplacement(project,id,{expectedGeneration}){
+   return tx(()=>{
+    const row=get(project,id);
+    if(row.generation!==expectedGeneration)throw new Error('stale_generation');
+    if(!['working','idle'].includes(row.state))throw new Error('invalid_replacement_state');
+    db.prepare("UPDATE team_members SET session_key=NULL,generation=generation+1,state='replacement_pending',updated_at=? WHERE project_key=? AND id=?").run(Date.now(),project,id);
+    return get(project,id);
+   });
+  },
+  bindReplacement(project,id,{sessionKey,expectedGeneration,workReconciled,oldAccessRevoked}){
+   if(!valid(sessionKey))throw new Error('invalid_binding');
+   return tx(()=>{
+    const row=get(project,id);
+    if(row.generation!==expectedGeneration)throw new Error('stale_generation');
+    if(row.state!=='replacement_pending'||row.session_key!==null||workReconciled!==true||oldAccessRevoked!==true)throw new Error('handoff_required');
+    db.prepare("UPDATE team_members SET session_key=?,generation=generation+1,state='handoff_pending',updated_at=? WHERE project_key=? AND id=?").run(sessionKey,Date.now(),project,id);
+    return get(project,id);
+   });
+  },
+  acknowledgeHandoff(project,id,{sessionKey,generation,taskId}){
+   return tx(()=>{
+    const row=get(project,id);
+    if(!row.session_key||row.session_key!==sessionKey||row.generation!==generation)throw new Error('stale_session');
+    if(row.state!=='handoff_pending'||row.task_id!==(taskId??null))throw new Error('invalid_handoff');
+    db.prepare("UPDATE team_members SET state=?,updated_at=? WHERE project_key=? AND id=?").run(row.task_id===null?'idle':'working',Date.now(),project,id);
+    return get(project,id);
+   });
+  },
   verifySession(project,id,{sessionKey,generation}){
    const row=get(project,id);
    if(!row.session_key||row.session_key!==sessionKey||row.generation!==generation)throw new Error('stale_session');
