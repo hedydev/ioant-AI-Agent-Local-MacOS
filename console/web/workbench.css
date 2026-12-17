@@ -39,3 +39,9 @@ header{gap:3px;padding:8px}
 header button,select{padding:0 6px}
 select{flex:1}
 }
+.patch{border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
+.patch strong{padding:0;font-size:14px}
+.patch pre{padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;unicode-bidi:plaintext}
+.before{background:#ee44441c;border-left:3px solid #ce5353}
+.after{background:#22bb771c;border-left:3px solid #269269}
+.patch button{background:var(--accent);color:white}

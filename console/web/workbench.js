@@ -61,7 +61,7 @@ async function refresh(scroll=false){
   $('#send').disabled=!!active&&!running
   input.required=!running
   status.textContent=active&&!running?t('另一个对话正在工作','Another chat is running'):''
-  $('#hint').textContent=project.value?t('本机处理 · 只读项目 · 仅使用近期对话','Local · Read only · Recent context'):t('本机处理 · 聊天记录保存在本机','Local inference and history')
+  $('#hint').textContent=project.value?t('本地 Git · 预览后点击应用写入','Local Git · Review before applying'):t('本机处理 · 聊天记录保存在本机','Local inference and history')
   const nav=$('nav')
   nav.replaceChildren()
   for(const s of d.sessions){
@@ -87,6 +87,22 @@ async function refresh(scroll=false){
     for(const step of m.steps)element(feed,'small','↳ '+step)
    }
    element(feed,'article',m.content).className=m.role
+   if(m.patch){
+    const p=m.patch
+    const card=element(feed,'div','')
+    card.className='patch'
+    element(card,'strong',p.path+' · L'+p.line)
+    element(card,'pre',p.before).className='before'
+    element(card,'pre',p.after||t('删除这段内容','Remove this text')).className='after'
+    if(!active&&!p.applied&&m.state==='done'&&m===d.session.messages.at(-1)){
+     const apply=element(card,'button',t('应用到本地文件','Apply to local file'),async()=>{
+      apply.disabled=true
+      try{await api('apply',{patchId:p.id});await refresh(true)}
+      catch{status.textContent=t('无法确认写入，请检查 Git 差异后重新生成','Check Git diff and regenerate')}
+     })
+    }
+   }
+
   }
   if(scroll||bottom)pane.scrollTop=pane.scrollHeight
   if(active)timer=setTimeout(()=>refresh(),600)
