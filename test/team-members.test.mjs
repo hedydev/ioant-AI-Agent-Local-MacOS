@@ -13,7 +13,9 @@ test('member lease is exclusive and bound to exact dispatch',()=>{
   assert.throws(()=>members.releaseTask(p,m.id,{...lease,workReconciled:false}),/handoff_required/);
   members.releaseTask(p,m.id,{...lease,workReconciled:true});
   members.claimTask(p,m.id,{...lease,dispatchId:'second'});
-  assert.throws(()=>members.releaseTask(p,m.id,{...lease,workReconciled:true}),/handoff_required/);
+  assert.throws(()=>members.releaseTask(p,m.id,{...lease,workReconciled:true}),/lease_already_released/);
+  assert.equal(members.released(p,m.id,lease),true);
+  assert.equal(members.released(p,m.id,{...lease,dispatchId:'second'}),false);
   assert.equal(members.get(p,m.id).dispatch_id,'second');
   assert.equal(members.releaseTask(p,m.id,{...lease,dispatchId:'second',workReconciled:true}).state,'idle');
  }finally{members.close();}
