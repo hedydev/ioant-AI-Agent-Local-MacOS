@@ -57,18 +57,20 @@ export async function callTool(name,args,{status=inspectDirectAgent,message=mess
   isError:['blocked','inconclusive'].includes(result.state)};
 }
 
-export async function serve(binding=projectBinding(),route={shared:false,bindings:[binding]},{teamDevelopment=null}={}){
+export async function serve(binding=projectBinding(),route={shared:false,bindings:[binding]},{teamDevelopment=null,employeeOnly=false}={}){
+ if(employeeOnly&&(!teamDevelopment||route.shared!==false||typeof teamDevelopment.catalog!=='function'||typeof teamDevelopment.call!=='function'))throw Error('dedicated_employee_transport_required');
  try{await attestArchiveReader();}
  catch{process.stderr.write('Archive maintenance disabled: loaded reader identity unavailable.\n');}
  const {Server,StdioServerTransport,ListToolsRequestSchema,CallToolRequestSchema}=await loadSdk();
  const server=new Server({name:'ioant-openclaw-direct',version:'0.13.1'},
   {capabilities:{tools:{}},instructions:routeInstructions(route)});
- server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:[...routedCatalog(tools,route,[...handoffTools,...executionTools,...teamTools]),...(teamDevelopment?.catalog()??[])]}));
+ server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:employeeOnly?teamDevelopment.catalog():[...routedCatalog(tools,route,[...handoffTools,...executionTools,...teamTools]),...(teamDevelopment?.catalog()??[])]}));
  server.setRequestHandler(CallToolRequestSchema,async request=>{
   if(teamDevelopment?.catalog().some(t=>t.name===request.params.name)){
    try{const result=await teamDevelopment.call(request.params.name,request.params.arguments??{},{binding,route});return {content:[{type:'text',text:JSON.stringify(result)}]};}
    catch{return {isError:true,content:[{type:'text',text:'team_operation_denied_or_failed'}]};}
   }
+  if(employeeOnly)return {isError:true,content:[{type:'text',text:'employee_tool_not_authorized'}]};
   try{return await observeMcpCall(request.params.name,request.params.arguments??{},()=>routeCall(request.params.name,request.params.arguments??{},{route,
    globalInvoke:async(name,args)=>{const result=await workspaceTool(name,args);return {content:[{type:'text',text:JSON.stringify(result)}],isError:['blocked','inconclusive'].includes(result.state)};},
    invoke:async(name,args,selected)=>{
