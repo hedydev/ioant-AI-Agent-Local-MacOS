@@ -184,7 +184,7 @@ function renderEmployeeChat(body,m){
    await api('registerChatProject',{project:{alias,providerProjectId:match[1],projectName:prefix.value.trim()}});
    if(current()){mappingStatus.textContent='项目关联已保存';mapping.open=false;await load();}
   }catch(e){if(current())mappingStatus.textContent='保存失败：'+e.message;}
-  finally{if(current())configure.disabled=false;}
+  finally{if(current()&&!projectUrl.disabled)configure.disabled=false;}
  };
  url.type='url';url.placeholder='https://chatgpt.com/g/…/c/…';url.setAttribute('aria-label','员工 ChatGPT 会话链接');
  save.type='button';save.disabled=true;
@@ -193,10 +193,12 @@ function renderEmployeeChat(body,m){
  const current=()=>boardProject===projectKey&&$('#project').value===projectKey&&section.isConnected;
  async function load(){
   try{
-   const rows=await api('listEmployeeChats');if(!current())return;
+   const [{mapping:configured},rows]=await Promise.all([api('getChatProject'),api('listEmployeeChats')]);if(!current())return;
+   if(configured){projectUrl.value='https://chatgpt.com/g/'+configured.providerProjectId;prefix.value=configured.projectName;projectUrl.disabled=prefix.disabled=configure.disabled=true;summary.textContent='项目 ChatGPT 已关联';mappingStatus.textContent='当前关联已锁定，避免员工会话跨项目。';}
+   else{mapping.open=true;mappingStatus.textContent='请先关联项目，再登记员工会话。';}
    const row=rows.find(c=>c.memberId===m.id&&c.generation===(m.state==='unbound'?m.generation+1:m.generation));
    status.textContent=row?row.desiredTitle+' · '+(row.state==='pending_verification'?'待身份验证':row.state):'尚未登记会话';
-   save.disabled=!!row||m.state!=='unbound';url.disabled=!!row;
+   save.disabled=!configured||!!row||m.state!=='unbound';url.disabled=!configured||!!row;
   }catch(e){if(current())status.textContent='查询失败：'+e.message;}
  }
  save.onclick=async()=>{
