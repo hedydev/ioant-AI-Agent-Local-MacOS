@@ -1,3 +1,5 @@
+import {createTeamTransportBinding} from './team-transport-binding.mjs';
+import {createTeamSessionVerifier} from './team-session-verifier.mjs';
 import {createTeamDevelopmentRuntime} from './team-development-runtime.mjs';
 import {openTeamCapabilityGrants} from './team-capability-grants.mjs';
 import {createTeamCapabilityPolicy} from './team-capability-policy.mjs';
@@ -87,6 +89,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const ensure=()=>{if(closed)throw new Error('team_service_closed');};
   return {
    stores,authorizeCapability,
+   createBoundDevelopmentTools({identity,verifyBinding,...options}={}){ensure();const transport=createTeamTransportBinding({identity,projectKey:identity?.projectKey,verifyBinding});const verifyPrincipal=createTeamSessionVerifier({members,resolveIdentity:transport.resolveIdentity});return createTeamDevelopmentRuntime({...options,members,dispatches,workspaces,git,authorizeCapability,verifyPrincipal,resolvePrincipal:transport.resolvePrincipal});},
    createDevelopmentTools(options={}){ensure();return createTeamDevelopmentRuntime({...options,members,dispatches,workspaces,git,authorizeCapability});},
    async registerProjectType(projectKey,type){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(members.list(projectKey).length||tasks.list(projectKey).length)throw Error('project_type_requires_empty_project');return projectTypes.registerProject(projectKey,type);},
    async saveCapabilityGrant(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return grants.save(projectKey,input);},
