@@ -1,3 +1,4 @@
+import {createTeamMessageDelivery} from './team-message-delivery.mjs';
 import {openEmployeeExecution} from './team-employee-execution.mjs';
 import {createTeamTaskResponse} from './team-task-response.mjs';
 import {openTeamOrganizationGraph} from './team-organization-graph.mjs';
@@ -53,6 +54,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const bridge=createTeamChatBridge({providers,resolveSession:s=>adapters.resolveSession(s,stores)});
   const responseEnabled=typeof adapters.verifyResponseCompletion==='function';
   const taskResponse=createTeamTaskResponse({execution,send:v=>bridge.send(v),verifyCompletion:(lane,receipt)=>responseEnabled?adapters.verifyResponseCompletion(lane,receipt,stores):false});
+  const messageEnabled=responseEnabled&&['resolveMessageRecipient','sendEmployeeMessage','verifyMessageDelivery'].every(k=>typeof adapters[k]==='function');
+  const messageDelivery=messageEnabled?createTeamMessageDelivery({execution,resolveRecipient:(p,m)=>adapters.resolveMessageRecipient(p,m,stores),send:v=>adapters.sendEmployeeMessage(v,stores),verifyDelivery:(...args)=>adapters.verifyMessageDelivery(...args),verifyCompletion:(lane,receipt)=>adapters.verifyResponseCompletion(lane,receipt,stores)}):null;
   const memberLease=createTeamMemberLease({members,tasks,dispatches});
   mkdirSync(workspaceRoot,{recursive:true,mode:0o700});
   const git=createWorkspaceGit({workspaceRoot,resolveRepository:p=>adapters.resolveRepository(p,stores)});
@@ -117,6 +120,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     ensure();const {session_key,...member}=members.bind(projectKey,memberId,{sessionKey,expectedGeneration});return member;
    },
    async createTask(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return tasks.create(projectKey,input);},
+   async deliverEmployeeMessage(projectKey,messageId,recipient){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(!messageDelivery)throw Error('message_delivery_adapter_unavailable');const message=mailbox.inbox(projectKey,recipient,{limit:100}).find(m=>m.id===messageId);if(!message)throw Error('pending_message_not_found');return messageDelivery.deliver(projectKey,message);},
+   async reconcileMessageResponse(projectKey,id,receipt){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(!messageDelivery)throw Error('message_delivery_adapter_unavailable');return messageDelivery.reconcile(projectKey,id,receipt);},
    async reconcileResponse(projectKey,id,receipt){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return taskResponse.reconcile(projectKey,id,receipt);},
    async reconcileAcknowledgment(projectKey,dispatchId,receipt){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();
@@ -127,7 +132,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async tick(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return runtime.tick(projectKey);},
    async start(projectKey){ensure();const p=await adapters.policy(projectKey);ensure();if(p?.authorized!==true)throw new Error('project_not_authorized');if(runtime.start(projectKey))active.add(projectKey);},
    async stop(projectKey){ensure();await runtime.stop(projectKey);active.delete(projectKey);},
-   async board(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return {responseProtectionEnabled:responseEnabled,responseLanes:members.list(projectKey).map(m=>execution.active(projectKey,m.id)).filter(Boolean),organization:organization.list(projectKey),capabilityGrants:grants.list(projectKey),skills:skills.list(projectKey),projectType:projectTypes.typeOf(projectKey),roles:projectTypes.listRoles(projectKey),roleProfiles:roleProfiles.list(projectKey),tasks:tasks.list(projectKey),members:members.list(projectKey),dispatches:dispatches.unsettled(projectKey),workspaces:workspaces.list(projectKey),recoveryRequired:dispatches.unsettled(projectKey).filter(d=>['reserved','sending','uncertain'].includes(d.state)).map(d=>({dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,state:d.state,updatedAt:d.updated_at}))};},
+   async board(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return {responseProtectionEnabled:responseEnabled,messageDeliveryEnabled:messageEnabled,responseLanes:members.list(projectKey).map(m=>execution.active(projectKey,m.id)).filter(Boolean),organization:organization.list(projectKey),capabilityGrants:grants.list(projectKey),skills:skills.list(projectKey),projectType:projectTypes.typeOf(projectKey),roles:projectTypes.listRoles(projectKey),roleProfiles:roleProfiles.list(projectKey),tasks:tasks.list(projectKey),members:members.list(projectKey),dispatches:dispatches.unsettled(projectKey),workspaces:workspaces.list(projectKey),recoveryRequired:dispatches.unsettled(projectKey).filter(d=>['reserved','sending','uncertain'].includes(d.state)).map(d=>({dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,state:d.state,updatedAt:d.updated_at}))};},
    async close(){if(closed)return;closed=true;await Promise.all([...active].map(p=>runtime.stop(p)));for(const s of opened.reverse())s.close();}
   };
  }catch(e){for(const s of opened.reverse())s.close();throw e;}
