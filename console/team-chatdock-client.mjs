@@ -17,8 +17,13 @@ export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fet
    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   }finally{clearTimeout(timer);}
  }
+ const segment=value=>{if(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(value))throw Error('chatdock_invalid_identifier');return value;};
  return Object.freeze({
   runtime:()=>read('runtime'),
+  conversation:(accountId,id)=>read('conversations/'+segment(id),{accountId}),
+  activeJob:(accountId,id)=>read('conversations/'+segment(id)+'/active-job',{accountId}),
+  job:id=>read('jobs/'+segment(id)),
+  catalog:()=>read('catalog'),
   accounts:()=>read('accounts'),
   projects:accountId=>read('projects',{accountId}),
   projectConversations:(accountId,projectId,cursor)=>read('project-conversations',{accountId,projectId,...(cursor===undefined?{}:{cursor})})
