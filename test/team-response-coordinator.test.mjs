@@ -69,3 +69,20 @@ test('concurrent reconciliation cannot release a changed response lane',async()=
   assert.equal(resources.status('web').active,0);
  }finally{execution.close();resources.close();}
 });
+
+test('queued work resumes after provider capacity is released',async()=>{
+ const execution=openEmployeeExecution(':memory:'),resources=openTeamResourcePool(':memory:');
+ resources.configure('web',1);
+ const c=createTeamResponseCoordinator({execution,resources,resolveProvider:async()=>({id:'web',verified:true,responseIdle:true,authorized:true}),verifyCompletion:async(lane,receipt)=>receipt?.id===lane.id});
+ const a={projectKey:'p',memberId:'a',generation:1,kind:'task',workKey:'t'},b={...a,memberId:'b'};
+ let sends=0;
+ try{
+  const first=await c.run(a,async()=>({}));
+  const queued=await c.run(b,async()=>{sends++;});
+  assert.equal(queued.state,'queued');assert.equal(sends,0);
+  await c.reconcile('p',first.executionId,{id:first.executionId});
+  const next=await c.run(b,async({deliveryKey})=>{sends++;return {id:deliveryKey};});
+  assert.equal(next.state,'settled');assert.equal(next.executionId,queued.executionId);
+  assert.equal(sends,1);assert.equal(resources.status('web').active,0);
+ }finally{execution.close();resources.close();}
+});
