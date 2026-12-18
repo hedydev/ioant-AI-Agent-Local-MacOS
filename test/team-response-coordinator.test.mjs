@@ -15,3 +15,22 @@ test('task and message share employee and provider capacity',async()=>{
  assert.equal(resources.status('web').active,1);
  }finally{execution.close();resources.close();}
 });
+
+test('ambiguous send retains capacity and never resends the same work',async()=>{
+ const execution=openEmployeeExecution(':memory:'),resources=openTeamResourcePool(':memory:');
+ resources.configure('web',1);
+ const c=createTeamResponseCoordinator({execution,resources,resolveProvider:async()=>({id:'web',verified:true,responseIdle:true,authorized:true}),verifyCompletion:async()=>false});
+ const scope={projectKey:'p',memberId:'a',generation:1,kind:'task',workKey:'t'};
+ let sends=0;
+ try{
+  const first=await c.run(scope,async()=>{sends++;throw Error('delivery_unknown');});
+  assert.equal(first.state,'uncertain');
+  assert.equal(execution.active('p','a').state,'uncertain');
+  assert.equal(resources.status('web').active,1);
+  const retry=await c.run(scope,async()=>{sends++;});
+  assert.equal(retry.state,'uncertain');
+  assert.equal(retry.attempted,false);
+  assert.equal(retry.executionId,first.executionId);
+  assert.equal(sends,1);
+ }finally{execution.close();resources.close();}
+});
