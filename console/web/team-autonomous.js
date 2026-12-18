@@ -36,7 +36,7 @@ async function refresh(){
  render('#organization',b.organization,e=>[memberName(e.superior),'→',memberName(e.subordinate),e.kind,e.scope].join(' '));
  render('#staffingRequests',b.staffingRequests,r=>[memberName(r.requester),r.role,'×'+r.count,r.state,r.reason].join(' · '));
  fillRoles('#staffingId',(b.staffingRequests??[]).filter(r=>r.state==='pending').map(r=>({role:r.id,label:r.role+' ×'+r.count})));
- renderTaskBoard(b);renderLeader(b);
+ renderTaskBoard(b);renderLeader(b);renderOverview(b);
  render('#recovery',b.recoveryRequired,d=>[d.taskId,d.memberId,d.state,d.dispatchId].join(' · '));
  render('#workspaces',b.workspaces,w=>[w.branch,w.state,w.task_id].join(' · '));
 }
@@ -221,6 +221,15 @@ function renderTaskBoard(b){
   card.append(line,node('p','需求：'+(t.requirements??'暂无')),node('p','验收标准：'+(Array.isArray(t.acceptance)?t.acceptance.join('；'):'暂无')),node('small','版本 '+t.revision));root.append(card);
  }
  if(!root.childElementCount)root.append(node('p','暂无任务。请先与 Leader 沟通项目目标。'));
+}
+function renderOverview(b){
+ const root=$('#overviewMetrics');root.replaceChildren();
+ for(const [label,n] of [['项目员工',b.members.length],['工作中',b.members.filter(m=>m.state==='working').length],['待验收',b.tasks.filter(t=>t.state==='review').length],['已完成',b.tasks.filter(t=>t.state==='completed').length]]){
+  const card=node('article',undefined,'team-metric');card.append(node('small',label),node('strong',String(n)));root.append(card);
+ }
+ render('#overviewActive',b.tasks.filter(t=>['assigned','running','review'].includes(t.state)),t=>t.title+' · '+(taskLabels[t.state]??t.state));
+ const attention=[...b.tasks.filter(t=>t.state==='blocked').map(t=>'任务阻塞：'+t.title),...(b.recoveryRequired??[]).map(d=>'执行待核对：'+d.taskId),...(b.staffingRequests??[]).filter(r=>r.state==='pending').map(r=>'待审批招聘：'+r.role+' ×'+r.count)];
+ render('#overviewAttention',attention,s=>s);
 }
 function renderLeader(b){
  const root=$('#leaderIdentity'),lead=b.members.find(m=>m.role==='lead');root.replaceChildren(employeeAvatar('lead'),node('strong',lead?.name??'尚未招聘 Leader'),node('small',lead?(memberState[lead.state]??lead.state):'请先组建项目团队'));
