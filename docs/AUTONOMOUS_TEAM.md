@@ -49,3 +49,8 @@ Design approved, implementation pending. Existing team and shell primitives are 
 ## Managed Chat titles
 
 Required Console and Chat Bridge feature: generate titles as projectName.role.mm/dd.sequence, for example AI-OpenClaw.lead.12/18.001 or BlockUWorld.dev.12/18.001. Use the full configured project name preserving case, separately from internal alias and provider project name. There is no universal oc prefix. Use lowercase role labels, configured project timezone, and a project-wide monotonically increasing sequence padded to at least three digits, never reset or reused. Store full creation timestamp and session generation separately. Task reassignment does not rename a session. Replacement allocates a new sequence. Store desired title separately from observed provider title and immutable provider session ID. Allow operator override. Rename only through supported authorized provider capabilities; otherwise provide manual rename instructions. Never assume provider success without confirmation. Acceptance: create, reuse, replace, manual fallback, title collision and provider failure tests; Console displays desired and observed title status.
+
+
+## Verified regression baseline (2026-12-18)
+
+Commit `2b86ab542b9c699e7fdd6bff2d8881c1a8d85927`, GitHub Actions run `50190120544`: 33 tests passed, zero failed or skipped, Node.js 24 on Ubuntu. This verifies the selected team and shell regression suite, not production readiness. Real macOS enforcement, authenticated provider dispatch, durable lease reconciliation, integrated service and Console acceptance remain release gates. No main merge or deployment is implied.
