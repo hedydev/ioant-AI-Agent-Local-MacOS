@@ -3,7 +3,10 @@ export function createTeamSessionBindingVerifier({members,resolveEvidence}={}){
  if(!members||typeof resolveEvidence!=='function')throw Error('session_verifier_dependencies_required');
  return async function verifyBinding(scope){
   const {projectKey,memberId,sessionKey,expectedGeneration,generation}=scope??{};
-  if(typeof sessionKey!=='string'||!sessionKey||!Number.isSafeInteger(expectedGeneration??generation))return false;
+  if(![projectKey,memberId,sessionKey].every(v=>typeof v==='string'&&v.trim().length>0))return false;
+  if(expectedGeneration!==undefined&&generation!==undefined)return false;
+  const requestedGeneration=expectedGeneration!==undefined?expectedGeneration:generation;
+  if(!Number.isSafeInteger(requestedGeneration)||requestedGeneration<0||(expectedGeneration!==undefined&&requestedGeneration===Number.MAX_SAFE_INTEGER))return false;
   let before;
   try{before=members.get(projectKey,memberId);}catch{return false;}
   if(!before)return false;
