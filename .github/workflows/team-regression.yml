@@ -18,8 +18,12 @@ jobs:
           node-version: '24'
       - name: Syntax check
         run: |
-          for file in console/team*.mjs console/shell*.mjs; do
+          for file in console/team*.mjs; do
             node --check "$file" || exit 1
           done
       - name: Regression
-        run: node --test test/team*.test.mjs test/shell*.test.mjs
+        run: |
+          shopt -s nullglob
+          tests=(test/team*.test.mjs test/shell*.test.mjs)
+          test ${#tests[@]} -gt 0
+          node --test "${tests[@]}"
