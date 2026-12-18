@@ -51,3 +51,21 @@ test('verified reconciliation releases uncertain capacity without resending',asy
   assert.equal((await c.run({...scope,workKey:'next'},async()=>({}))).state,'running');
  }finally{execution.close();resources.close();}
 });
+
+test('concurrent reconciliation cannot release a changed response lane',async()=>{
+ const execution=openEmployeeExecution(':memory:'),resources=openTeamResourcePool(':memory:');
+ resources.configure('web',1);
+ let release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const c=createTeamResponseCoordinator({execution,resources,resolveProvider:async()=>({id:'web',verified:true,responseIdle:true,authorized:true}),verifyCompletion:async()=>gate});
+ const scope={projectKey:'p',memberId:'a',generation:1,kind:'task',workKey:'t'};
+ try{
+  const first=await c.run(scope,async()=>{throw Error('unknown');});
+  const a=c.reconcile('p',first.executionId,{}),b=c.reconcile('p',first.executionId,{});
+  const outcomes=Promise.allSettled([a,b]);release(true);
+  const results=await outcomes;
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  assert.match(results.find(r=>r.status==='rejected').reason.message,/response_reconciliation_conflict/);
+  assert.equal(resources.status('web').active,0);
+ }finally{execution.close();resources.close();}
+});
