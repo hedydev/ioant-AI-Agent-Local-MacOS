@@ -28,3 +28,19 @@ test('stopping automatic runtime prevents dispatch after pending availability',a
   assert.equal(runtime.status('p').inFlight,false);
  }finally{release({mode:'automatic'});await runtime.stop('p');}
 });
+
+test('runtime reconciles before reading scheduling state and blocks on recovery failure',async()=>{
+ let ready=false,fail=false;
+ const calls=[];
+ const runtime=createTeamRuntime({
+  reconcilePending:async p=>{calls.push('recover:'+p);if(fail)throw Error('recovery_failed');ready=true;},
+  snapshot:async()=>{calls.push('snapshot');assert.equal(ready,true);return {tasks:[],members:[],health:[]};},
+  bridge:{},dispatcher:{},events:{}
+ });
+ await runtime.tick('p');
+ assert.deepEqual(calls,['recover:p','snapshot']);
+ fail=true;
+ await assert.rejects(()=>runtime.tick('p'),/recovery_failed/);
+ assert.deepEqual(calls,['recover:p','snapshot','recover:p']);
+ assert.equal(runtime.status('p').state,'failed');
+});
