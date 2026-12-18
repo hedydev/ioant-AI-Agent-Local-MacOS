@@ -25,6 +25,7 @@ export function openTeamMessageWaits(file,{members,mailbox}={}){
    if(db.prepare("UPDATE message_waits SET state='resolved',reply_id=? WHERE project=? AND message_id=? AND state='waiting'").run(replyId,p,id).changes!==1)throw Error('wait_not_pending');
    return get(p,id);
   },
+  reconcile(p){const pending=db.prepare("SELECT * FROM message_waits WHERE project=? AND state='waiting'").all(p);let resolved=0;for(const w of pending){const reply=mailbox.replies(p,w.message_id).find(r=>r.sender===w.recipient&&r.recipient===w.waiter&&r.created_at<=w.deadline);if(reply){resolved+=db.prepare("UPDATE message_waits SET state='resolved',reply_id=? WHERE project=? AND message_id=? AND state='waiting'").run(reply.id,p,w.message_id).changes;}}return resolved;},
   expire(p,now=Date.now()){return db.prepare("UPDATE message_waits SET state='timed_out' WHERE project=? AND state='waiting' AND deadline<=?").run(p,now).changes;},
   list:p=>db.prepare('SELECT * FROM message_waits WHERE project=? ORDER BY deadline').all(p),
   close(){db.close();}
