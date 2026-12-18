@@ -17,7 +17,7 @@ test('team Console serves assets and protects operator endpoint',async()=>{
  assert.match(html,/<select id="project"/);
  assert.match(html,/id="viewTitle"/);
  const views=[...html.matchAll(/data-view="([^"]+)"/g)].map(m=>m[1]);
- assert.deepEqual(views,['dashboard','projects','talent','overview','people','tasks','organization','messages','knowledge','history','skills','providers','runtime','roles','permissions','settings']);
+ assert.deepEqual(views,['dashboard','projects','talent','leader','overview','people','tasks','organization','knowledge','skills','providers','runtime','permissions','settings']);
  assert.doesNotMatch(html,/<section(?![^>]*hidden)[^>]*data-panel="(?!dashboard)/);
  const js=await fetch(origin+'/team-autonomous.js');assert.equal(js.status,200);
  const post=headers=>fetch(origin+'/api/team/operator',{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify({action:'board',projectKey:'fixture'})});
