@@ -81,3 +81,7 @@ Development policy revision 2 embeds the core Instant developer rules and a pinn
 ### Employee initial message builder
 
 `console/team-initial-message.mjs` builds a deterministic bounded employee introduction with identity, current policy rules and pinned knowledge link. It is a pure helper, not yet wired to provider creation. Authenticated onboarding remains mandatory; initial message grants no authority. Regression tests added in `test/team-initial-message.test.mjs`; native execution pending. ChatDock protocol documentation on `dev/session-manager-provider` confirms create/send routes but does not specify the full request body and durable idempotency contract; verify server implementation before wiring mutations. No provider calls or dispatch performed.
+
+### Creation evidence checkpoint
+
+ChatDock `dev/session-manager-provider` source `session-manager/src/api.mjs` exposes POST conversations with accountId query and projectId/text/requestId/attachments body. The inspected source does not expose model/title inputs or advertise persistent request IDs and reconciliation in its capabilities. Do not enable mutation against that contract. OpenClaw adds `inspectProviderCreation` to verify exact account/project/request and completed job evidence before exposing the conversation ID; project membership and authenticated employee binding remain separate gates. Regression assertions committed, execution pending. No live provider mutation.
