@@ -26,6 +26,7 @@ export function openTeamMailbox(file,{members}={}){
   replies(p,id){return db.prepare('SELECT * FROM employee_messages WHERE project=? AND reply_to=? ORDER BY created_at,id').all(p,id);},
   get(p,id){return db.prepare('SELECT * FROM employee_messages WHERE project=? AND id=?').get(p,id)??null;},
   inbox(p,recipient,{limit=50}={}){if(!Number.isSafeInteger(limit)||limit<1||limit>100)throw Error('invalid_inbox_limit');return db.prepare('SELECT * FROM employee_messages WHERE project=? AND recipient=? AND ack_at IS NULL ORDER BY created_at,id LIMIT ?').all(p,recipient,limit);},
+  pendingPage(p,recipient,{limit=100,after=null}={}){if(!Number.isSafeInteger(limit)||limit<1||limit>100||after!==null&&(!Number.isSafeInteger(after.created_at)||!valid(after.id)))throw Error('invalid_inbox_cursor');return after===null?db.prepare('SELECT * FROM employee_messages WHERE project=? AND recipient=? AND ack_at IS NULL ORDER BY created_at,id LIMIT ?').all(p,recipient,limit):db.prepare('SELECT * FROM employee_messages WHERE project=? AND recipient=? AND ack_at IS NULL AND (created_at>? OR (created_at=? AND id>?)) ORDER BY created_at,id LIMIT ?').all(p,recipient,after.created_at,after.created_at,after.id,limit);},
   acknowledge(p,recipient,id){return db.prepare('UPDATE employee_messages SET ack_at=COALESCE(ack_at,?) WHERE project=? AND recipient=? AND id=?').run(Date.now(),p,recipient,id).changes===1;},
   close(){db.close();}
  };
