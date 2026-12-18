@@ -5,13 +5,15 @@ export function createTeamOperator({service,authorize}={}){
   if(!request||typeof request!=='object'||Array.isArray(request))throw new Error('invalid_operator_request');
   const {projectKey,action}=request;
   if(typeof projectKey!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(projectKey))throw new Error('invalid_project');
-  const fields={addReportingRelationship:['relationship'],removeReportingRelationship:['relationship'],saveCapabilityGrant:['grant'],registerSkill:['id','version','content'],approveSkill:['id','version'],saveRoleProfile:['role','profile'],registerProjectType:['type'],registerRole:['role','label'],board:[],start:[],stop:[],tick:[],reconcile:['dispatchId','receipt'],createMember:['name','role'],createTask:['task'],bindMember:['memberId','sessionKey','expectedGeneration']};
+  const fields={decideStaffing:['id','approve'],reconcileResponse:['id','receipt'],reconcileMessageResponse:['id','receipt'],addReportingRelationship:['relationship'],removeReportingRelationship:['relationship'],saveCapabilityGrant:['grant'],registerSkill:['id','version','content'],approveSkill:['id','version'],saveRoleProfile:['role','profile'],registerProjectType:['type'],registerRole:['role','label'],board:[],start:[],stop:[],tick:[],reconcile:['dispatchId','receipt'],createMember:['name','role'],createTask:['task'],bindMember:['memberId','sessionKey','expectedGeneration']};
   if(!Object.hasOwn(fields,action)||Object.keys(request).some(k=>!['projectKey','action',...fields[action]].includes(k)))throw new Error('invalid_operator_action');
   if(await authorize(principal,{projectKey,action})!==true)throw new Error('operator_access_denied');
   if(action==='board'){
    const b=await service.board(projectKey);
    return {...b,members:b.members.map(({session_key,...m})=>m),workspaces:b.workspaces.map(({path,...w})=>w)};
   }
+  if(action==='decideStaffing'){if(typeof request.id!=='string'||typeof request.approve!=='boolean')throw Error('invalid_staffing_decision');return service.decideStaffing(projectKey,{id:request.id,approve:request.approve});}
+  if(action==='reconcileResponse'||action==='reconcileMessageResponse'){if(typeof request.id!=='string'||!request.receipt||typeof request.receipt!=='object'||Array.isArray(request.receipt)||JSON.stringify(request.receipt).length>16384)throw Error('invalid_recovery_receipt');return service[action](projectKey,request.id,request.receipt);}
   if(action==='addReportingRelationship'||action==='removeReportingRelationship')return service[action](projectKey,request.relationship);
   if(action==='saveCapabilityGrant')return service.saveCapabilityGrant(projectKey,request.grant);
   if(action==='registerSkill')return service.registerSkill(projectKey,{id:request.id,version:request.version,content:request.content});
