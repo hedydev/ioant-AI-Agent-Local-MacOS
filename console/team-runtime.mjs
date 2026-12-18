@@ -1,13 +1,16 @@
 import {planTeamDispatch} from './team-scheduler.mjs';
 // Single runtime instance per project; persistent reservations still protect
 // against competing processes. No automatic replay of uncertain deliveries.
-export function createTeamRuntime({snapshot,bridge,dispatcher,events,intervalMs=5000,onError=()=>{}}={}){
- if(typeof snapshot!=='function'||!bridge||!dispatcher||!events||!Number.isSafeInteger(intervalMs)||intervalMs<1000)throw new Error('runtime_dependencies_required');
+export function createTeamRuntime({snapshot,bridge,dispatcher,events,reconcilePending,intervalMs=5000,onError=()=>{}}={}){
+ if(typeof snapshot!=='function'||!bridge||!dispatcher||!events||(reconcilePending!==undefined&&typeof reconcilePending!=='function')||!Number.isSafeInteger(intervalMs)||intervalMs<1000)throw new Error('runtime_dependencies_required');
  const running=new Map(),loops=new Map(),status=new Map();
  async function tick(projectKey){
   if(running.has(projectKey))return running.get(projectKey);
   const work=(async()=>{
    status.set(projectKey,{state:'running',startedAt:Date.now()});
+   // Reconcile only through the injected trusted adapter; never replay delivery.
+   if(reconcilePending&&!loops.get(projectKey)?.stopping)await reconcilePending(projectKey);
+   if(loops.get(projectKey)?.stopping)return {results:[],blocked:[],reason:'runtime_stopping'};
    const data=await snapshot(projectKey);
    const plan=planTeamDispatch({...data,projectKey});
    const results=[];
