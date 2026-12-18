@@ -69,6 +69,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const ensure=()=>{if(closed)throw new Error('team_service_closed');};
   return {
    stores,
+   async createMember(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();const {session_key,...member}=members.create(projectKey,input);return member;},
+   async createTask(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return tasks.create(projectKey,input);},
    async reconcileAcknowledgment(projectKey,dispatchId,receipt){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();
     const d=await dispatcher.reconcileAcknowledgment(projectKey,dispatchId,receipt);
