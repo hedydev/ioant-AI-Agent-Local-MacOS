@@ -16,9 +16,10 @@
    <h2>全局管理</h2>
    <a data-view="dashboard" href="#dashboard">Dashboard</a>
    <a data-view="projects" href="#projects">项目管理</a>
-   <a data-view="people" href="#people">员工中心</a>
+   <a data-view="talent" href="#talent">人力中心</a>
    <h2>当前项目</h2>
    <a data-view="overview" href="#overview">项目工作台</a>
+   <a data-view="people" href="#people">项目员工</a>
    <a data-view="tasks" href="#tasks">任务管理</a>
    <a data-view="organization" href="#organization">团队组织</a>
    <a data-view="messages" href="#messages">员工通信</a>
@@ -52,6 +53,7 @@
     <div class="projects-head"><h2>项目概览</h2><input type="search" id="search" placeholder="搜索项目" aria-label="搜索项目"></div>
     <div id="dashboardProjects"></div>
    </section>
+   <section data-panel="talent" hidden><div class="projects-head"><h2>职业人才库</h2><span>项目招聘使用的标准职业</span></div><div id="talentCards" class="talent-grid"></div></section>
    <section data-panel="overview" hidden><h2 id="currentName"></h2><p id="summary"></p><p id="schedulerState"></p>
     <a href="#organization">团队组织 →</a>　<a href="#tasks">任务管理 →</a>
    </section>
@@ -60,7 +62,7 @@
    <section hidden data-panel="roles"><h2>项目与岗位</h2><p id="projectType"></p><label>项目类型 <input id="type" value="development"></label><button id="registerType">注册类型</button><label>岗位标识 <input id="roleKey"></label><label>显示名称 <input id="roleLabel"></label><button id="registerRole">注册岗位</button><div id="roles"></div><label>岗位职责 <textarea id="responsibilities"></textarea></label><label>Skills（每行一个）<textarea id="skills"></textarea></label><label>所需能力（每行一个）<textarea id="capabilities"></textarea></label><button id="saveProfile">保存所选岗位配置</button></section>
    <section hidden data-panel="skills"><h2>Skills 管理</h2><div id="skillInventory"></div><label>Skill ID <input id="skillId" maxlength="128"></label><label>版本 <input id="skillVersion" maxlength="128"></label><label>内容 <textarea id="skillContent"></textarea></label><button id="registerSkill">注册版本</button><button id="approveSkill">审批启用</button></section>
    <section hidden data-panel="permissions"><h2>能力授权</h2><div id="grantInventory"></div><label>授权范围 <select id="grantKind"><option value="project">项目</option><option value="task">任务</option><option value="session">员工会话</option></select></label><label>目标 <select id="grantSubject"></select></label><label>允许能力（每行一个，留空撤销）<textarea id="grantCapabilities"></textarea></label><button id="saveGrant">确认授权变更</button></section>
-   <section hidden data-panel="people"><h2>成员</h2><div id="members"></div><label>名称 <input id="name" maxlength="100"></label><label>角色 <select id="role"><option>developer</option><option>lead</option><option>reviewer</option><option>qa</option><option>devops</option><option>designer</option><option>writer</option></select></label><button id="createMember">创建成员</button><h3>绑定员工会话</h3><label>员工 <select id="bindMemberId"></select></label><label>已授权会话标识 <input id="bindSessionKey" type="password" autocomplete="off" maxlength="256"></label><button id="bindMember">验证并绑定</button></section>
+   <section hidden data-panel="people"><div class="projects-head"><h2>项目员工</h2><button id="openHire">＋ 招聘员工</button></div><div id="members"></div><details id="hireDetails"><summary>招聘配置</summary><div id="hireCards" class="talent-grid"></div><label>名称 <input id="name" maxlength="100"></label><label>角色 <select id="role"><option>developer</option><option>lead</option><option>reviewer</option><option>qa</option><option>devops</option><option>designer</option><option>writer</option></select></label><button id="createMember">确认招聘</button></details><details><summary>高级：绑定员工会话</summary><h3>绑定员工会话</h3><label>员工 <select id="bindMemberId"></select></label><label>已授权会话标识 <input id="bindSessionKey" type="password" autocomplete="off" maxlength="256"></label><button id="bindMember">验证并绑定</button></details></section>
    <section hidden data-panel="providers"><h2>员工入职与响应</h2><p id="responseMode"></p><h3>运行环境配置检查（非实际验收）</h3><div id="readiness"></div><div id="onboarding"></div><div id="responseLanes"></div></section>
    <section hidden data-panel="organization"><h2>组织关系</h2><div id="organization"></div></section>
    <section hidden data-panel="organization"><h2>招聘审批</h2><div id="staffingRequests"></div><label>待审批申请 <select id="staffingId"></select></label><div class="actions"><button id="approveStaffing">批准招聘</button><button id="rejectStaffing">拒绝招聘</button></div></section>
