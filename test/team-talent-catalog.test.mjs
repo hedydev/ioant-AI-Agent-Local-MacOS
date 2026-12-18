@@ -58,6 +58,8 @@ test('console assets contain every statically referenced element exactly once',a
  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
  assert.equal(ids.length,new Set(ids).size,'duplicate ids');
  for(const [,id] of js.matchAll(/\$\('#([a-zA-Z][\w-]*)'\)/g))assert.ok(ids.includes(id),'missing #'+id);
- assert.match(html,/<section hidden data-panel="roles">[^]*?<select id="role"/);
+ assert.match(html,/<section hidden data-panel="people"><details><summary>项目岗位配置<\/summary>[^]*?<select id="role"/);
+ assert.doesNotMatch(html,/id="(?:createTask|taskRole)"/);
+ assert.match(html,/data-panel="leader"/);
  assert.doesNotMatch(html,/id="createMember"/);
 });
