@@ -247,10 +247,11 @@ function renderTaskBoard(b){
 }
 $('#checkChatDock').onclick=()=>run(async()=>{
  const result=await api('chatdockStatus');
- $('#chatDockStatus').textContent=!result.configured?'未配置 Provider Token':result.reachable?(result.compatible?(result.ready?'已连接 · Provider v1.1 就绪':'已连接 · 等待授权账号就绪'):'已连接 · Provider 版本不兼容'):'已配置 · 连接或授权检查失败';
+ $('#chatDockStatus').textContent=!result.configured?'未配置 Provider Token':result.reachable?(result.compatible?(result.ready?(result.instantSelectionSupported?'已连接 · 支持 Instant 选择（待实际验证）':'已连接 · 未声明 Instant 选择能力'):'已连接 · 等待授权账号就绪'):'已连接 · Provider 版本不兼容'):'已配置 · 连接或授权检查失败';
 });
 function renderKnowledge(b){
  const root=$('#knowledgeCards');root.replaceChildren();
+ const policy=b.developmentPolicy;if(policy){const group=node('article',undefined,'knowledge-group');group.append(node('h3','员工开发规范'),node('small','版本 '+policy.revision),node('p','默认模型：Instant · 自动升级：禁止 · 高级模型需 Product Owner 授权'));const detail=node('details');detail.append(node('summary','查看工作规范'));for(const rule of policy.rules??[])detail.append(node('p',rule));group.append(detail);root.append(group);}
  const groups=[['岗位职责',b.roleProfiles??[],r=>r.role,r=>r.responsibilities??'未配置'],['项目技能',b.skills??[],s=>s.id,s=>'版本 '+s.version+' · '+(s.active?'已启用':'未启用')]];
  for(const [title,items,name,description] of groups){
   const group=node('article',undefined,'knowledge-group');group.append(node('h3',title),node('small',items.length+' 项'));
