@@ -33,7 +33,11 @@ test('service dispatches a reserved task into an isolated real Git workspace',as
    verifyTaskEvidence:async()=>true,withSettlementLock:async(p,id,fn)=>fn(),verifyAcceptance:async()=>true,revokeTaskAccess:async()=>revokeAllowed
   }};
   service=openTeamService(options);
-  const {members,tasks}=service.stores;
+  const {members,tasks,chatCreations}=service.stores;
+  const creation=chatCreations.reserve({projectKey,memberId:'pending-employee',generation:1,accountId:'a',projectId:'p',payloadDigest:'a'.repeat(64)});
+  const expectedCreation={requestId:creation.request_id,memberId:'pending-employee',generation:1,state:'reserved',updatedAt:creation.updated_at};
+  assert.deepEqual(await service.listEmployeeChatCreations(projectKey),[expectedCreation]);
+  await assert.rejects(service.listEmployeeChatCreations('other'),/project_not_authorized/);
   const m=await service.createMember(projectKey,{name:'Developer'});
   await assert.rejects(service.bindMember(projectKey,{memberId:m.id,sessionKey:'wrong',expectedGeneration:0}),/session_binding_unverified/);
   const bound=await service.bindMember(projectKey,{memberId:m.id,sessionKey:'fixture-session',expectedGeneration:0});
@@ -42,6 +46,7 @@ test('service dispatches a reserved task into an isolated real Git workspace',as
   await assert.rejects(service.tick('other'),/project_not_authorized/);
   await service.tick(projectKey);
   const board=await service.board(projectKey);
+  assert.deepEqual(board.chatCreations,[expectedCreation]);
   assert.equal(sent.length,1);
   assert.equal(tasks.get(projectKey,t.id).state,'assigned');
   assert.equal(board.dispatches[0].state,'acknowledged');
@@ -59,6 +64,7 @@ test('service dispatches a reserved task into an isolated real Git workspace',as
   await service.close();
   revokeAllowed=true;
   service=openTeamService(options);
+  assert.deepEqual(await service.listEmployeeChatCreations(projectKey),[expectedCreation]);
   await service.tick(projectKey);
   assert.equal(service.stores.tasks.get(projectKey,t.id).state,'completed');
   assert.equal(service.stores.dispatches.get(projectKey,d.id).state,'settled');
