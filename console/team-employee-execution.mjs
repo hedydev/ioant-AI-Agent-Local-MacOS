@@ -1,0 +1,31 @@
+import {DatabaseSync} from 'node:sqlite';
+import {randomUUID} from 'node:crypto';
+export function openEmployeeExecution(file){
+ const db=new DatabaseSync(file);
+ db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS employee_execution(id TEXT PRIMARY KEY,project TEXT NOT NULL,member TEXT NOT NULL,generation INTEGER NOT NULL,kind TEXT NOT NULL,work_key TEXT NOT NULL,state TEXT NOT NULL,updated_at INTEGER NOT NULL,UNIQUE(project,member,generation,work_key)); CREATE UNIQUE INDEX IF NOT EXISTS employee_active_lane ON employee_execution(project,member) WHERE state IN ('reserved','running','uncertain')");
+ const get=(p,id)=>db.prepare('SELECT * FROM employee_execution WHERE project=? AND id=?').get(p,id);
+ const valid=v=>typeof v==='string'&&/^[a-zA-Z0-9_.:-]{1,128}$/.test(v);
+ return {
+  get,
+  active:(p,m)=>db.prepare("SELECT * FROM employee_execution WHERE project=? AND member=? AND state IN ('reserved','running','uncertain')").get(p,m)??null,
+  reserve({projectKey,memberId,generation,kind,workKey}={}){
+   if(![projectKey,memberId,workKey].every(valid)||!Number.isSafeInteger(generation)||generation<1||!['task','message','handoff','instruction'].includes(kind))throw Error('invalid_employee_execution');
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    const old=db.prepare('SELECT * FROM employee_execution WHERE project=? AND member=? AND generation=? AND work_key=?').get(projectKey,memberId,generation,workKey);
+    if(old){if(old.kind!==kind)throw Error('execution_key_conflict');db.exec('COMMIT');return old;}
+    if(db.prepare("SELECT id FROM employee_execution WHERE project=? AND member=? AND state IN ('reserved','running','uncertain')").get(projectKey,memberId))throw Error('employee_response_busy');
+    const id=randomUUID();
+    db.prepare("INSERT INTO employee_execution VALUES(?,?,?,?,?,?,'reserved',?)").run(id,projectKey,memberId,generation,kind,workKey,Date.now());
+    const row=get(projectKey,id);db.exec('COMMIT');return row;
+   }catch(e){db.exec('ROLLBACK');throw e;}
+  },
+  transition(p,id,{generation,expectedState,state,verified=false}={}){
+   const allowed={reserved:['running','cancelled'],running:['settled','uncertain'],uncertain:['settled']};
+   if(!allowed[expectedState]?.includes(state)||(state!=='uncertain'&&verified!==true))throw Error('employee_execution_transition_denied');
+   if(db.prepare('UPDATE employee_execution SET state=?,updated_at=? WHERE project=? AND id=? AND generation=? AND state=?').run(state,Date.now(),p,id,generation,expectedState).changes!==1)throw Error('employee_execution_conflict');
+   return get(p,id);
+  },
+  close(){db.close();}
+ };
+}
