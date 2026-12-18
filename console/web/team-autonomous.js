@@ -41,9 +41,9 @@ async function refresh(){
 async function run(fn){
  if(busy)return;busy=true;$('#project').disabled=true;
  const buttons=[...document.querySelectorAll('button')];const previous=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);
- $('#status').textContent='处理中…';
- try{await fn();$('#status').textContent='已更新 '+new Date().toLocaleTimeString();}
- catch(e){$('#status').textContent=e.message+'；请核对状态后再操作。';}
+ $('#status').dataset.state='loading';$('#status').textContent='正在加载…';
+ try{await fn();$('#status').dataset.state='ready';$('#status').textContent='已更新 '+new Date().toLocaleTimeString();}
+ catch(e){$('#status').dataset.state='error';$('#status').textContent=({team_service_not_connected:'团队服务尚未连接',team_operator_unavailable:'团队管理服务未启动',operator_access_denied:'当前环境未授权此操作'}[e.message]??e.message)+'；请核对状态后再操作。';}
  finally{busy=false;$('#project').disabled=false;buttons.forEach((b,i)=>b.disabled=previous[i]);}
 }
 $('#refresh').onclick=()=>run(refresh);
