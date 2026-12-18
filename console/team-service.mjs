@@ -71,12 +71,14 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    stores,
    async reconcileAcknowledgment(projectKey,dispatchId,receipt){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();
-    return dispatcher.reconcileAcknowledgment(projectKey,dispatchId,receipt);
+    const d=await dispatcher.reconcileAcknowledgment(projectKey,dispatchId,receipt);
+    events.publish({projectKey,eventKey:'dispatch:'+d.id+':'+d.state,type:'dispatch.'+d.state,payload:{dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,generation:d.generation}});
+    return d;
    },
    async tick(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return runtime.tick(projectKey);},
    async start(projectKey){ensure();const p=await adapters.policy(projectKey);ensure();if(p?.authorized!==true)throw new Error('project_not_authorized');if(runtime.start(projectKey))active.add(projectKey);},
    async stop(projectKey){ensure();await runtime.stop(projectKey);active.delete(projectKey);},
-   async board(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return {tasks:tasks.list(projectKey),members:members.list(projectKey),dispatches:dispatches.unsettled(projectKey),workspaces:workspaces.list(projectKey)};},
+   async board(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return {tasks:tasks.list(projectKey),members:members.list(projectKey),dispatches:dispatches.unsettled(projectKey),workspaces:workspaces.list(projectKey),recoveryRequired:dispatches.unsettled(projectKey).filter(d=>['reserved','sending','uncertain'].includes(d.state)).map(d=>({dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,state:d.state,updatedAt:d.updated_at}))};},
    async close(){if(closed)return;closed=true;await Promise.all([...active].map(p=>runtime.stop(p)));for(const s of opened.reverse())s.close();}
   };
  }catch(e){for(const s of opened.reverse())s.close();throw e;}
