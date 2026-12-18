@@ -18,9 +18,11 @@ jobs:
           node-version: '24'
       - name: Syntax check
         run: |
-          for file in console/team*.mjs console/web/team-autonomous.js integrations/chatgpt-openclaw/employee-server.mjs integrations/chatgpt-openclaw/server.mjs; do
+          for file in scripts/team-console.mjs scripts/team-isolated-preflight.mjs console/team*.mjs console/web/team-autonomous.js integrations/chatgpt-openclaw/employee-server.mjs integrations/chatgpt-openclaw/server.mjs; do
             node --check "$file" || exit 1
           done
+      - name: Isolated runtime preflight
+        run: node scripts/team-isolated-preflight.mjs
       - name: Regression
         run: |
           shopt -s nullglob
