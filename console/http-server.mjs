@@ -17,7 +17,7 @@ const ASSETS={
 const TYPES={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8'};
 async function jsonBody(req,limit=4096){let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>limit)throw Error('request_too_large');}try{const data=text?JSON.parse(text):{};if(!data||typeof data!=='object'||Array.isArray(data))throw Error();return data;}catch{throw Error('invalid_json');}}
 function equal(a,b){return typeof a==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));}
-export function createConsoleServer(service,{port=18489,token=randomBytes(32).toString('hex'),report=activityReport,remove=removeProject,archive=archiveHistory,history=executionHistoryPage,chat,team=false,awsScheduling=false}={}){
+export function createConsoleServer(service,{port=18489,token=randomBytes(32).toString('hex'),report=activityReport,remove=removeProject,archive=archiveHistory,history=executionHistoryPage,chat,team=false,teamOperator,awsScheduling=false}={}){
  const assets=team?{'/':'team.html','/team.css':'team.css','/team.js':'team.js'}:chat?{'/':'workbench.html','/answer.js':'answer.js','/marked.js':'marked.js','/workbench.js':'workbench.js','/workbench.css':'workbench.css'}:ASSETS;
  const awsTimer=awsScheduling?startAwsRefresh():null;
  let origin='http://127.0.0.1:'+port;
@@ -38,6 +38,11 @@ export function createConsoleServer(service,{port=18489,token=randomBytes(32).to
    if(!equal(req.headers['x-console-token'],token)||req.headers.origin&&req.headers.origin!==origin)return reply(403,{state:'blocked',reason:'local_session_required'});
    if(req.method!=='GET'&&req.headers.origin!==origin)return reply(403,{state:'blocked',reason:'same_origin_required'});
    if(team){
+    if(path==='/api/team/operator'&&req.method==='POST'){
+     if(typeof teamOperator!=='function')return reply(503,{state:'blocked',reason:'team_operator_unavailable'});
+     if(req.headers['content-type']?.split(';')[0]!=='application/json')throw Error('json_required');
+     return reply(200,await teamOperator(await jsonBody(req,65536)));
+    }
     if(path==='/api/team'&&req.method==='POST'){
      if(req.headers['content-type']?.split(';')[0]!=='application/json')throw Error('json_required')
      const body=await jsonBody(req,4096)
