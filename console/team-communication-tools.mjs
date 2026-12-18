@@ -1,10 +1,11 @@
-export function createTeamCommunicationTools({members,profiles,organization,mailbox,waits,resolveIdentity,authorizeProject}={}){
+export function createTeamCommunicationTools({members,profiles,organization,mailbox,waits,staffing,resolveIdentity,authorizeProject}={}){
  if(!members||!profiles||!organization||!mailbox||typeof resolveIdentity!=='function'||typeof authorizeProject!=='function')throw Error('communication_dependencies_required');
  const prefix='openclaw_team_';
  const str={type:'string'};
  const specs={directory:{},my_relationships:{},message_send:{recipient:str,requestKey:str,type:str,body:str,replyTo:str},message_inbox:{limit:{type:'integer',minimum:1,maximum:100}},message_ack:{id:str}};
  if(waits){specs.message_wait={messageId:str,timeoutMs:{type:'integer',minimum:1000,maximum:86400000}};specs.my_waits={};}
- const required={message_send:['recipient','requestKey','type','body'],message_ack:['id'],message_wait:['messageId']};
+ if(staffing){specs.staffing_request={requestKey:str,role:str,count:{type:'integer',minimum:1,maximum:100},reason:str};specs.my_staffing_requests={};}
+ const required={message_send:['recipient','requestKey','type','body'],message_ack:['id'],message_wait:['messageId'],staffing_request:['requestKey','role','count','reason']};
  return {
   catalog:()=>Object.entries(specs).map(([k,properties])=>({name:prefix+k,description:'Authenticated employee '+k,inputSchema:{type:'object',additionalProperties:false,properties,required:required[k]??[]}})),
   async call(name,args,principal){
@@ -17,6 +18,8 @@ export function createTeamCommunicationTools({members,profiles,organization,mail
    const p=i.projectKey,id=m.id;
    if(k==='directory')return members.list(p).map(v=>({id:v.id,name:v.name,role:v.role,state:v.state,responsibilities:profiles.get(p,v.role)?.responsibilities??''}));
    if(k==='my_relationships')return organization.relationships(p,id);
+   if(k==='staffing_request'){if(m.role!=='lead')throw Error('staffing_lead_required');return staffing.request(p,id,args);}
+   if(k==='my_staffing_requests')return staffing.list(p).filter(v=>v.requester===id);
    if(k==='message_wait')return waits.begin(p,id,{...args,generation:m.generation});
    if(k==='my_waits')return waits.list(p).filter(w=>w.waiter===id);
    if(k==='message_send'){const msg=mailbox.send(p,id,args);if(waits&&msg.reply_to){const w=waits.list(p).find(v=>v.message_id===msg.reply_to&&v.state==='waiting');if(w)waits.resolve(p,w.message_id,msg.id);}return msg;}
