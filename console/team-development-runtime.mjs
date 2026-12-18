@@ -1,6 +1,7 @@
 import {createTeamToolAuthorization} from './team-tool-authorization.mjs';
 import {createTeamSourceTools} from './team-source-tools.mjs';
 import {createTeamSourceList} from './team-source-list.mjs';
+import {createTeamWorktreeRead} from './team-worktree-read.mjs';
 import {createTeamSourcePatch} from './team-source-patch.mjs';
 import {createTeamToolRouter} from './team-tool-router.mjs';
 import {createTeamDevelopmentTools} from '../integrations/chatgpt-openclaw/team-development-tools.mjs';
@@ -11,6 +12,7 @@ export function createTeamDevelopmentRuntime({members,dispatches,workspaces,git,
  const inspectWorkspace=lease=>git.inspect(record(lease));
  const deps={authorize,inspectWorkspace,authorizePath};
  const source=createTeamSourceTools(deps),list=createTeamSourceList(deps);
+ if(writer)source.read=createTeamWorktreeRead({...deps,writer});
  const patch=writer?createTeamSourcePatch({...deps,withWriteLease:writer.withWriteLease,readFile:writer.readFile,compareAndWrite:writer.compareAndWrite}):null;
  const workspaceStatus=async(principal,{scope})=>{
   const lease=await authorize(principal,scope);
