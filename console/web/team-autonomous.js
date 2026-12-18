@@ -22,7 +22,7 @@ async function refresh(){
  const p=$('#project').value.trim();const b=await api('board');if(p!==$('#project').value.trim())throw Error('项目已改变，请刷新');board=b;boardProject=p;
  $('#currentName').textContent=$('#project').selectedOptions[0].textContent;
  $('#summary').textContent=(b.members.length?b.members.length+' 名员工':'未组建团队')+' · '+b.tasks.length+' 项任务';
- $('#projectType').textContent=b.projectType??'development';fillRoles('#role',b.roles??[]);fillRoles('#taskRole',b.roles??[]);loadProfile();render('#roles',b.roles,r=>r.role+' · '+r.label);
+ $('#projectType').textContent=b.projectType??'development';fillRoles('#role',b.roles??[]);loadProfile();render('#roles',b.roles,r=>r.role+' · '+r.label);
  render('#grantInventory',b.capabilityGrants,g=>[g.kind,g.subject,'r'+g.revision,g.capabilities.join(', ')||'已撤销'].join(' · '));fillGrantSubjects();
  render('#skillInventory',b.skills,s=>[s.id,s.version,s.active?'已启用':'未启用'].join(' · '));
  fillRoles('#bindMemberId',(b.members??[]).filter(m=>['unbound','idle'].includes(m.state)&&!m.task_id).map(m=>({role:m.id,label:m.name+' / g'+m.generation})));
@@ -37,7 +37,7 @@ async function refresh(){
  render('#staffingRequests',b.staffingRequests,r=>[memberName(r.requester),r.role,'×'+r.count,r.state,r.reason].join(' · '));
  fillRoles('#staffingId',(b.staffingRequests??[]).filter(r=>r.state==='pending').map(r=>({role:r.id,label:r.role+' ×'+r.count})));
  render('#messageWaits',b.messageWaits,w=>[memberName(w.waiter),'→',memberName(w.recipient),w.state,new Date(w.deadline).toLocaleString()].join(' · '));
- render('#tasks',b.tasks,t=>[t.title,t.state,'r'+t.revision].join(' · '));
+ renderTaskBoard(b);renderLeader(b);render('#teamHistoryRows',(b.tasks??[]).filter(t=>['completed','review','running'].includes(t.state)),t=>t.title+' · '+(taskLabels[t.state]??t.state));
  render('#recovery',b.recoveryRequired,d=>[d.taskId,d.memberId,d.state,d.dispatchId].join(' · '));
  render('#workspaces',b.workspaces,w=>[w.branch,w.state,w.task_id].join(' · '));
 }
@@ -51,7 +51,6 @@ async function run(fn,quiet=false){
 }
 $('#refresh').onclick=()=>run(async()=>{await refreshTalent();await refresh();});
 for(const action of ['start','stop','tick'])$('#'+action).onclick=()=>run(async()=>{await api(action);await refresh();});
-$('#createTask').onclick=()=>run(async()=>{await api('createTask',{task:{title:$('#title').value.trim(),requirements:$('#requirements').value.trim(),acceptance:lines($('#acceptance').value),requiredRole:$('#taskRole').value}});await refresh();});
 
 $('#role').onchange=loadProfile;
 $('#registerType').onclick=()=>run(async()=>{await api('registerProjectType',{type:$('#type').value.trim()});await refresh();});
@@ -209,6 +208,25 @@ function renderEmployeeChat(body,m){
  };
  void load();
 }
+const taskLabels={ready:'待处理',assigned:'已分配',running:'进行中',review:'待验收',completed:'已完成',blocked:'阻塞',cancelled:'已取消'};
+function renderTaskBoard(b){
+ const metrics=$('#taskMetrics'),root=$('#tasks');metrics.replaceChildren();root.replaceChildren();
+ for(const [label,states] of [['待处理',['ready','assigned']],['进行中',['running']],['待验收',['review']],['已完成',['completed']]]){
+  const card=node('article',undefined,'team-metric');card.append(node('small',label),node('strong',String(b.tasks.filter(t=>states.includes(t.state)).length)));metrics.append(card);
+ }
+ for(const t of b.tasks){
+  const card=node('details',undefined,'team-task-card'),head=node('summary'),owner=b.members.find(m=>m.task_id===t.id);
+  head.append(node('strong',t.title),node('span',taskLabels[t.state]??t.state,'pill'));card.append(head);
+  const line=node('div',undefined,'team-task-owner');if(owner)line.append(employeeAvatar(owner.role),node('span',owner.name));else line.append(node('small','暂无当前负责人'));
+  card.append(line,node('p','需求：'+(t.requirements??'暂无')),node('p','验收标准：'+(Array.isArray(t.acceptance)?t.acceptance.join('；'):'暂无')),node('small','版本 '+t.revision));root.append(card);
+ }
+ if(!root.childElementCount)root.append(node('p','暂无任务。请先与 Leader 沟通项目目标。'));
+}
+function renderLeader(b){
+ const root=$('#leaderIdentity'),lead=b.members.find(m=>m.role==='lead');root.replaceChildren(employeeAvatar('lead'),node('strong',lead?.name??'尚未招聘 Leader'),node('small',lead?(memberState[lead.state]??lead.state):'请先组建项目团队'));
+}
+$('#teamMessages').onclick=()=>{$('#teamMessagePanel').hidden=false;$('#teamHistoryPanel').hidden=true;};
+$('#teamHistory').onclick=()=>{$('#teamMessagePanel').hidden=true;$('#teamHistoryPanel').hidden=false;};
 function renderMembers(b){
  const root=$('#members');root.className='talent-grid';root.replaceChildren();
  for(const m of b.members??[]){
