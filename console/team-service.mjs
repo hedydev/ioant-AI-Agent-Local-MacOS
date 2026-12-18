@@ -1,3 +1,4 @@
+import {createTeamWaitEscalation} from './team-wait-escalation.mjs';
 import {openTeamMessageWaits} from './team-message-waits.mjs';
 import {createTeamMessageScheduler} from './team-message-scheduler.mjs';
 import {createTeamMessageDelivery} from './team-message-delivery.mjs';
@@ -53,6 +54,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const mailbox=open(openTeamMailbox,'mailbox',{members});
   const execution=open(openEmployeeExecution,'employee-execution');
   const waits=open(openTeamMessageWaits,'message-waits',{members,mailbox});
+  const waitEscalation=createTeamWaitEscalation({waits,members,organization,mailbox,events});
   const stores={waits,execution,organization,mailbox,grants,logical,skills,roleProfiles,projectTypes,members,tasks,dispatches,events,workspaces,reviews};
   const bridge=createTeamChatBridge({providers,resolveSession:s=>adapters.resolveSession(s,stores)});
   const responseEnabled=typeof adapters.verifyResponseCompletion==='function';
@@ -92,6 +94,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   });
   // Dispatch notifications are informational for this consumer only.
   for(const state of ['reserved','sending','acknowledged','uncertain','settled','cancelled','manual_required'])handlers.set('dispatch.'+state,async()=>({verified:true}));
+  handlers.set('communication.wait_timeout',async()=>({verified:true}));
   const consumer=createTeamEventConsumer({events,handlers});
   const snapshot=async projectKey=>{
    const policy=await adapters.policy(projectKey);
@@ -102,6 +105,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    if(dispatches.unsettled(projectKey).some(d=>['reserved','sending','uncertain'].includes(d.state)))return {paused:true};
    waits.reconcile(projectKey);
    waits.expire(projectKey);
+   if(policy.paused!==true)waitEscalation.tick(projectKey);
    if(policy.paused!==true&&messageScheduler)await messageScheduler.tick(projectKey,{maxAttempts:4});
    return {tasks:tasks.list(projectKey),members:members.list(projectKey).filter(m=>!execution.active(projectKey,m.id)&&!waits.list(projectKey).some(w=>w.waiter===m.id&&w.generation===m.generation&&w.state==='waiting')),health:await adapters.health(projectKey,stores),paused:policy.paused===true,maxParallel:policy.maxParallel??4};
   };
