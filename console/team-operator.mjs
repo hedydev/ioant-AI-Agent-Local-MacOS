@@ -4,6 +4,13 @@ export function createTeamOperator({service,authorize}={}){
  return async function execute(principal,request){
   if(!request||typeof request!=='object'||Array.isArray(request))throw new Error('invalid_operator_request');
   const {projectKey,action}=request;
+  if(action==='dashboard'){
+   if(Object.keys(request).some(k=>k!=='action'))throw Error('invalid_operator_action');
+   const projects=await service.listProjects();const rows=[];
+   for(const p of projects){if(await authorize(principal,{projectKey:p.projectKey,action:'board'})!==true)continue;
+    try{const b=await service.board(p.projectKey);rows.push({...p,members:b.members.map(m=>({name:m.name,role:m.role,state:m.state})),tasks:b.tasks.map(t=>({title:t.title,state:t.state})),scheduler:b.scheduler??null});}catch{rows.push({...p,unavailable:true});}}
+   return {projects:rows,observedAt:Date.now()};
+  }
   if(typeof projectKey!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(projectKey))throw new Error('invalid_project');
   const fields={decideStaffing:['id','approve'],reconcileResponse:['id','receipt'],reconcileMessageResponse:['id','receipt'],addReportingRelationship:['relationship'],removeReportingRelationship:['relationship'],saveCapabilityGrant:['grant'],registerSkill:['id','version','content'],approveSkill:['id','version'],saveRoleProfile:['role','profile'],registerProjectType:['type'],registerRole:['role','label'],board:[],start:[],stop:[],tick:[],reconcile:['dispatchId','receipt'],createMember:['name','role'],createTask:['task'],bindMember:['memberId','sessionKey','expectedGeneration']};
   if(!Object.hasOwn(fields,action)||Object.keys(request).some(k=>!['projectKey','action',...fields[action]].includes(k)))throw new Error('invalid_operator_action');
