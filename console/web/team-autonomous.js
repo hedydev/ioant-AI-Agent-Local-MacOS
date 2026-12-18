@@ -98,6 +98,29 @@ for(const [id,approve] of [['approveStaffing',true],['rejectStaffing',false]])$(
 function showView(){const links=[...document.querySelectorAll('[data-view]')];const active=links.find(a=>a.dataset.view===location.hash.slice(1))??links[0];if(!active)return;for(const a of links){if(a===active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}$('#viewTitle').textContent=active.textContent;for(const panel of document.querySelectorAll('[data-panel]'))panel.hidden=!panel.dataset.panel.split(' ').includes(active.dataset.view);}
 window.addEventListener('hashchange',showView);showView();
 
-async function refreshDashboard(){const d=await api('dashboard');const projects=d.projects??[];const picker=$('#project'),old=picker.value;picker.replaceChildren(new Option('请选择项目',''));for(const p of projects)picker.add(new Option(p.label??p.projectKey,p.projectKey));if(projects.some(p=>p.projectKey===old))picker.value=old;else clearProject();render('#dashboardProjects',projects,p=>p.unavailable?(p.label??p.projectKey)+' · '+(p.teamState==='not_connected'?'团队服务未连接':'状态不可用'):(p.label??p.projectKey)+' · 员工 '+p.members.length+'（工作中 '+p.members.filter(m=>m.state==='working').length+'） · 任务 '+p.tasks.filter(t=>t.state==='completed').length+'/'+p.tasks.length+' 已完成 · '+(p.scheduler?.automatic?'调度运行中':'调度未运行')+'\n'+p.tasks.filter(t=>!['completed','cancelled'].includes(t.state)).map(t=>t.title+' / '+t.state).join('\n'));}
+const iconPaths={dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',overview:'M3 10l9-7 9 7v11H3z M9 21v-8h6v8',tasks:'M9 6h12 M9 12h12 M9 18h12 M3 6h2 M3 12h2 M3 18h2',people:'M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 4a4 4 0 0 1 0 7 M20 21v-2a4 4 0 0 0-3-4',organization:'M9 3h6v6H9z M3 15h6v6H3z M15 15h6v6h-6z M12 9v3H6v3 M12 12h6v3',messages:'M3 4h18v13H9l-6 4z',settings:'M4 7h16 M4 17h16 M8 4v6 M16 14v6',permissions:'M12 3l8 4v6c0 4-8 8-8 8s-8-4-8-8V7z M9 12l2 2 4-4',runtime:'M3 12h4l3-7 4 14 3-7h4'};
+function navIcon(name){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','nav-icon');svg.setAttribute('aria-hidden','true');p.setAttribute('d',iconPaths[name]??iconPaths.dashboard);p.setAttribute('fill','none');p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','1.6');p.setAttribute('stroke-linecap','round');p.setAttribute('stroke-linejoin','round');svg.append(p);return svg;}
+for(const a of document.querySelectorAll('[data-view]'))a.prepend(navIcon(a.dataset.view));
+function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
+async function refreshDashboard(){
+ const d=await api('dashboard'),projects=d.projects??[],picker=$('#project'),old=picker.value;
+ picker.replaceChildren(new Option('请选择项目',''));for(const p of projects)picker.add(new Option(p.label??p.projectKey,p.projectKey));
+ if(projects.some(p=>p.projectKey===old))picker.value=old;else clearProject();
+ const available=projects.filter(p=>!p.unavailable),members=available.flatMap(p=>p.members??[]),metrics=$('#dashboardMetrics');
+ metrics.replaceChildren();
+ for(const [label,value,icon] of [['项目总数',projects.length,'dashboard'],['AI 员工',available.length?members.length:'—','people'],['正在工作',available.length?members.filter(m=>m.state==='working').length:'—','runtime'],['状态不可用',projects.length-available.length,'permissions']]){
+ const card=node('div',undefined,'dash-metric'),head=node('div',label,'metric-label');head.append(navIcon(icon));card.append(head,node('strong',String(value)));metrics.append(card);}
+ const list=$('#dashboardProjects');list.replaceChildren();
+ for(const p of projects){const card=node('button',undefined,'dash-project');card.type='button';const title=node('strong',p.label??p.projectKey);card.append(title);
+ if(p.unavailable)card.append(node('small',p.teamState==='not_connected'?'团队服务未连接':'状态不可用'));
+ else {const tasks=(p.tasks??[]).filter(t=>t.state!=='cancelled'),staff=p.members??[],done=tasks.filter(t=>t.state==='completed').length;
+ card.append(node('small',staff.length?(p.scheduler?.automatic?'调度运行中':'调度未运行'):'未组建团队'));
+ const active=tasks.filter(t=>!['completed','ready'].includes(t.state));card.append(node('span',active[0]?.title??'暂无进行中的任务'));
+ if(tasks.length){const progress=node('progress');progress.max=tasks.length;progress.value=done;progress.setAttribute('aria-label','任务完成进度');card.append(progress,node('small','已完成 '+done+' / '+tasks.length+' 项任务'));}else card.append(node('small','暂无任务'));
+ card.append(node('small',staff.length+' 名员工 · '+staff.filter(m=>m.state==='working').length+' 人工作中'));}
+ card.onclick=()=>{if(busy)return;picker.value=p.projectKey;clearProject();location.hash='overview';run(refresh);};list.append(card);}
+ if(!projects.length)list.append(node('p','暂无已注册项目'));
+ $('#dashboardUpdated').textContent='最近更新：'+new Date(d.observedAt??Date.now()).toLocaleTimeString();
+}
 function clearProject(){board=null;boardProject=null;for(const panel of document.querySelectorAll('[data-panel]:not([data-panel="dashboard"])')){for(const input of panel.querySelectorAll('input,textarea'))input.value=input.id==='type'?'development':'';for(const select of panel.querySelectorAll('select'))if(select.id!=='grantKind')select.replaceChildren();for(const div of panel.querySelectorAll('div[id]'))div.replaceChildren();}$('#schedulerState').textContent='';$('#responseMode').textContent='';$('#projectType').textContent='';}
-$('#project').onchange=()=>{clearProject();if($('#project').value)run(refresh);};$('#refreshDashboard').onclick=()=>run(refreshDashboard);run(refreshDashboard);
+$('#project').onchange=()=>{clearProject();if($('#project').value)run(refresh);};$('#refreshDashboard').onclick=()=>run(refreshDashboard);run(refreshDashboard);setInterval(()=>{if(!busy&&!document.hidden&&(!location.hash||location.hash==='#dashboard'))run(refreshDashboard);},15000);
