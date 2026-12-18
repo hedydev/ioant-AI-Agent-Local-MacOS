@@ -232,6 +232,11 @@ function renderTeamActivity(b){
  const selected=b.members.find(m=>m.id===selectedTeamMember);
  $('#teamSelection').textContent=selected?'当前员工：'+selected.name:'全部员工';
  const name=id=>b.members.find(m=>m.id===id)?.name??id;
+ const messages=$('#teamMessageRows');messages.replaceChildren();
+ for(const m of (b.recentMessages??[]).filter(m=>!selected||m.sender===selected.id||m.recipient===selected.id)){
+  const row=node('article',undefined,'team-message-row'),info=node('div');info.append(node('strong',name(m.sender)+' → '+name(m.recipient)),node('small',m.type+' · '+new Date(m.created_at).toLocaleString()));row.append(employeeAvatar(b.members.find(e=>e.id===m.sender)?.role),info,node('span',m.ack_at?'已确认':'待确认','pill'));messages.append(row);
+ }
+ if(!messages.childElementCount)messages.append(node('p','暂无通信记录'));
  render('#messageWaits',(b.messageWaits??[]).filter(w=>!selected||w.waiter===selected.id||w.recipient===selected.id),w=>[name(w.waiter),'→',name(w.recipient),w.state,new Date(w.deadline).toLocaleString()].join(' · '));
  render('#teamHistoryRows',(b.tasks??[]).filter(t=>['completed','review','running'].includes(t.state)&&(!selected||t.id===selected.task_id)),t=>t.title+' · '+(taskLabels[t.state]??t.state));
 }
