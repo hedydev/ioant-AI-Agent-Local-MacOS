@@ -1,9 +1,15 @@
 // Transport must authenticate the operator independently of request content.
-export function createTeamOperator({service,authorize,projectLabels=new Map()}={}){
+export function createTeamOperator({service,authorize,projectLabels=new Map(),talentCatalog,authorizeTalent}={}){
  if(!service||typeof authorize!=='function')throw new Error('operator_dependencies_required');
  return async function execute(principal,request){
   if(!request||typeof request!=='object'||Array.isArray(request))throw new Error('invalid_operator_request');
   const {projectKey,action}=request;
+  if(['talentCatalog','saveTalent'].includes(action)){
+   const fields=action==='talentCatalog'?['action']:['action','template'];
+   if(Object.keys(request).some(k=>!fields.includes(k)))throw Error('invalid_operator_action');
+   if(!talentCatalog||typeof authorizeTalent!=='function'||await authorizeTalent(principal,{action})!==true)throw Error('operator_access_denied');
+   return action==='talentCatalog'?{templates:talentCatalog.list()}:talentCatalog.save(request.template);
+  }
   if(action==='dashboard'){
    if(Object.keys(request).some(k=>k!=='action'))throw Error('invalid_operator_action');
    const projects=await service.listProjects();const rows=[];
@@ -12,7 +18,7 @@ export function createTeamOperator({service,authorize,projectLabels=new Map()}={
    return {projects:rows,observedAt:Date.now()};
   }
   if(typeof projectKey!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(projectKey))throw new Error('invalid_project');
-  const fields={decideStaffing:['id','approve'],reconcileResponse:['id','receipt'],reconcileMessageResponse:['id','receipt'],addReportingRelationship:['relationship'],removeReportingRelationship:['relationship'],saveCapabilityGrant:['grant'],registerSkill:['id','version','content'],approveSkill:['id','version'],saveRoleProfile:['role','profile'],registerProjectType:['type'],registerRole:['role','label'],board:[],start:[],stop:[],tick:[],reconcile:['dispatchId','receipt'],createMember:['name','role'],createTask:['task'],bindMember:['memberId','sessionKey','expectedGeneration']};
+  const fields={decideStaffing:['id','approve'],reconcileResponse:['id','receipt'],reconcileMessageResponse:['id','receipt'],addReportingRelationship:['relationship'],removeReportingRelationship:['relationship'],saveCapabilityGrant:['grant'],registerSkill:['id','version','content'],approveSkill:['id','version'],saveRoleProfile:['role','profile'],registerProjectType:['type'],registerRole:['role','label'],board:[],start:[],stop:[],tick:[],reconcile:['dispatchId','receipt'],recruitTalent:['role','revision','name','provisionId'],createMember:['name','role'],createTask:['task'],bindMember:['memberId','sessionKey','expectedGeneration']};
   if(!Object.hasOwn(fields,action)||Object.keys(request).some(k=>!['projectKey','action',...fields[action]].includes(k)))throw new Error('invalid_operator_action');
   if(await authorize(principal,{projectKey,action})!==true)throw new Error('operator_access_denied');
   if(action==='board'){
@@ -28,6 +34,14 @@ export function createTeamOperator({service,authorize,projectLabels=new Map()}={
   if(action==='saveRoleProfile')return service.saveRoleProfile(projectKey,request.role,request.profile);
   if(action==='registerProjectType')return service.registerProjectType(projectKey,request.type);
   if(action==='registerRole')return service.registerRole(projectKey,{role:request.role,label:request.label});
+  if(action==='recruitTalent'){
+   if(!talentCatalog||typeof authorizeTalent!=='function'||await authorizeTalent(principal,{action:'talentCatalog'})!==true)throw Error('operator_access_denied');
+   if(typeof request.provisionId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(request.provisionId))throw Error('invalid_provision_id');
+   if(typeof request.role!=='string'||!/^[a-z][a-z0-9_-]{0,63}$/.test(request.role))throw Error('invalid_talent_template');
+   const template=talentCatalog.get(request.role);
+   if(!template||template.revision!==request.revision)throw Error('stale_talent_template');
+   return service.recruitTalent(projectKey,{template,name:request.name,provisionId:request.provisionId});
+  }
   if(action==='createMember')return service.createMember(projectKey,{name:request.name,role:request.role});
   if(action==='bindMember')return service.bindMember(projectKey,{memberId:request.memberId,sessionKey:request.sessionKey,expectedGeneration:request.expectedGeneration});
   if(action==='createTask')return service.createTask(projectKey,request.task);
@@ -38,3 +52,4 @@ export function createTeamOperator({service,authorize,projectLabels=new Map()}={
   return await service[action](projectKey)??{ok:true};
  };
 }
+

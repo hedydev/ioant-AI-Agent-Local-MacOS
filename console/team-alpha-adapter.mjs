@@ -9,8 +9,10 @@ export async function createTeamConfiguration(){
  const allowed=p=>projects.has(p);
  const denied=async()=>{throw Error('alpha_execution_disabled');};
  return {dataRoot:join(root,'team-data'),workspaceRoot:join(root,'team-workspaces'),providers:new Map(),
+  authorizeTalent:async principal=>principal?.kind==='local-console',
   authorizeOperator:async(principal,{projectKey,action})=>principal?.kind==='local-console'&&allowed(projectKey)&&!['start','tick','bindMember','reconcile','reconcileResponse','reconcileMessageResponse'].includes(action),
   adapters:{policy:async p=>({authorized:allowed(p),paused:true,requireV1Readiness:true,requireOnboarding:true}),resolveSession:async()=>null,resolveRepository:denied,resolveBase:denied,acquireLeases:denied,verifyLeases:async()=>false,buildContext:denied,health:async()=>[],verifyTaskEvidence:async()=>false,withSettlementLock:denied,verifyAcceptance:async()=>false,revokeTaskAccess:async()=>false},
   initialProjects:[...projects.values()]
  };
 }
+
