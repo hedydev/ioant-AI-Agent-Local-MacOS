@@ -188,6 +188,25 @@ function renderEmployeeChat(body,m){
  url.type='url';url.placeholder='https://chatgpt.com/g/…/c/…';url.setAttribute('aria-label','员工 ChatGPT 会话链接');
  save.type='button';save.disabled=true;
  if(m.state==='unbound'){section.append(url,save,node('small','登记不代表身份验证或入职。自动分配尚未启用。'));}
+ const verification=node('div'),profile=node('select'),refreshProfiles=node('button','刷新可用账号'),verify=node('button','核查会话'),verificationStatus=node('p');
+ profile.setAttribute('aria-label','员工 Provider 账号');refreshProfiles.type=verify.type='button';verify.disabled=true;verification.hidden=true;
+ verification.append(node('small','Provider 账号'),profile,refreshProfiles,verify,verificationStatus);section.append(verification);
+ let enrolled=null;
+ refreshProfiles.onclick=async()=>{
+  if(!current()||refreshProfiles.disabled)return;
+  refreshProfiles.disabled=true;verify.disabled=true;
+  try{const result=await api('listChatDockProfiles');if(!current())return;profile.replaceChildren();const empty=node('option','请选择已授权账号');empty.value='';profile.append(empty);for(const p of result.profiles){const opt=node('option',p.name);opt.value=p.id;profile.append(opt);}verificationStatus.textContent=result.profiles.length?'选择账号后核查会话':'暂无可用账号，请在 ChatDock 登录并启动会话。';}
+  catch{if(current())verificationStatus.textContent='账号查询失败，请检查 Provider 连接。';}
+  finally{if(current())refreshProfiles.disabled=false;}
+ };
+ profile.onchange=()=>{verify.disabled=!profile.value||!enrolled;verificationStatus.textContent='待核查';};
+ verify.onclick=async()=>{
+  if(!current()||verify.disabled||!enrolled)return;
+  verify.disabled=profile.disabled=refreshProfiles.disabled=true;
+  try{const result=await api('inspectEmployeeChat',{chatId:enrolled.chatId,accountId:profile.value});if(current())verificationStatus.textContent=result.verified?'会话归属已验证 · '+({idle:'空闲',busy:'忙碌',unknown:'活动状态未知'}[result.activity]??'未知')+' · 尚未激活员工绑定':'核查未通过 · '+(result.reason??'无法确认身份');}
+  catch{if(current())verificationStatus.textContent='核查失败，请重新检查账号及项目关联。';}
+  finally{if(current()){profile.disabled=refreshProfiles.disabled=false;verify.disabled=!profile.value;}}
+ };
  body.append(section);
  const current=()=>boardProject===projectKey&&$('#project').value===projectKey&&section.isConnected;
  async function load(){
@@ -197,13 +216,14 @@ function renderEmployeeChat(body,m){
    else{mapping.open=true;mappingStatus.textContent='请先关联项目，再登记员工会话。';}
    const row=rows.find(c=>c.memberId===m.id&&c.generation===(m.state==='unbound'?m.generation+1:m.generation));
    status.textContent=row?row.desiredTitle+' · '+(row.state==='pending_verification'?'待身份验证':row.state):'尚未登记会话';
+   enrolled=row??null;verification.hidden=!row||m.state!=='unbound';if(!verification.hidden)await refreshProfiles.onclick();
    save.disabled=!configured||!!row||m.state!=='unbound';url.disabled=!configured||!!row;
   }catch(e){if(current())status.textContent='查询失败：'+e.message;}
  }
  save.onclick=async()=>{
   if(!current()||busy||save.disabled)return;
   save.disabled=true;
-  try{const result=await api('prepareEmployeeChat',{memberId:m.id,url:url.value.trim(),expectedGeneration:m.generation});if(current()){status.textContent=result.desiredTitle+' · 待身份验证';url.disabled=true;}}
+  try{const result=await api('prepareEmployeeChat',{memberId:m.id,url:url.value.trim(),expectedGeneration:m.generation});if(current()){status.textContent=result.desiredTitle+' · 待身份验证';url.disabled=true;await load();}}
   catch(e){if(current()){status.textContent='登记失败：'+e.message;save.disabled=false;}}
  };
  void load();
@@ -227,7 +247,7 @@ function renderTaskBoard(b){
 }
 $('#checkChatDock').onclick=()=>run(async()=>{
  const result=await api('chatdockStatus');
- $('#chatDockStatus').textContent=!result.configured?'未配置 Provider Token':result.reachable?'已连接 · 运行状态接口可访问':'已配置 · 连接或授权检查失败';
+ $('#chatDockStatus').textContent=!result.configured?'未配置 Provider Token':result.reachable?(result.compatible?(result.ready?'已连接 · Provider v1.1 就绪':'已连接 · 等待授权账号就绪'):'已连接 · Provider 版本不兼容'):'已配置 · 连接或授权检查失败';
 });
 function renderKnowledge(b){
  const root=$('#knowledgeCards');root.replaceChildren();
