@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {inspectProviderRuntime,inspectProviderJob,inspectProviderActivity,verifyChatDockMembership} from '../console/team-chatdock-verification.mjs';
+import {inspectProviderRuntime,inspectProviderJob,inspectProviderActivity,inspectProviderModel,verifyChatDockMembership} from '../console/team-chatdock-verification.mjs';
 const scope={accountId:'a',projectId:'p',conversationId:'c',requestId:'r'};
 const runtime={protocolVersion:13,providerApiVersion:'1.1',ready:true};
 test('completion requires exact scope and positive final evidence',()=>{
@@ -22,4 +22,13 @@ test('membership requires authorized profile and exact paginated project',async(
  assert.equal((await verifyChatDockMembership(client,scope,1)).reason,'page_limit');
  assert.equal((await verifyChatDockMembership({...client,projectConversations:async()=>({projectId:'p',conversations:[],cursor:'0'})},scope)).reason,'cursor_cycle');
  assert.equal((await verifyChatDockMembership({...client,accounts:async()=>({accounts:[]})},scope)).reason,'profile_not_ready');
+});
+
+test('Instant capability is not proof of model execution',()=>{
+ assert.equal(inspectProviderRuntime(runtime).instantSelectionSupported,false);
+ assert.equal(inspectProviderRuntime({...runtime,capabilities:{modelModeSelection:true,modelModes:['instant']}}).instantSelectionSupported,true);
+ const job={...scope,id:'j',projectVerified:true,status:'complete',submitted:true,completionVerified:true,userMessageId:'u',assistantMessageId:'v',model:{requestedMode:'instant',selectedMode:'instant',verified:true}};
+ assert.deepEqual(inspectProviderModel({job},scope),{state:'instant_picker_verified',pickerVerified:true,actualModelSlug:null});
+ assert.equal(inspectProviderModel({job:{...job,model:{...job.model,verified:false}}},scope).pickerVerified,false);
+ assert.equal(inspectProviderModel({job:{...job,requestId:'other'}},scope).state,'unknown');
 });
