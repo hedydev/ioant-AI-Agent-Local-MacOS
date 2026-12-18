@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createConsoleServer} from '../console/http-server.mjs';
+import {createServer} from 'node:net';
+test('team Console serves assets and protects operator endpoint',async()=>{
+ const probe=createServer();
+ await new Promise((resolve,reject)=>{probe.once('error',reject);probe.listen(0,'127.0.0.1',resolve);});
+ const port=probe.address().port;
+ await new Promise(resolve=>probe.close(resolve));
+ const token='test-token',origin='http://127.0.0.1:'+port;
+ let calls=0;
+ const {server}=createConsoleServer({diagnostics:{record(){}}},{port,token,team:true,teamOperator:async request=>{calls++;return {state:'ok',request};}});
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});
+ try{
+ const page=await fetch(origin+'/autonomous');assert.equal(page.status,200);assert.match(await page.text(),/schedulerState/);
+ const js=await fetch(origin+'/team-autonomous.js');assert.equal(js.status,200);
+ const post=headers=>fetch(origin+'/api/team/operator',{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify({action:'board',projectKey:'fixture'})});
+ assert.equal((await post({})).status,403);
+ assert.equal((await post({'x-console-token':token,origin:'https://example.invalid'})).status,403);
+ assert.equal(calls,0);
+ const ok=await post({'x-console-token':token,origin});assert.equal(ok.status,200);assert.equal((await ok.json()).state,'ok');assert.equal(calls,1);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});
