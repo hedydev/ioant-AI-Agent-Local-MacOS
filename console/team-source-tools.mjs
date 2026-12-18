@@ -1,4 +1,5 @@
 import {executionCommand,GIT_ARGS} from '../integrations/chatgpt-openclaw/project-execution-command.mjs';
+import {createHash} from 'node:crypto';
 import {realpath} from 'node:fs/promises';
 import {redactExecutionOutput} from '../integrations/chatgpt-openclaw/project-execution-command.mjs';
 export function createTeamSourceTools({authorize,inspectWorkspace,authorizePath,run=executionCommand}={}){
@@ -23,6 +24,6 @@ export function createTeamSourceTools({authorize,inspectWorkspace,authorizePath,
   if(!result.ok||result.truncated||result.processGroupAbsent!==true||result.stdout.includes('\0'))throw Error('source_read_failed');
   await authorize(principal,scope);
   const source=redactExecutionOutput(result.stdout);
-  return {path,commit:expectedCommit,offset,content:source.slice(offset,offset+limit),nextOffset:offset+limit<source.length?offset+limit:null};
+  return {path,commit:expectedCommit,sourceDigest:source===result.stdout?createHash('sha256').update(result.stdout).digest('hex'):null,redacted:source!==result.stdout,offset,content:source.slice(offset,offset+limit),nextOffset:offset+limit<source.length?offset+limit:null};
  }};
 }
