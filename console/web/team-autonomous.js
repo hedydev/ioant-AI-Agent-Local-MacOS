@@ -261,21 +261,32 @@ function renderKnowledge(b){
 }
 function renderOrganization(b){
  const root=$('#organization');root.replaceChildren();
- const members=b.members??[],edges=b.organization??[],lead=members.find(m=>m.role==='lead');
+ const members=b.members??[],edges=b.organization??[],byId=new Map(members.map(m=>[m.id,m]));
  const owner=node('div',undefined,'org-owner');owner.append(node('strong','Product Owner'),node('small','项目目标与决策'));root.append(owner);
- const grid=node('div',undefined,'org-grid');
- for(const m of [...members].sort((a,b)=>Number(b.role==='lead')-Number(a.role==='lead'))){
-  const card=node('article',undefined,'org-card'),head=node('div',undefined,'org-head');
-  head.append(employeeAvatar(m.role),node('strong',m.name));card.append(head,node('small',m.role));
-  for(const [label,related] of [['上级',edges.filter(e=>e.subordinate===m.id).map(e=>e.superior)],['下级',edges.filter(e=>e.superior===m.id).map(e=>e.subordinate)]]){
-   const line=node('div',undefined,'org-relation');line.append(node('small',label),node('span',related.map(id=>members.find(x=>x.id===id)?.name??id).join('、')||'未配置'));card.append(line);
-  }
-  grid.append(card);
+ const parent=new Map();
+ for(const m of members){
+  const e=edges.find(e=>e.subordinate===m.id&&e.kind==='reporting'&&e.scope==='project'&&byId.has(e.superior));
+  if(e)parent.set(m.id,e.superior);
  }
+ const rendered=new Set();
+ function branch(m){
+  rendered.add(m.id);
+  const group=node('div',undefined,'org-branch'),card=node('article',undefined,'org-card'),head=node('div',undefined,'org-head');
+  head.append(employeeAvatar(m.role),node('strong',m.name));card.append(head,node('small',m.role));
+  const direct=parent.get(m.id);
+  for(const [label,names] of [['直属上级',[direct?byId.get(direct).name:'Product Owner']],['直属下级',members.filter(x=>parent.get(x.id)===m.id).map(x=>x.name)],['其他汇报',edges.filter(e=>e.subordinate===m.id&&!(e.kind==='reporting'&&e.scope==='project')).map(e=>byId.get(e.superior)?.name??e.superior)]]){
+   const line=node('div',undefined,'org-relation');line.append(node('small',label),node('span',names.join('、')||'—'));card.append(line);
+  }
+  group.append(card);
+  const children=members.filter(x=>parent.get(x.id)===m.id&&!rendered.has(x.id));
+  if(children.length){const grid=node('div',undefined,'org-grid org-children');for(const child of children)if(!rendered.has(child.id))grid.append(branch(child));group.append(grid);}
+  return group;
+ }
+ const grid=node('div',undefined,'org-grid org-children');
+ for(const m of [...members].sort((a,b)=>Number(b.role==='lead')-Number(a.role==='lead')))if(!parent.has(m.id)&&!rendered.has(m.id))grid.append(branch(m));
+ for(const m of members)if(!rendered.has(m.id))grid.append(branch(m));
  root.append(grid);
- if(!lead)root.append(node('p','尚未招聘 Leader'));
- if(!edges.length)root.append(node('p','尚未配置员工汇报关系。'));
- else{const list=node('div',undefined,'org-edges');for(const e of edges){const name=id=>members.find(m=>m.id===id)?.name??id;list.append(node('p',name(e.superior)+' → '+name(e.subordinate)+' · '+e.kind+' · '+e.scope));}root.append(list);}
+ if(!members.some(m=>m.role==='lead'))root.append(node('p','尚未招聘 Leader'));
 }
 function renderOverview(b){
  const root=$('#overviewMetrics');root.replaceChildren();
