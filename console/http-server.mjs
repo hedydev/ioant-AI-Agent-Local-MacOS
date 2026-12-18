@@ -18,7 +18,7 @@ const TYPES={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8'
 async function jsonBody(req,limit=4096){let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>limit)throw Error('request_too_large');}try{const data=text?JSON.parse(text):{};if(!data||typeof data!=='object'||Array.isArray(data))throw Error();return data;}catch{throw Error('invalid_json');}}
 function equal(a,b){return typeof a==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));}
 export function createConsoleServer(service,{port=18489,token=randomBytes(32).toString('hex'),report=activityReport,remove=removeProject,archive=archiveHistory,history=executionHistoryPage,chat,team=false,teamOperator,awsScheduling=false}={}){
- const assets=team?{'/':'team.html','/team.css':'team.css','/team.js':'team.js'}:chat?{'/':'workbench.html','/answer.js':'answer.js','/marked.js':'marked.js','/workbench.js':'workbench.js','/workbench.css':'workbench.css'}:ASSETS;
+ const assets=team?{'/':'team.html','/team.css':'team.css','/team.js':'team.js','/autonomous':'team-autonomous.html','/team-autonomous.js':'team-autonomous.js'}:chat?{'/':'workbench.html','/answer.js':'answer.js','/marked.js':'marked.js','/workbench.js':'workbench.js','/workbench.css':'workbench.css'}:ASSETS;
  const awsTimer=awsScheduling?startAwsRefresh():null;
  let origin='http://127.0.0.1:'+port;
  const server=createServer(async(req,res)=>{
@@ -31,7 +31,7 @@ export function createConsoleServer(service,{port=18489,token=randomBytes(32).to
    const url=new URL(req.url,origin),path=url.pathname;
    if(req.method==='GET'&&Object.hasOwn(assets,path)){
     let body=await readFile(fileURLToPath(new URL('./web/'+assets[path],import.meta.url)),'utf8');
-    if(path==='/'||path==='/servers'||path==='/team')body=body.replace('{{CONSOLE_TOKEN}}',token);
+    if(path==='/'||path==='/servers'||path==='/team'||path==='/autonomous')body=body.replace('{{CONSOLE_TOKEN}}',token);
     return reply(200,body,{'content-type':TYPES[assets[path].split('.').at(-1)]});
    }
    if(!path.startsWith('/api/'))return reply(404,{state:'not_found'});
