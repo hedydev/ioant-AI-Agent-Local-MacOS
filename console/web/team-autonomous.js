@@ -5,7 +5,7 @@ function fillRoles(id,roles){const el=$(id),old=el.value;el.replaceChildren();fo
 function loadProfile(){const p=board?.roleProfiles?.find(p=>p.role===$('#role').value);$('#responsibilities').value=p?.responsibilities??'';$('#skills').value=(p?.skills??[]).join('\n');$('#capabilities').value=(p?.requestedCapabilities??[]).join('\n');}
 async function api(action,fields={}){
  const projectKey=$('#project').value.trim();
- const global=['dashboard','talentCatalog','saveTalent'].includes(action);
+ const global=['dashboard','talentCatalog','saveTalent','teamTemplates','saveTeamTemplate'].includes(action);
  if(!global&&!projectKey)throw Error('请选择项目');
  if(!global&&action!=='board'&&boardProject!==projectKey)throw Error('请先加载当前项目');
  const r=await fetch('/api/team/operator',{method:'POST',headers:{'content-type':'application/json','x-console-token':$('meta[name=console-token]').content},body:JSON.stringify(global?{action,...fields}:{projectKey,action,...fields})});
@@ -111,6 +111,7 @@ const iconPaths={
 function navIcon(name){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','nav-icon');svg.setAttribute('aria-hidden','true');p.setAttribute('d',iconPaths[name]??iconPaths.dashboard);p.setAttribute('fill','none');p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','1.6');p.setAttribute('stroke-linecap','round');p.setAttribute('stroke-linejoin','round');svg.append(p);return svg;}
 for(const a of document.querySelectorAll('[data-view]'))a.prepend(navIcon(a.dataset.view));
 function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
+let teamTemplates=[],talentTab='roles';
 let talent=[],talentAvailable=false,editingTalent=null,hireCounts=new Map(),pendingHire=[];
 function talentCard(r){
  const card=node('article',undefined,'talent-card');
@@ -136,9 +137,29 @@ function renderTalent(){
  for(const t of talent){const card=talentCard(t),detail=node('button',t.builtin?'职业详情':'查看 / 编辑');detail.onclick=()=>showTalent(t);card.append(detail);root.append(card);}
  $('#newTalent').disabled=!talentAvailable;
 }
+function renderTeamTemplates(){
+ const root=$('#teamTemplateCards');root.replaceChildren();
+ for(const t of teamTemplates){
+  const card=node('article',undefined,'talent-card'),counts=new Map();
+  for(const slot of t.slots)counts.set(slot.role,(counts.get(slot.role)??0)+1);
+  card.append(node('strong',t.label),node('small',t.slots.length+' 人 · '+(t.builtin?'内置模板':'自定义模板')),node('p',t.description));
+  for(const [role,count] of counts)card.append(node('small',(talent.find(x=>x.role===role)?.label??role)+' × '+count));
+  const detail=node('details');detail.append(node('summary','查看组织架构'));
+  for(const slot of t.slots){const superior=t.slots.find(x=>x.id===slot.superior);detail.append(node('p',(superior?superior.role+' / '+superior.id:'Product Owner')+' → '+slot.role+' / '+slot.id));}
+  card.append(detail);root.append(card);
+ }
+}
+function showTalentTab(tab){
+ talentTab=tab;$('#talentRolePanel').hidden=tab!=='roles';$('#talentTeamPanel').hidden=tab!=='teams';
+ $('#talentRoleTab').setAttribute('aria-pressed',String(tab==='roles'));$('#talentTeamTab').setAttribute('aria-pressed',String(tab==='teams'));$('#newTalent').hidden=tab!=='roles';
+}
+$('#talentRoleTab').onclick=()=>showTalentTab('roles');
+$('#talentTeamTab').onclick=()=>showTalentTab('teams');
 async function refreshTalent(){
  try{const d=await api('talentCatalog');talent=d.templates;talentAvailable=true;$('#talentStatus').textContent='';}
  catch(e){talent=[];talentAvailable=false;$('#talentStatus').textContent='职业库不可用：'+e.message;}
+ try{teamTemplates=(await api('teamTemplates')).templates;$('#teamTemplateStatus').textContent='';}catch(e){teamTemplates=[];$('#teamTemplateStatus').textContent='团队模板不可用：'+e.message;}
+ renderTeamTemplates();showTalentTab(talentTab);
  renderTalent();if(board){renderMembers(board);renderHire(board);}
 }
 $('#newTalent').onclick=()=>showTalent(null);
