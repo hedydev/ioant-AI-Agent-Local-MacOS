@@ -12,7 +12,12 @@ test('team Console serves assets and protects operator endpoint',async()=>{
  const {server}=createConsoleServer({diagnostics:{record(){}}},{port,token,team:true,teamOperator:async request=>{calls++;return {state:'ok',request};}});
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});
  try{
- const page=await fetch(origin+'/autonomous');assert.equal(page.status,200);assert.match(await page.text(),/schedulerState/);
+ const page=await fetch(origin+'/autonomous');assert.equal(page.status,200);const html=await page.text();
+ assert.match(html,/schedulerState/);
+ assert.match(html,/<select id="project"/);
+ assert.match(html,/id="viewTitle"/);
+ assert.equal((html.match(/data-view="/g)??[]).length,15);
+ assert.doesNotMatch(html,/<section(?![^>]*hidden)[^>]*data-panel="(?!dashboard)/);
  const js=await fetch(origin+'/team-autonomous.js');assert.equal(js.status,200);
  const post=headers=>fetch(origin+'/api/team/operator',{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify({action:'board',projectKey:'fixture'})});
  assert.equal((await post({})).status,403);

@@ -54,3 +54,11 @@ Required Console and Chat Bridge feature: generate titles as projectName.role.mm
 ## Verified regression baseline (2026-12-18)
 
 Commit `2b86ab542b9c699e7fdd6bff2d8881c1a8d85927`, GitHub Actions run `50190120544`: 33 tests passed, zero failed or skipped, Node.js 24 on Ubuntu. This verifies the selected team and shell regression suite, not production readiness. Real macOS enforcement, authenticated provider dispatch, durable lease reconciliation, integrated service and Console acceptance remain release gates. No main merge or deployment is implied.
+
+## Alpha Console shell and Dashboard · 2026-12-18
+
+Starting from ce5b881, restored the missing project picker, navigation and page title required at startup. Only the active panel is shown. The responsive shell includes theme selection and a mobile drawer. Dashboard uses the authorized project snapshot, including projects without teams. It refreshes every 15 seconds while visible and idle. Project cards open the existing project summary. Attention links open the relevant project panel.
+
+Three targeted tests passed across team-dashboard, team-alpha-dashboard and team-console-http. Headless Chrome loaded /autonomous on port 18522 with 19 project cards, 15 navigation entries and one visible section. No page errors were observed at startup. The snapshot contained zero employees, so live staffing and task scenarios remain unverified.
+
+Desktop and mobile visual and interaction acceptance are pending user review. Continue with project management after sign-off. Other panels retain existing capabilities or placeholders. Live ChatGPT execution and automatic employee communication remain pending.

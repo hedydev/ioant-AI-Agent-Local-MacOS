@@ -19,6 +19,8 @@ function render(id,rows,format){
 }
 async function refresh(){
  const p=$('#project').value.trim();const b=await api('board');if(p!==$('#project').value.trim())throw Error('项目已改变，请刷新');board=b;boardProject=p;
+ $('#currentName').textContent=$('#project').selectedOptions[0].textContent;
+ $('#summary').textContent=(b.members.length?b.members.length+' 名员工':'未组建团队')+' · '+b.tasks.length+' 项任务';
  $('#projectType').textContent=b.projectType??'development';fillRoles('#role',b.roles??[]);fillRoles('#taskRole',b.roles??[]);loadProfile();render('#roles',b.roles,r=>r.role+' · '+r.label);
  render('#grantInventory',b.capabilityGrants,g=>[g.kind,g.subject,'r'+g.revision,g.capabilities.join(', ')||'已撤销'].join(' · '));fillGrantSubjects();
  render('#skillInventory',b.skills,s=>[s.id,s.version,s.active?'已启用':'未启用'].join(' · '));
@@ -38,13 +40,13 @@ async function refresh(){
  render('#recovery',b.recoveryRequired,d=>[d.taskId,d.memberId,d.state,d.dispatchId].join(' · '));
  render('#workspaces',b.workspaces,w=>[w.branch,w.state,w.task_id].join(' · '));
 }
-async function run(fn){
+async function run(fn,quiet=false){
  if(busy)return;busy=true;$('#project').disabled=true;
  const buttons=[...document.querySelectorAll('button')];const previous=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);
- $('#status').dataset.state='loading';$('#status').textContent='正在加载…';
- try{await fn();$('#status').dataset.state='ready';$('#status').textContent='已更新 '+new Date().toLocaleTimeString();}
+ if(!quiet){$('#status').dataset.state='loading';$('#status').textContent='正在加载…'}
+ try{await fn();$('#status').dataset.state='ready';$('#status').textContent='';}
  catch(e){$('#status').dataset.state='error';$('#status').textContent=({team_service_not_connected:'团队服务尚未连接',team_operator_unavailable:'团队管理服务未启动',operator_access_denied:'当前环境未授权此操作'}[e.message]??e.message)+'；请核对状态后再操作。';}
- finally{busy=false;$('#project').disabled=false;buttons.forEach((b,i)=>b.disabled=previous[i]);}
+ finally{busy=false;$('#project').disabled=false;buttons.forEach((b,i)=>b.disabled=previous[i]);showView();}
 }
 $('#refresh').onclick=()=>run(refresh);
 for(const action of ['start','stop','tick'])$('#'+action).onclick=()=>run(async()=>{await api(action);await refresh();});
@@ -95,33 +97,154 @@ for(const [id,approve] of [['approveStaffing',true],['rejectStaffing',false]])$(
  await api('decideStaffing',{id:request.id,approve});await refresh();
 });
 
-function showView(){const links=[...document.querySelectorAll('[data-view]')];const active=links.find(a=>a.dataset.view===location.hash.slice(1))??links[0];if(!active)return;for(const a of links){if(a===active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}$('#viewTitle').textContent=active.textContent;for(const panel of document.querySelectorAll('[data-panel]'))panel.hidden=!panel.dataset.panel.split(' ').includes(active.dataset.view);}
-window.addEventListener('hashchange',showView);showView();
-
-const iconPaths={dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',overview:'M3 10l9-7 9 7v11H3z M9 21v-8h6v8',tasks:'M9 6h12 M9 12h12 M9 18h12 M3 6h2 M3 12h2 M3 18h2',people:'M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 4a4 4 0 0 1 0 7 M20 21v-2a4 4 0 0 0-3-4',organization:'M9 3h6v6H9z M3 15h6v6H3z M15 15h6v6h-6z M12 9v3H6v3 M12 12h6v3',messages:'M3 4h18v13H9l-6 4z',settings:'M4 7h16 M4 17h16 M8 4v6 M16 14v6',permissions:'M12 3l8 4v6c0 4-8 8-8 8s-8-4-8-8V7z M9 12l2 2 4-4',runtime:'M3 12h4l3-7 4 14 3-7h4'};
+const iconPaths={
+ projects:'M3 6h7l2 2h9v12H3z M3 10h18',
+ knowledge:'M12 6 Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+ history:'M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v6l4 2',
+ skills:'M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5Z',
+ providers:'M5 5h14v14H5zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3M9 9h6v6H9z',
+ roles:'M5 3h14v18H5zM9 8h6M9 12h6M9 16h4',
+ active:'M2 12h5l3-8 4 16 3-8h5',alert:'M12 3L2 21h20ZM12 9v5m0 3v.2',
+ refresh:'M20 10A8 8 0 1 0 19 17M20 4v6h-6',
+ moon:'M21 13a9 9 0 0 1-10-10A9 9 0 1 0 21 13Z',
+ sun:'M12 7a5 5 0 1 0 .01 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+ dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',overview:'M3 10l9-7 9 7v11H3z M9 21v-8h6v8',tasks:'M9 6h12 M9 12h12 M9 18h12 M3 6h2 M3 12h2 M3 18h2',people:'M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 4a4 4 0 0 1 0 7 M20 21v-2a4 4 0 0 0-3-4',organization:'M9 3h6v6H9z M3 15h6v6H3z M15 15h6v6h-6z M12 9v3H6v3 M12 12h6v3',messages:'M3 4h18v13H9l-6 4z',settings:'M4 7h16 M4 17h16 M8 4v6 M16 14v6',permissions:'M12 3l8 4v6c0 4-8 8-8 8s-8-4-8-8V7z M9 12l2 2 4-4',runtime:'M3 12h4l3-7 4 14 3-7h4'};
 function navIcon(name){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','nav-icon');svg.setAttribute('aria-hidden','true');p.setAttribute('d',iconPaths[name]??iconPaths.dashboard);p.setAttribute('fill','none');p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','1.6');p.setAttribute('stroke-linecap','round');p.setAttribute('stroke-linejoin','round');svg.append(p);return svg;}
 for(const a of document.querySelectorAll('[data-view]'))a.prepend(navIcon(a.dataset.view));
 function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
-async function refreshDashboard(){
- const d=await api('dashboard'),projects=d.projects??[],picker=$('#project'),old=picker.value;
- picker.replaceChildren(new Option('请选择项目',''));for(const p of projects)picker.add(new Option(p.label??p.projectKey,p.projectKey));
- if(projects.some(p=>p.projectKey===old))picker.value=old;else clearProject();
- const available=projects.filter(p=>!p.unavailable),members=available.flatMap(p=>p.members??[]),metrics=$('#dashboardMetrics');
- metrics.replaceChildren();
- for(const [label,value,icon] of [['项目总数',projects.length,'dashboard'],['AI 员工',available.length?members.length:'—','people'],['正在工作',available.length?members.filter(m=>m.state==='working').length:'—','runtime'],['状态不可用',projects.length-available.length,'permissions']]){
- const card=node('div',undefined,'dash-metric'),head=node('div',label,'metric-label');head.append(navIcon(icon));card.append(head,node('strong',String(value)));metrics.append(card);}
- const list=$('#dashboardProjects');list.replaceChildren();
- for(const p of projects){const card=node('button',undefined,'dash-project');card.type='button';const title=node('strong',p.label??p.projectKey);card.append(title);
- if(p.unavailable)card.append(node('small',p.teamState==='not_connected'?'团队服务未连接':'状态不可用'));
- else {const tasks=(p.tasks??[]).filter(t=>t.state!=='cancelled'),staff=p.members??[],done=tasks.filter(t=>t.state==='completed').length;
- card.append(node('small',staff.length?(p.scheduler?.automatic?'调度运行中':'调度未运行'):'未组建团队'));
- const active=tasks.filter(t=>!['completed','ready'].includes(t.state));card.append(node('span',active[0]?.title??'暂无进行中的任务'));
- if(tasks.length){const progress=node('progress');progress.max=tasks.length;progress.value=done;progress.setAttribute('aria-label','任务完成进度');card.append(progress,node('small','已完成 '+done+' / '+tasks.length+' 项任务'));}else card.append(node('small','暂无任务'));
- card.append(node('small',staff.length+' 名员工 · '+staff.filter(m=>m.state==='working').length+' 人工作中'));}
- card.onclick=()=>{if(busy)return;picker.value=p.projectKey;clearProject();location.hash='overview';run(refresh);};list.append(card);}
- if(!projects.length)list.append(node('p','暂无已注册项目'));
- const attention=$('#dashboardAttention');attention.replaceChildren();for(const p of projects){for(const [count,label,view] of [[p.attention?.staffing,'招聘申请','organization'],[p.attention?.recovery,'待核对异常','runtime'],[p.unavailable?1:0,'团队状态不可用','runtime']]){if(!count)continue;const item=node('button',(p.label??p.projectKey)+' · '+label+' ('+count+')','dash-alert');item.onclick=()=>{if(busy)return;picker.value=p.projectKey;clearProject();location.hash=view;run(refresh);};attention.append(item);}}if(!attention.childNodes.length)attention.append(node('p','暂无已报告的待处理事项'));
- $('#dashboardUpdated').textContent='最近更新：'+new Date(d.observedAt??Date.now()).toLocaleTimeString();
+const picker=$('#project'), links=[...document.querySelectorAll('[data-view]')]
+const panels=[...document.querySelectorAll('[data-panel]')]
+let projects=[],ready=false
+const view=()=>links.find(a=>a.hash===location.hash)?.dataset.view||'dashboard'
+const globalView=()=>['dashboard','projects'].includes(view())
+function menu(open){
+ document.body.classList.toggle('drawer',open)
+ $('#menu').setAttribute('aria-expanded',String(open))
+ $('#shade').hidden=!open
 }
-function clearProject(){board=null;boardProject=null;for(const panel of document.querySelectorAll('[data-panel]:not([data-panel="dashboard"])')){for(const input of panel.querySelectorAll('input,textarea'))input.value=input.id==='type'?'development':'';for(const select of panel.querySelectorAll('select'))if(select.id!=='grantKind')select.replaceChildren();for(const div of panel.querySelectorAll('div[id]'))div.replaceChildren();}$('#schedulerState').textContent='';$('#responseMode').textContent='';$('#projectType').textContent='';}
-$('#project').onchange=()=>{clearProject();if($('#project').value)run(refresh);};$('#refreshDashboard').onclick=()=>run(refreshDashboard);run(refreshDashboard);setInterval(()=>{if(!busy&&!document.hidden&&(!location.hash||location.hash==='#dashboard'))run(refreshDashboard);},15000);
+$('#menu').onclick=()=>menu(!document.body.classList.contains('drawer'))
+$('#shade').onclick=()=>menu(false)
+$('#sidebar').onclick=e=>{if(e.target.closest('a'))menu(false)}
+window.addEventListener('keydown',e=>{if(e.key==='Escape')menu(false)})
+function theme(value){
+ document.body.dataset.theme=value
+ $('#theme').replaceChildren(navIcon(value==='dark'?'sun':'moon'))
+}
+theme(localStorage.teamTheme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))
+$('#theme').onclick=()=>theme(localStorage.teamTheme=document.body.dataset.theme==='dark'?'light':'dark')
+$('#refreshDashboard').prepend(navIcon('refresh'))
+function showView(){
+ const key=view(), home=key==='dashboard'
+ for(const a of links){
+  if(a.dataset.view===key)a.setAttribute('aria-current','page')
+  else a.removeAttribute('aria-current')
+ }
+ $('#viewTitle').textContent=links.find(a=>a.dataset.view===key).textContent
+ $('#dashboardUpdated').hidden=$('#refreshDashboard').hidden=!globalView()
+ $('#refresh').hidden=globalView()||!picker.value
+ const visible=globalView()?'dashboard':key
+ for(const section of panels)section.hidden=section.dataset.panel!==visible||(!globalView()&&(!board||boardProject!==picker.value))
+ $('#dashboardMetrics').hidden=$('#dashboardAttention').hidden=!home
+ if(home)$('#dashboardAttention').hidden=!$('#dashboardAttention').childElementCount
+ let note=''
+ if(!globalView()){
+  if(!panels.some(p=>p.dataset.panel===key))note='此页面将在后续阶段开放。'
+  else if(!picker.value)note='请在顶部选择项目。'
+  else if(!board&&!busy)note='项目数据暂不可用，请刷新项目。'
+ }
+ $('#notice').hidden=!note
+ $('#notice').textContent=note
+}
+function clearProject(){
+ board=null;boardProject=null
+ for(const panel of panels.filter(p=>p.dataset.panel!=='dashboard')){
+  for(const el of panel.querySelectorAll('input,textarea'))el.value=el.id==='type'?'development':''
+  for(const el of panel.querySelectorAll('select'))if(el.id!=='grantKind')el.replaceChildren()
+  for(const el of panel.querySelectorAll('div[id],p[id],h2[id]'))el.replaceChildren()
+ }
+}
+function choose(key,target){
+ if(busy)return
+ picker.value=key
+ localStorage.teamProject=key
+ clearProject()
+ if(target&&view()!==target)location.hash=target
+ else navigate()
+}
+function navigate(){
+ showView()
+ if(!ready||busy)return
+ if(globalView())renderProjects()
+ else if(picker.value&&boardProject!==picker.value)run(refresh)
+}
+window.addEventListener('hashchange',navigate)
+picker.onchange=()=>choose(picker.value)
+const label=p=>p.label&&p.label!==p.projectKey?p.label:'未命名项目'
+function renderProjects(){
+ const list=$('#dashboardProjects')
+ list.replaceChildren()
+ const query=$('#search').value.trim().toLowerCase()
+ for(const p of projects.filter(p=>label(p).toLowerCase().includes(query))){
+  const tasks=(p.tasks??[]).filter(t=>t.state!=='cancelled')
+  const done=tasks.filter(t=>t.state==='completed').length
+  const active=tasks.find(t=>['running','working','in_progress','assigned','review','testing'].includes(t.state))
+  const staff=p.members??[],count=staff.filter(m=>m.state==='working').length
+  const card=node('button',undefined,'project-card')
+  const head=node('div',undefined,'card-title')
+  head.append(node('span',label(p).replace(/^ioant-/i,'').slice(0,2).toUpperCase(),'avatar'),node('strong',label(p)),node('span','↗','arrow'))
+  const unavailable=p.teamState==='not_connected'?'未连接团队服务':'状态不可用'
+  const state=p.unavailable?unavailable:!staff.length?'未组建团队':count?'工作中':p.scheduler?.automatic?'调度中':'调度已停'
+  const line=node('div',undefined,'line')
+  line.append(node('span',state,'pill'+(count?' live':'')),node('small',p.unavailable?'—':staff.length+' 名员工 · '+count+' 人工作中'))
+  card.append(head,line)
+  card.append(node('div',p.unavailable?'暂时无法获取任务':active?.title??(tasks.length>done?'待处理 · '+tasks.find(t=>t.state!=='completed').title:'暂无进行中的任务'),'current'))
+  const progress=node('div',undefined,'line')
+  progress.append(node('small','任务进度'),node('small',p.unavailable?'—':tasks.length?done+' / '+tasks.length+' 已完成':'暂无任务'))
+  const bar=node('progress')
+  bar.max=tasks.length||1;bar.value=done
+  bar.setAttribute('aria-label',label(p)+' 任务进度')
+  card.append(progress,bar)
+  card.onclick=()=>choose(p.projectKey,'overview')
+  list.append(card)
+ }
+ if(!list.childElementCount)list.append(node('p',query?'没有匹配的项目':'暂无已注册项目'))
+}
+$('#search').oninput=renderProjects
+async function refreshDashboard(){
+ const d=await api('dashboard')
+ projects=d.projects??[]
+ const old=ready?picker.value:localStorage.teamProject
+ picker.replaceChildren(new Option('选择项目',''),...projects.map(p=>new Option(label(p),p.projectKey)))
+ if(projects.some(p=>p.projectKey===old))picker.value=old
+ else clearProject()
+ const available=projects.filter(p=>!p.unavailable), staff=available.flatMap(p=>p.members||[])
+ const alerts=$('#dashboardAttention')
+ alerts.replaceChildren()
+ let issues=0
+ for(const p of projects){
+  const items=[[p.attention?.recovery,'待核对异常','settings'],[p.attention?.staffing,'待审批招聘','organization'],[p.unavailable?1:0,'状态不可用','settings']]
+  for(const [count,text,key] of items)if(count){
+   issues+=count
+   const b=node('button',label(p)+' · '+text+' '+count+' →')
+   b.onclick=()=>choose(p.projectKey,key)
+   alerts.append(b)
+  }
+ }
+ const metrics=$('#dashboardMetrics')
+ metrics.replaceChildren()
+ const value=n=>projects.length&&!available.length?'—':n
+ for(const [key,title,n] of [['projects','项目总数',projects.length],['people','员工总数',value(staff.length)],['active','工作中人数',value(staff.filter(m=>m.state==='working').length)],['alert','需要关注',issues]]){
+  const box=node('div',undefined,'metric')
+  box.append(navIcon(key),node('small',title),node('b',n))
+  metrics.append(box)
+ }
+ $('#dashboardUpdated').textContent=(available.length!==projects.length?'仅统计可用团队 · ':'')+new Date(d.observedAt??Date.now()).toLocaleTimeString()+' 更新'
+ renderProjects()
+ ready=true
+}
+$('#refreshDashboard').onclick=()=>run(refreshDashboard).then(navigate)
+showView()
+run(refreshDashboard).then(navigate)
+setInterval(()=>{
+ if(!document.hidden&&view()==='dashboard'&&!busy&&!document.activeElement.closest('#dashboardProjects,#dashboardAttention,#project'))run(refreshDashboard,true).then(navigate)
+},15000)

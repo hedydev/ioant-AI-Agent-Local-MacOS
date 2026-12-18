@@ -1,1 +1,74 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="console-token" content="{{CONSOLE_TOKEN}}"><title>AI 开发团队 · OpenClaw</title><link rel="stylesheet" href="/team.css"><script type="module" src="/team-autonomous.js"></script></head><body class="autonomous"><header class="team-top"><a class="brand" href="#dashboard">OpenClaw <small>AI Team</small></a><div class="actions" data-panel="runtime"><button id="refresh">查看团队</button><button id="start">启动调度</button><button id="stop">停止调度</button><button id="tick">执行一次调度</button></div><p id="status" role="status"></p><p id="schedulerState"></p><section data-panel="settings"><h2>项目与岗位</h2><p id="projectType"></p><label>项目类型 <input id="type" value="development"></label><button id="registerType">注册类型</button><label>岗位标识 <input id="roleKey"></label><label>显示名称 <input id="roleLabel"></label><button id="registerRole">注册岗位</button><div id="roles"></div><label>岗位职责 <textarea id="responsibilities"></textarea></label><label>Skills（每行一个）<textarea id="skills"></textarea></label><label>所需能力（每行一个）<textarea id="capabilities"></textarea></label><button id="saveProfile">保存所选岗位配置</button></section><section data-panel="settings"><h2>Skills 管理</h2><div id="skillInventory"></div><label>Skill ID <input id="skillId" maxlength="128"></label><label>版本 <input id="skillVersion" maxlength="128"></label><label>内容 <textarea id="skillContent"></textarea></label><button id="registerSkill">注册版本</button><button id="approveSkill">审批启用</button></section><section data-panel="permissions"><h2>能力授权</h2><div id="grantInventory"></div><label>授权范围 <select id="grantKind"><option value="project">项目</option><option value="task">任务</option><option value="session">员工会话</option></select></label><label>目标 <select id="grantSubject"></select></label><label>允许能力（每行一个，留空撤销）<textarea id="grantCapabilities"></textarea></label><button id="saveGrant">确认授权变更</button></section><section data-panel="people"><h2>成员</h2><div id="members"></div><label>名称 <input id="name" maxlength="100"></label><label>角色 <select id="role"><option>developer</option><option>lead</option><option>reviewer</option><option>qa</option><option>devops</option><option>designer</option><option>writer</option></select></label><button id="createMember">创建成员</button><h3>绑定员工会话</h3><label>员工 <select id="bindMemberId"></select></label><label>已授权会话标识 <input id="bindSessionKey" type="password" autocomplete="off" maxlength="256"></label><button id="bindMember">验证并绑定</button></section><section data-panel="dashboard" class="dashboard"><div class="dash-heading"><div><h2>公司概览</h2><p>所有项目与团队的工作状态</p></div><button id="refreshDashboard">刷新</button></div><div id="dashboardMetrics" class="dash-metrics"></div><h2>项目工作进度</h2><div id="dashboardProjects" class="dash-projects"></div><h2>需要关注</h2><div id="dashboardAttention"></div><p id="dashboardUpdated"></p></section><section data-panel="overview"><h2>开始使用</h2><p>选择项目后查看团队状态。通过任务管理创建任务，通过团队成员管理员工。高级配置位于岗位与 Skills、权限管理。</p><p>当前 Alpha 需要配置团队服务后才能执行管理操作。</p></section><section data-panel="runtime"><h2>员工入职与响应</h2><p id="responseMode"></p><h3>运行环境配置检查（非实际验收）</h3><div id="readiness"></div><div id="onboarding"></div><div id="responseLanes"></div></section><section data-panel="organization"><h2>组织关系</h2><div id="organization"></div></section><section data-panel="organization"><h2>招聘审批</h2><div id="staffingRequests"></div><label>待审批申请 <select id="staffingId"></select></label><div class="actions"><button id="approveStaffing">批准招聘</button><button id="rejectStaffing">拒绝招聘</button></div></section><section data-panel="messages"><h2>通信等待与阻塞</h2><div id="messageWaits"></div></section><section data-panel="tasks"><h2>任务</h2><div id="tasks"></div><label>所需岗位 <select id="taskRole"></select></label><label>标题 <input id="title" maxlength="200"></label><label>需求 <textarea id="requirements"></textarea></label><label>验收标准 <textarea id="acceptance"></textarea></label><button id="createTask">创建任务</button></section><section data-panel="runtime"><h2>待核对异常</h2><div id="recovery"></div></section><section data-panel="runtime"><h2>工作区</h2><div id="workspaces"></div></section></main></div></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="console-token" content="{{CONSOLE_TOKEN}}">
+ <title>AI 开发团队 · OpenClaw</title>
+ <link rel="icon" href="data:,">
+ <link rel="stylesheet" href="/team.css">
+ <script type="module" src="/team-autonomous.js"></script>
+</head>
+<body class="autonomous">
+ <aside id="sidebar">
+  <a class="brand" href="#dashboard"><b>◈</b> OpenClaw <small>Team</small></a>
+  <nav aria-label="开发中心">
+   <h2>全局管理</h2>
+   <a data-view="dashboard" href="#dashboard">Dashboard</a>
+   <a data-view="projects" href="#projects">项目管理</a>
+   <a data-view="people" href="#people">员工中心</a>
+   <h2>当前项目</h2>
+   <a data-view="overview" href="#overview">项目工作台</a>
+   <a data-view="tasks" href="#tasks">任务管理</a>
+   <a data-view="organization" href="#organization">团队组织</a>
+   <a data-view="messages" href="#messages">员工通信</a>
+   <a data-view="knowledge" href="#knowledge">项目知识库</a>
+   <a data-view="history" href="#history">工作记录</a>
+   <h2>系统管理</h2>
+   <a data-view="skills" href="#skills">Skills</a>
+   <a data-view="providers" href="#providers">AI Providers</a>
+   <a data-view="runtime" href="#runtime">执行节点</a>
+   <a data-view="roles" href="#roles">岗位模板</a>
+   <a data-view="permissions" href="#permissions">权限管理</a>
+   <a data-view="settings" href="#settings">系统设置与诊断</a>
+  </nav>
+  <small class="env">●　Alpha · 隔离环境</small>
+ </aside>
+ <button id="shade" hidden aria-label="关闭导航"></button>
+ <div class="workspace">
+  <header>
+   <button id="menu" aria-label="菜单" aria-controls="sidebar" aria-expanded="false">☰</button>
+   <label for="project">当前项目</label><select id="project" aria-label="当前项目"><option value="">加载中…</option></select>
+   <button id="theme" aria-label="切换主题"></button>
+  </header>
+  <main>
+   <div class="pagehead"><h1 id="viewTitle">Dashboard</h1>
+    <div class="actions"><small id="dashboardUpdated"></small><button id="refreshDashboard">刷新</button><button hidden id="refresh">刷新项目</button></div>
+   </div>
+   <p id="status" role="status">正在加载项目…</p>
+   <section data-panel="dashboard">
+    <div id="dashboardMetrics"></div>
+    <div id="dashboardAttention" hidden></div>
+    <div class="projects-head"><h2>项目概览</h2><input type="search" id="search" placeholder="搜索项目" aria-label="搜索项目"></div>
+    <div id="dashboardProjects"></div>
+   </section>
+   <section data-panel="overview" hidden><h2 id="currentName"></h2><p id="summary"></p><p id="schedulerState"></p>
+    <a href="#organization">团队组织 →</a>　<a href="#tasks">任务管理 →</a>
+   </section>
+   <section data-panel="runtime" hidden><div class="actions"><button id="start">启动调度</button><button id="stop">停止调度</button><button id="tick">执行一次调度</button></div></section>
+   <p id="notice" hidden></p>
+   <section hidden data-panel="roles"><h2>项目与岗位</h2><p id="projectType"></p><label>项目类型 <input id="type" value="development"></label><button id="registerType">注册类型</button><label>岗位标识 <input id="roleKey"></label><label>显示名称 <input id="roleLabel"></label><button id="registerRole">注册岗位</button><div id="roles"></div><label>岗位职责 <textarea id="responsibilities"></textarea></label><label>Skills（每行一个）<textarea id="skills"></textarea></label><label>所需能力（每行一个）<textarea id="capabilities"></textarea></label><button id="saveProfile">保存所选岗位配置</button></section>
+   <section hidden data-panel="skills"><h2>Skills 管理</h2><div id="skillInventory"></div><label>Skill ID <input id="skillId" maxlength="128"></label><label>版本 <input id="skillVersion" maxlength="128"></label><label>内容 <textarea id="skillContent"></textarea></label><button id="registerSkill">注册版本</button><button id="approveSkill">审批启用</button></section>
+   <section hidden data-panel="permissions"><h2>能力授权</h2><div id="grantInventory"></div><label>授权范围 <select id="grantKind"><option value="project">项目</option><option value="task">任务</option><option value="session">员工会话</option></select></label><label>目标 <select id="grantSubject"></select></label><label>允许能力（每行一个，留空撤销）<textarea id="grantCapabilities"></textarea></label><button id="saveGrant">确认授权变更</button></section>
+   <section hidden data-panel="people"><h2>成员</h2><div id="members"></div><label>名称 <input id="name" maxlength="100"></label><label>角色 <select id="role"><option>developer</option><option>lead</option><option>reviewer</option><option>qa</option><option>devops</option><option>designer</option><option>writer</option></select></label><button id="createMember">创建成员</button><h3>绑定员工会话</h3><label>员工 <select id="bindMemberId"></select></label><label>已授权会话标识 <input id="bindSessionKey" type="password" autocomplete="off" maxlength="256"></label><button id="bindMember">验证并绑定</button></section>
+   <section hidden data-panel="providers"><h2>员工入职与响应</h2><p id="responseMode"></p><h3>运行环境配置检查（非实际验收）</h3><div id="readiness"></div><div id="onboarding"></div><div id="responseLanes"></div></section>
+   <section hidden data-panel="organization"><h2>组织关系</h2><div id="organization"></div></section>
+   <section hidden data-panel="organization"><h2>招聘审批</h2><div id="staffingRequests"></div><label>待审批申请 <select id="staffingId"></select></label><div class="actions"><button id="approveStaffing">批准招聘</button><button id="rejectStaffing">拒绝招聘</button></div></section>
+   <section hidden data-panel="messages"><h2>通信等待与阻塞</h2><div id="messageWaits"></div></section>
+   <section hidden data-panel="tasks"><h2>任务</h2><div id="tasks"></div><label>所需岗位 <select id="taskRole"></select></label><label>标题 <input id="title" maxlength="200"></label><label>需求 <textarea id="requirements"></textarea></label><label>验收标准 <textarea id="acceptance"></textarea></label><button id="createTask">创建任务</button></section>
+   <section hidden data-panel="settings"><h2>待核对异常</h2><div id="recovery"></div></section>
+   <section hidden data-panel="runtime"><h2>工作区</h2><div id="workspaces"></div></section>
+  </main>
+ </div>
+</body>
+</html>
