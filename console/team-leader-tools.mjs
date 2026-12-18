@@ -1,6 +1,7 @@
 // Identity is derived from authenticated transport, never tool arguments.
-export function createTeamLeaderTools({members,requests,resolveIdentity,authorizeProject}){
+export function createTeamLeaderTools({members,requests,reports,tasks,resolveIdentity,authorizeProject}){
  const catalog=()=>[
+ ...(reports&&tasks?[{name:'openclaw_team_submit_product_report',description:'Submit delivery summary after all approved tasks have completed with evidence.',inputSchema:{type:'object',additionalProperties:false,required:['id','summary','expectedRevision'],properties:{id:{type:'string'},summary:{type:'string'},expectedRevision:{type:'integer'}}}}]:[]),
  {name:'openclaw_team_product_requests',description:'Read product requests for your project as Leader.',inputSchema:{type:'object',additionalProperties:false,properties:{}}},
  {name:'openclaw_team_propose_plan',description:'Submit a product proposal for approval; does not execute tasks.',inputSchema:{type:'object',additionalProperties:false,required:['id','expectedRevision','proposal','plans'],properties:{id:{type:'string'},expectedRevision:{type:'integer'},proposal:{type:'string'},plans:{type:'array',minItems:1,maxItems:30,items:{type:'object',additionalProperties:false,required:['title','requirements','acceptance'],properties:{title:{type:'string'},requirements:{type:'string'},acceptance:{type:'array',items:{type:'string'}},dependsOn:{type:'array',items:{type:'integer'}},priority:{type:'integer'},requiredRole:{type:'string'}}}}}}}
  ];
@@ -12,6 +13,10 @@ export function createTeamLeaderTools({members,requests,resolveIdentity,authoriz
   if(!args||typeof args!=='object'||Array.isArray(args))throw Error('invalid_leader_arguments');
   if(name==='openclaw_team_product_requests'&&Object.keys(args).length===0)return requests.list(identity.projectKey);
   if(name==='openclaw_team_propose_plan'&&Object.keys(args).length===4&&Object.keys(args).every(k=>['id','expectedRevision','proposal','plans'].includes(k))&&typeof args.id==='string'&&Array.isArray(args.plans)&&args.plans.length)return requests.propose(identity.projectKey,args.id,args);
+  if(name==='openclaw_team_submit_product_report'&&reports&&tasks&&Object.keys(args).length===3&&Object.keys(args).every(k=>['id','summary','expectedRevision'].includes(k))){
+   const request=requests.get(identity.projectKey,args.id);if(!request)throw Error('product_request_not_found');
+   return reports.submit(identity.projectKey,request,tasks.list(identity.projectKey),args);
+  }
   throw Error('invalid_leader_arguments');
  }};
 }
