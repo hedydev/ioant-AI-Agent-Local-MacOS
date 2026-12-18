@@ -97,3 +97,7 @@ ChatDock `dev/session-manager-provider` source `session-manager/src/api.mjs` exp
 ### Creation-to-enrollment coordinator
 
 `console/team-creation-enrollment.mjs` connects a completed creation journal row to the existing enrollment proposal service. It checks project authorization, unbound employee generation, and fresh provider membership before preparing the conversation URL. It does not bind the employee, grant credentials or activate dispatch. Existing independent transport verification and authenticated onboarding remain mandatory. Tests cover authorization, stale generation and missing membership; execution and runtime wiring pending.
+
+### Team Service creation journal integration
+
+The composition root now opens `chat-creations.sqlite` under the existing data root and closes it with the other stores. Authorized `listEmployeeChatCreations` and board snapshots expose pending request ID, member ID, generation, state and update time only. No provider payload, token or account metadata is returned. Service regression assertions cover project authorization and reopen persistence. HTTP/UI exposure, recovery and enrollment wiring, and native test execution remain pending. No automatic submission enabled.
