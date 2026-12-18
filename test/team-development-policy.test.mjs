@@ -13,6 +13,11 @@ test('default employee policy is Instant-first with explicit escalation approval
  assert.equal(p.knowledgeReference.path,'ai-models/INSTANT_DEVELOPMENT.md');
  assert.match(p.knowledgeReference.revision,/^[a-f0-9]{40}$/);
  assert.ok(p.rules.some(rule=>rule.includes('not merely a task relay')));
+ assert.equal(p.revision,3);
+ assert.equal(p.knowledgeReference.revision,'481d2160c7c9e45b1b9fc8232bcf0a467c82b684');
+ assert.ok(p.rules.some(rule=>rule.includes('execute the next authorized implementation slice')));
+ assert.ok(p.rules.some(rule=>rule.includes('split it again')));
+ assert.ok(p.rules.some(rule=>rule.includes('label unavailable verification explicitly')));
  p.knowledgeReference.path='changed';
  assert.equal(employeeDevelopmentPolicy().knowledgeReference.path,'ai-models/INSTANT_DEVELOPMENT.md');
  p.rules.length=0;
