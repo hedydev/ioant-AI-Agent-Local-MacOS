@@ -6,6 +6,7 @@ export function openTeamResourcePool(file){
  const get=id=>db.prepare('SELECT * FROM resource_leases WHERE id=?').get(id);
  const used=p=>db.prepare("SELECT count(*) AS n FROM resource_leases WHERE provider=? AND state IN ('active','uncertain')").get(p).n;
  return {
+  get,
   configure(provider,capacity){if(!valid(provider)||!Number.isSafeInteger(capacity)||capacity<0||capacity>10000)throw Error('invalid_resource_capacity');db.prepare('INSERT INTO resource_limits VALUES(?,?) ON CONFLICT(provider) DO UPDATE SET capacity=excluded.capacity').run(provider,capacity);},
   acquire({id,provider,projectKey,memberId,generation}={}){
    if(![id,provider,projectKey,memberId].every(valid)||!Number.isSafeInteger(generation)||generation<1)throw Error('invalid_resource_lease');
