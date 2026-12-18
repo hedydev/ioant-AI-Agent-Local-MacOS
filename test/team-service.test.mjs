@@ -23,6 +23,7 @@ test('service dispatches a reserved task into an isolated real Git workspace',as
   let revokeAllowed=false;
   const options={dataRoot:join(root,'data'),workspaceRoot:join(root,'workspaces'),providers,adapters:{
    policy:async p=>({authorized:p===projectKey}),
+   verifyBinding:async s=>s.sessionKey==='fixture-session',
    resolveRepository:async()=>repo,resolveBase:async()=>base,
    resolveSession:async(s,stores)=>({verified:true,projectKey:s.projectKey,memberId:s.memberId,generation:s.generation,sessionId:stores.members.get(s.projectKey,s.memberId).session_key,provider:'fixture'}),
    health:async(p,stores)=>stores.members.list(p).map(m=>({projectKey:p,memberId:m.id,generation:m.generation,state:m.state,freezeDispatch:false})),
@@ -33,9 +34,11 @@ test('service dispatches a reserved task into an isolated real Git workspace',as
   }};
   service=openTeamService(options);
   const {members,tasks}=service.stores;
-  const m=members.create(projectKey,{name:'Developer'});
-  members.bind(projectKey,m.id,{sessionKey:'fixture-session',expectedGeneration:0});
-  const t=tasks.create(projectKey,{title:'Fixture',requirements:'Implement fixture',acceptance:['Pass tests']});
+  const m=await service.createMember(projectKey,{name:'Developer'});
+  await assert.rejects(service.bindMember(projectKey,{memberId:m.id,sessionKey:'wrong',expectedGeneration:0}),/session_binding_unverified/);
+  const bound=await service.bindMember(projectKey,{memberId:m.id,sessionKey:'fixture-session',expectedGeneration:0});
+  assert.equal(bound.state,'idle');assert.equal(Object.hasOwn(bound,'session_key'),false);
+  const t=await service.createTask(projectKey,{title:'Fixture',requirements:'Implement fixture',acceptance:['Pass tests']});
   await assert.rejects(service.tick('other'),/project_not_authorized/);
   await service.tick(projectKey);
   const board=await service.board(projectKey);
