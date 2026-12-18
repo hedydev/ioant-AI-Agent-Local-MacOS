@@ -445,6 +445,38 @@ function renderHire(b){
  $('#hireTotal').textContent='计划招聘 '+total+' 人 · 剩余名额 '+available;
  $('#discardHire').hidden=!pendingHire.length;$('#hireBatch').disabled=busy||!talentAvailable||total===0;$('#hireBatch').textContent=pendingHire.length?'继续未完成招聘':'确认招聘';
 }
+const groupHire=node('button','组建团队');
+$('#openHire').before(groupHire);
+let pendingGroup=null;
+groupHire.onclick=()=>{
+ if(!board)return;
+ const project=boardProject,dialog=node('dialog'),select=node('select'),preview=node('div'),status=node('p'),confirm=node('button','确认组建'),cancel=node('button','关闭');
+ let plan=null;confirm.disabled=true;
+ const placeholder=node('option','选择团队模板');placeholder.value='';select.append(placeholder);
+ for(const t of teamTemplates){const o=node('option',t.label+' · '+t.slots.length+' 人');o.value=t.id;select.append(o);}
+ const validProject=()=>boardProject===project&&$('#project').value===project;
+ let sequence=0;
+ select.onchange=async()=>{
+  const seq=++sequence;plan=null;confirm.disabled=true;preview.replaceChildren();status.textContent='';
+  const t=teamTemplates.find(x=>x.id===select.value);if(!t)return;
+  if(pendingGroup){status.textContent='存在未完成的招聘，请先恢复原计划。';return;}
+  try{if(!validProject())throw Error('项目已改变');const p=await api('previewTeamRecruitment',{templateId:t.id,revision:t.revision});if(seq!==sequence)return;
+   for(const slot of p.slots)preview.append(node('p',(talent.find(x=>x.role===slot.role)?.label??slot.role)+' · '+slot.id+' → '+(slot.superior??'Product Owner')));
+   status.textContent=p.ready?'可招聘 · 剩余容量 '+p.available:p.blockers.join(' / ');
+   if(p.ready){plan={templateId:t.id,revision:t.revision,talentRevisions:Object.fromEntries(p.slots.map(s=>[s.id,s.talentRevision])),operationId:crypto.randomUUID()};confirm.disabled=false;}
+  }catch(e){if(seq===sequence)status.textContent=e.message;}
+ };
+ if(pendingGroup?.project===project){plan=pendingGroup.plan;select.value=plan.templateId;select.disabled=true;confirm.disabled=false;confirm.textContent='恢复招聘';status.textContent='继续原招聘计划';}
+ confirm.onclick=async()=>{
+  if(!plan||!validProject()||busy)return;
+  pendingGroup={project,plan};confirm.disabled=true;cancel.disabled=true;select.disabled=true;
+  try{const result=await api('recruitTeam',plan);pendingGroup=null;status.textContent='组建完成：'+result.members.length+' 人';await refresh();}
+  catch(e){status.textContent='招聘未完成：'+e.message;confirm.textContent='恢复招聘';confirm.disabled=false;}
+  finally{cancel.disabled=false;}
+ };
+ cancel.onclick=()=>dialog.close();dialog.addEventListener('cancel',e=>{if(cancel.disabled)e.preventDefault();});dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+ dialog.append(node('h2','组建开发小组'),select,preview,status,confirm,cancel);document.body.append(dialog);dialog.showModal();
+};
 $('#openHire').onclick=()=>{if(!board||!talentAvailable)return;if(!pendingHire.length){$('#hireStatus').textContent='';hireCounts.clear();}renderHire(board);$('#hireDetails').showModal();};
 $('#closeHire').onclick=()=>{if(!busy)$('#hireDetails').close();};
 $('#discardHire').onclick=()=>{if(busy||!confirm('放弃尚未确认的招聘计划？已创建的员工不会删除。'))return;pendingHire=[];hireCounts.clear();$('#hireStatus').textContent='';renderHire(board);};
