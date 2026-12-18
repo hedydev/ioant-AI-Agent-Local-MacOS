@@ -1,4 +1,5 @@
 import {createTeamSessionBindingVerifier} from './team-session-binding-verifier.mjs';
+import {createTeamRecipientVerifier} from './team-recipient-verifier.mjs';
 import {inspectTeamReadiness} from './team-readiness.mjs';
 import {openTeamOnboardingStore} from './team-onboarding-store.mjs';
 import {createTeamOnboarding} from './team-onboarding.mjs';
@@ -71,7 +72,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const responseEnabled=typeof adapters.verifyResponseCompletion==='function';
   const taskResponse=createTeamTaskResponse({execution,send:v=>bridge.send(v),verifyCompletion:(lane,receipt)=>responseEnabled?adapters.verifyResponseCompletion(lane,receipt,stores):false});
   const messageEnabled=responseEnabled&&['resolveMessageRecipient','sendEmployeeMessage','verifyMessageDelivery'].every(k=>typeof adapters[k]==='function');
-  const messageDelivery=messageEnabled?createTeamMessageDelivery({execution,resolveRecipient:(p,m)=>adapters.resolveMessageRecipient(p,m,stores),send:v=>adapters.sendEmployeeMessage(v,stores),verifyDelivery:(...args)=>adapters.verifyMessageDelivery(...args),verifyCompletion:(lane,receipt)=>adapters.verifyResponseCompletion(lane,receipt,stores)}):null;
+  const messageDelivery=messageEnabled?createTeamMessageDelivery({execution,resolveRecipient:createTeamRecipientVerifier({members,resolveRecipient:(p,m)=>adapters.resolveMessageRecipient(p,m,stores)}),send:v=>adapters.sendEmployeeMessage(v,stores),verifyDelivery:(...args)=>adapters.verifyMessageDelivery(...args),verifyCompletion:(lane,receipt)=>adapters.verifyResponseCompletion(lane,receipt,stores)}):null;
   const messageScheduler=messageDelivery?createTeamMessageScheduler({members,mailbox,execution,delivery:messageDelivery,onError:adapters.onError}):null;
   const memberLease=createTeamMemberLease({members,tasks,dispatches});
   mkdirSync(workspaceRoot,{recursive:true,mode:0o700});
