@@ -60,6 +60,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    if(policy?.authorized!==true)return {paused:true};
    const consumed=await consumer.drain(projectKey);
    if(consumed.blocked!==null||consumed.hasMore===true)return {paused:true};
+   // An interrupted send or partially acquired reservation needs explicit reconciliation.
+   if(dispatches.unsettled(projectKey).some(d=>['reserved','sending','uncertain'].includes(d.state)))return {paused:true};
    return {tasks:tasks.list(projectKey),members:members.list(projectKey),health:await adapters.health(projectKey,stores),paused:policy.paused===true,maxParallel:policy.maxParallel??4};
   };
   const runtime=createTeamRuntime({snapshot,bridge,dispatcher,events,intervalMs,onError:adapters.onError});
