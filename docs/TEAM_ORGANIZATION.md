@@ -35,3 +35,6 @@ The team service opens a shared durable employee response lane and mailbox wait 
 
 ### V1 staffing provisioning
 Authenticated leads may request additional non-lead employees. Operator approval reserves capacity. Runtime provisions approved slots using deterministic employee IDs, creates project reporting relationships, and records assigned slots. Manual creation respects reserved capacity. New employees remain unbound until verified Chat session enrollment; no automatic Chat creation is claimed. Multi-process capacity serialization and real provider onboarding remain acceptance gates.
+
+### V1 onboarding
+Missing standard development role profiles are initialized without grants or overwriting custom profiles. Dedicated authenticated MCP tool openclaw_team_onboarding returns verified employee identity, role profile, approved skills, effective permissions, current task, reporting relationships, optional trusted project brief, operating rules and a bounded context digest. This is a pull-based onboarding package, not proof of automatic Chat enrollment or onboarding acknowledgment.
