@@ -57,14 +57,18 @@ export async function callTool(name,args,{status=inspectDirectAgent,message=mess
   isError:['blocked','inconclusive'].includes(result.state)};
 }
 
-export async function serve(binding=projectBinding(),route={shared:false,bindings:[binding]}){
+export async function serve(binding=projectBinding(),route={shared:false,bindings:[binding]},{teamDevelopment=null}={}){
  try{await attestArchiveReader();}
  catch{process.stderr.write('Archive maintenance disabled: loaded reader identity unavailable.\n');}
  const {Server,StdioServerTransport,ListToolsRequestSchema,CallToolRequestSchema}=await loadSdk();
  const server=new Server({name:'ioant-openclaw-direct',version:'0.13.1'},
   {capabilities:{tools:{}},instructions:routeInstructions(route)});
- server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:routedCatalog(tools,route,[...handoffTools,...executionTools,...teamTools])}));
+ server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:[...routedCatalog(tools,route,[...handoffTools,...executionTools,...teamTools]),...(teamDevelopment?.catalog()??[])]}));
  server.setRequestHandler(CallToolRequestSchema,async request=>{
+  if(teamDevelopment?.catalog().some(t=>t.name===request.params.name)){
+   try{const result=await teamDevelopment.call(request.params.name,request.params.arguments??{},{binding,route});return {content:[{type:'text',text:JSON.stringify(result)}]};}
+   catch{return {isError:true,content:[{type:'text',text:'team_operation_denied_or_failed'}]};}
+  }
   try{return await observeMcpCall(request.params.name,request.params.arguments??{},()=>routeCall(request.params.name,request.params.arguments??{},{route,
    globalInvoke:async(name,args)=>{const result=await workspaceTool(name,args);return {content:[{type:'text',text:JSON.stringify(result)}],isError:['blocked','inconclusive'].includes(result.state)};},
    invoke:async(name,args,selected)=>{
