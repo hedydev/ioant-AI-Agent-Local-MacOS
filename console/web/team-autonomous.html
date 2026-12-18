@@ -18,18 +18,16 @@
    <a data-view="projects" href="#projects">项目管理</a>
    <a data-view="talent" href="#talent">人力中心</a>
    <h2>当前项目</h2>
+   <a data-view="leader" href="#leader">Leader 沟通</a>
    <a data-view="overview" href="#overview">项目工作台</a>
-   <a data-view="people" href="#people">项目员工</a>
+   <a data-view="people" href="#people">项目团队</a>
    <a data-view="tasks" href="#tasks">任务管理</a>
    <a data-view="organization" href="#organization">团队组织</a>
-   <a data-view="messages" href="#messages">员工通信</a>
    <a data-view="knowledge" href="#knowledge">项目知识库</a>
-   <a data-view="history" href="#history">工作记录</a>
    <h2>系统管理</h2>
    <a data-view="skills" href="#skills">Skills</a>
    <a data-view="providers" href="#providers">AI Providers</a>
    <a data-view="runtime" href="#runtime">执行节点</a>
-   <a data-view="roles" href="#roles">项目岗位配置</a>
    <a data-view="permissions" href="#permissions">权限管理</a>
    <a data-view="settings" href="#settings">系统设置与诊断</a>
   </nav>
@@ -54,20 +52,21 @@
     <div id="dashboardProjects"></div>
    </section>
    <section data-panel="talent" hidden><div class="projects-head"><h2>职业人才库</h2><button id="newTalent">＋ 新建职业</button></div><p>职业模板可被多个项目使用，招聘后员工归属当前项目。</p><p id="talentStatus" role="status"></p><div id="talentCards" class="talent-grid"></div></section>
+   <section data-panel="leader" hidden><div id="leaderIdentity"></div><div class="leader-thread"><p>尚未接通真实 Leader 会话。连接 ChatDock 并完成员工入职后即可沟通。</p></div><label>产品需求或工作指令<textarea id="leaderDraft" placeholder="输入你的需求，与 Leader 讨论…" disabled></textarea></label><button disabled>发送给 Leader</button></section>
    <section data-panel="overview" hidden><h2 id="currentName"></h2><p id="summary"></p><p id="schedulerState"></p>
     <a href="#organization">团队组织 →</a>　<a href="#tasks">任务管理 →</a>
    </section>
    <section data-panel="runtime" hidden><div class="actions"><button id="start">启动调度</button><button id="stop">停止调度</button><button id="tick">执行一次调度</button></div></section>
    <p id="notice" hidden></p>
-   <section hidden data-panel="roles"><h2>项目与岗位</h2><p id="projectType"></p><label>项目类型 <input id="type" value="development"></label><button id="registerType">注册类型</button><label>岗位标识 <input id="roleKey"></label><label>显示名称 <input id="roleLabel"></label><button id="registerRole">注册岗位</button><div id="roles"></div><label>选择项目岗位 <select id="role"></select></label><label>岗位职责 <textarea id="responsibilities"></textarea></label><label>Skills（每行一个）<textarea id="skills"></textarea></label><label>所需能力（每行一个）<textarea id="capabilities"></textarea></label><button id="saveProfile">保存所选岗位配置</button></section>
+   <section hidden data-panel="people"><details><summary>项目岗位配置</summary><h2>项目与岗位</h2><p id="projectType"></p><label>项目类型 <input id="type" value="development"></label><button id="registerType">注册类型</button><label>岗位标识 <input id="roleKey"></label><label>显示名称 <input id="roleLabel"></label><button id="registerRole">注册岗位</button><div id="roles"></div><label>选择项目岗位 <select id="role"></select></label><label>岗位职责 <textarea id="responsibilities"></textarea></label><label>Skills（每行一个）<textarea id="skills"></textarea></label><label>所需能力（每行一个）<textarea id="capabilities"></textarea></label><button id="saveProfile">保存所选岗位配置</button></details></section>
    <section hidden data-panel="skills"><h2>Skills 管理</h2><div id="skillInventory"></div><label>Skill ID <input id="skillId" maxlength="128"></label><label>版本 <input id="skillVersion" maxlength="128"></label><label>内容 <textarea id="skillContent"></textarea></label><button id="registerSkill">注册版本</button><button id="approveSkill">审批启用</button></section>
    <section hidden data-panel="permissions"><h2>能力授权</h2><div id="grantInventory"></div><label>授权范围 <select id="grantKind"><option value="project">项目</option><option value="task">任务</option><option value="session">员工会话</option></select></label><label>目标 <select id="grantSubject"></select></label><label>允许能力（每行一个，留空撤销）<textarea id="grantCapabilities"></textarea></label><button id="saveGrant">确认授权变更</button></section>
    <section hidden data-panel="people"><div class="projects-head"><h2>项目员工</h2><button id="openHire">＋ 招聘员工</button></div><div id="members"></div><dialog id="hireDetails"><div class="projects-head"><h2>招聘员工</h2><button id="closeHire">关闭</button></div><p>选择职业与招聘数量，员工归属于当前项目。</p><div id="hireCards" class="talent-grid"></div><p id="hireStatus" role="status" aria-live="polite"></p><div class="hire-footer"><p id="hireTotal"></p><div class="actions"><button id="discardHire" hidden>放弃剩余计划</button><button id="hireBatch">确认招聘</button></div></div></dialog><details><summary>高级：绑定员工会话</summary><h3>绑定员工会话</h3><label>员工 <select id="bindMemberId"></select></label><label>已授权会话标识 <input id="bindSessionKey" type="password" autocomplete="off" maxlength="256"></label><button id="bindMember">验证并绑定</button></details></section>
    <section hidden data-panel="providers"><h2>员工入职与响应</h2><p id="responseMode"></p><h3>运行环境配置检查（非实际验收）</h3><div id="readiness"></div><div id="onboarding"></div><div id="responseLanes"></div></section>
    <section hidden data-panel="organization"><h2>组织关系</h2><div id="organization"></div></section>
    <section hidden data-panel="organization"><h2>招聘审批</h2><div id="staffingRequests"></div><label>待审批申请 <select id="staffingId"></select></label><div class="actions"><button id="approveStaffing">批准招聘</button><button id="rejectStaffing">拒绝招聘</button></div></section>
-   <section hidden data-panel="messages"><h2>通信等待与阻塞</h2><div id="messageWaits"></div></section>
-   <section hidden data-panel="tasks"><h2>任务</h2><div id="tasks"></div><label>所需岗位 <select id="taskRole"></select></label><label>标题 <input id="title" maxlength="200"></label><label>需求 <textarea id="requirements"></textarea></label><label>验收标准 <textarea id="acceptance"></textarea></label><button id="createTask">创建任务</button></section>
+   <section hidden data-panel="people"><div class="team-tabs"><button id="teamMessages">员工通信</button><button id="teamHistory">工作记录</button></div><div id="teamMessagePanel"><h3>通信等待与阻塞</h3><div id="messageWaits"></div></div><div id="teamHistoryPanel" hidden><h3>任务工作记录</h3><div id="teamHistoryRows"></div></div></section>
+   <section hidden data-panel="tasks"><div class="projects-head"><h2>任务看板</h2><a href="#leader">与 Leader 沟通需求 →</a></div><div id="taskMetrics" class="team-task-metrics"></div><div id="tasks"></div></section>
    <section hidden data-panel="settings"><h2>待核对异常</h2><div id="recovery"></div></section>
    <section hidden data-panel="runtime"><h2>工作区</h2><div id="workspaces"></div></section>
   <dialog id="talentDetail"><div class="projects-head"><h2 id="talentDetailTitle">职业详情</h2><button id="closeTalent">关闭</button></div><div id="talentDetailBody"></div><div id="talentEditor" hidden><label>职业标识 <input id="talentRole" maxlength="64" placeholder="例如：system_monitor"></label><label>职业名称 <input id="talentLabel" maxlength="100"></label><label>英文名称 <input id="talentEnglish" maxlength="100"></label><label>职责 <textarea id="talentResponsibilities" maxlength="4000"></textarea></label><label>Skills（每行一个标识）<textarea id="talentSkills"></textarea></label><label>所需能力（仅声明，不自动授权）<textarea id="talentCapabilities"></textarea></label><button id="saveTalent">保存职业</button></div><p id="talentEditStatus" role="status"></p></dialog>
