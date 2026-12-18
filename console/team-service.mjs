@@ -6,6 +6,7 @@ import {openTeamDispatchStore} from './team-dispatch-store.mjs';
 import {openTeamEvents} from './team-events.mjs';
 import {openTeamWorkspaces} from './team-workspaces.mjs';
 import {openTeamReview} from './team-review.mjs';
+import {createTeamMemberLease} from './team-member-lease.mjs';
 import {createTeamDispatcher} from './team-dispatcher.mjs';
 import {createTeamChatBridge} from './team-chat-bridge.mjs';
 import {createTeamEventConsumer} from './team-event-consumer.mjs';
@@ -23,7 +24,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const members=open(openTeamMembers,'members'),tasks=open(openTeamTaskPlan,'tasks'),dispatches=open(openTeamDispatchStore,'dispatches'),events=open(openTeamEvents,'events'),workspaces=open(openTeamWorkspaces,'workspaces',{workspaceRoot}),reviews=open(openTeamReview,'reviews');
   const stores={members,tasks,dispatches,events,workspaces,reviews};
   const bridge=createTeamChatBridge({providers,resolveSession:s=>adapters.resolveSession(s,stores)});
-  const dispatcher=createTeamDispatcher({dispatches,acquireLeases:s=>adapters.acquireLeases(s,stores),verifyLeases:(s,l)=>adapters.verifyLeases(s,l,stores),buildContext:(s,l)=>adapters.buildContext(s,l,stores),send:v=>bridge.send(v),verifyAck:(s,r)=>bridge.verifyAck(s,r)});
+  const memberLease=createTeamMemberLease({members,tasks,dispatches});
+  const dispatcher=createTeamDispatcher({dispatches,acquireLeases:async s=>{memberLease.acquire(s);return adapters.acquireLeases(s,stores);},verifyLeases:async(s,l)=>memberLease.verify(s)&&await adapters.verifyLeases(s,l,stores)===true,buildContext:(s,l)=>adapters.buildContext(s,l,stores),send:v=>bridge.send(v),verifyAck:(s,r)=>bridge.verifyAck(s,r)});
   const settlement=createTeamSettlement({dispatches,tasks,withSettlementLock:(p,id,fn)=>adapters.withSettlementLock(p,id,fn),verifyAcceptance:(s,t)=>adapters.verifyAcceptance(s,t,stores),freezeWorkspace:s=>adapters.freezeWorkspace(s,stores),revokeTaskAccess:s=>adapters.revokeTaskAccess(s,stores),releaseMember:s=>adapters.releaseMember(s,stores)});
   const handlers=createTeamTaskEventHandlers({tasks,verifyEvidence:e=>adapters.verifyTaskEvidence(e,stores)});
   const accepted=handlers.get('task.accepted');
