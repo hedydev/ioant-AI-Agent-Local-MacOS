@@ -20,6 +20,16 @@ test('employee chat enrollment remains pending and project scoped',async()=>{
   assert.deepEqual(await enrollment.prepare('alpha',input),first);
   assert.equal((await enrollment.list('alpha')).length,1);
   assert.equal(member.state,'unbound');
+  const observation={accountId:'profile1',generation:1,verifiedAt:100};
+  registry.recordVerification('alpha',first.chatId,observation);
+  assert.equal(registry.verification('alpha',first.chatId).account_id,'profile1');
+  assert.throws(()=>registry.recordVerification('alpha',first.chatId,{...observation,accountId:'profile2'}),/chat_account_conflict/);
+  registry.clearVerification('alpha',first.chatId);
+  assert.equal(registry.verification('alpha',first.chatId),null);
+  assert.throws(()=>registry.recordVerification('alpha',first.chatId,{...observation,accountId:'profile2'}),/chat_account_conflict/);
+  assert.throws(()=>registry.recordVerification('alpha',first.chatId,{...observation,generation:2}),/invalid_chat_verification/);
+  registry.recordVerification('alpha',first.chatId,{...observation,verifiedAt:200});
+  assert.equal(registry.verification('alpha',first.chatId).verified_at,200);
   await assert.rejects(()=>enrollment.list('other'),/project_not_authorized/);
   member.state='working';
   await assert.rejects(()=>enrollment.prepare('alpha',input),/employee_not_ready/);
