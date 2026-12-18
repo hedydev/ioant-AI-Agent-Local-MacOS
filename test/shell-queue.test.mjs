@@ -72,7 +72,9 @@ test('cancelled command with surviving process group remains inconclusive',async
   if(!signal.aborted)await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
   return {ok:false,cancelled:true,processGroupAbsent:false};
  }});
- q.submit(job('a'));q.submit(job('b'));q.cancel('p','a');await tick();
+ q.submit(job('a'));q.submit(job('b'));await tick();
+ assert.equal(q.result('p','a').state,'running');
+ q.cancel('p','a');await tick();
  assert.equal(q.result('p','a').state,'inconclusive');
  assert.equal(q.result('p','b').state,'queued');
  assert.equal(q.status().runningOrUnsettled,1);
