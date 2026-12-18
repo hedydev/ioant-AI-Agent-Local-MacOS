@@ -16,7 +16,7 @@ if(adapterPath){
  if(typeof config.authorizeOperator!=='function')throw new Error('team_operator_authorizer_required');
  teamService=openTeamService(config);
  for(const p of config.initialProjects??[]){if(!teamService.listProjects().some(x=>x.projectKey===p.projectKey))await teamService.registerProjectType(p.projectKey,'development');}
- const execute=createTeamOperator({service:teamService,authorize:config.authorizeOperator});
+ const execute=createTeamOperator({service:teamService,authorize:config.authorizeOperator,projectLabels:new Map((config.initialProjects??[]).map(p=>[p.projectKey,p.label??p.projectKey]))});
  teamOperator=request=>execute({kind:'local-console'},request);
 }
 if(!teamOperator&&process.env.OPENCLAW_TEAM_PROJECT_CATALOG){
