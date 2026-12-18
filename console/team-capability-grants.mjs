@@ -18,6 +18,7 @@ export function openTeamCapabilityGrants(file){
     db.exec('COMMIT');return {projectKey,kind,subject,revision,capabilities:values};
    }catch(e){db.exec('ROLLBACK');throw e;}
   },
+  list(projectKey){return db.prepare('SELECT kind,subject,revision,capabilities FROM capability_grants WHERE project_key=? ORDER BY kind,subject').all(projectKey).map(r=>({...r,capabilities:JSON.parse(r.capabilities)}));},
   resolve(lease){
    const {projectKey,taskId,memberId,generation}=lease??{};
    if(![projectKey,taskId,memberId].every(valid)||!Number.isSafeInteger(generation)||generation<1)return {};
