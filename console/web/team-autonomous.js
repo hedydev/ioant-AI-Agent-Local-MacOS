@@ -36,8 +36,7 @@ async function refresh(){
  render('#organization',b.organization,e=>[memberName(e.superior),'→',memberName(e.subordinate),e.kind,e.scope].join(' '));
  render('#staffingRequests',b.staffingRequests,r=>[memberName(r.requester),r.role,'×'+r.count,r.state,r.reason].join(' · '));
  fillRoles('#staffingId',(b.staffingRequests??[]).filter(r=>r.state==='pending').map(r=>({role:r.id,label:r.role+' ×'+r.count})));
- render('#messageWaits',b.messageWaits,w=>[memberName(w.waiter),'→',memberName(w.recipient),w.state,new Date(w.deadline).toLocaleString()].join(' · '));
- renderTaskBoard(b);renderLeader(b);render('#teamHistoryRows',(b.tasks??[]).filter(t=>['completed','review','running'].includes(t.state)),t=>t.title+' · '+(taskLabels[t.state]??t.state));
+ renderTaskBoard(b);renderLeader(b);
  render('#recovery',b.recoveryRequired,d=>[d.taskId,d.memberId,d.state,d.dispatchId].join(' · '));
  render('#workspaces',b.workspaces,w=>[w.branch,w.state,w.task_id].join(' · '));
 }
@@ -99,6 +98,7 @@ for(const [id,approve] of [['approveStaffing',true],['rejectStaffing',false]])$(
 const iconPaths={
  talent:'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h4',projects:'M3 6h7l2 2h9v12H3z M3 10h18',
  knowledge:'M12 6 Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+ leader:'M4 4h16v12H9l-5 4zM8 9h8M8 12h5',
  history:'M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v6l4 2',
  skills:'M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5Z',
  providers:'M5 5h14v14H5zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3M9 9h6v6H9z',
@@ -227,8 +227,17 @@ function renderLeader(b){
 }
 $('#teamMessages').onclick=()=>{$('#teamMessagePanel').hidden=false;$('#teamHistoryPanel').hidden=true;};
 $('#teamHistory').onclick=()=>{$('#teamMessagePanel').hidden=true;$('#teamHistoryPanel').hidden=false;};
+let selectedTeamMember=null;
+function renderTeamActivity(b){
+ const selected=b.members.find(m=>m.id===selectedTeamMember);
+ $('#teamSelection').textContent=selected?'当前员工：'+selected.name:'全部员工';
+ const name=id=>b.members.find(m=>m.id===id)?.name??id;
+ render('#messageWaits',(b.messageWaits??[]).filter(w=>!selected||w.waiter===selected.id||w.recipient===selected.id),w=>[name(w.waiter),'→',name(w.recipient),w.state,new Date(w.deadline).toLocaleString()].join(' · '));
+ render('#teamHistoryRows',(b.tasks??[]).filter(t=>['completed','review','running'].includes(t.state)&&(!selected||t.id===selected.task_id)),t=>t.title+' · '+(taskLabels[t.state]??t.state));
+}
+$('#teamAll').onclick=()=>{selectedTeamMember=null;if(board)renderMembers(board);};
 function renderMembers(b){
- const root=$('#members');root.className='talent-grid';root.replaceChildren();
+ const root=$('#members');root.className='talent-grid';root.replaceChildren();renderTeamActivity(b);
  for(const m of b.members??[]){
   const r=talent.find(t=>t.role===m.role),roleLabel=r?.label??b.roles?.find(t=>t.role===m.role)?.label??m.role;
   const card=node('article',undefined,'talent-card');
@@ -239,7 +248,7 @@ function renderMembers(b){
    body.replaceChildren(employeeAvatar(m.role),node('p','职业：'+roleLabel),node('p','状态：'+(memberState[m.state]??m.state)),node('p','职责：'+(profile?.responsibilities??'未配置')),node('p','Skills：'+((profile?.skills??[]).join('、')||'未配置')),node('p','当前任务：'+(b.tasks?.find(t=>t.id===m.task_id)?.title??'暂无')));
    renderEmployeeChat(body,m);
    $('#employeeDetail').showModal();
-  };card.append(detail);root.append(card);
+  };const select=node('button',selectedTeamMember===m.id?'已选中':'查看活动');select.setAttribute('aria-pressed',String(selectedTeamMember===m.id));select.onclick=()=>{selectedTeamMember=m.id;renderMembers(b);};card.classList.toggle('team-selected',selectedTeamMember===m.id);card.append(select,detail);root.append(card);
  }
  if(!root.childElementCount)root.append(node('p','暂无员工，请招聘。'));
 }
@@ -325,7 +334,7 @@ function showView(){
  $('#notice').textContent=note
 }
 function clearProject(){
- board=null;boardProject=null;hireCounts.clear();pendingHire=[];$('#hireDetails').close();$('#employeeDetail').close();
+ board=null;boardProject=null;selectedTeamMember=null;hireCounts.clear();pendingHire=[];$('#hireDetails').close();$('#employeeDetail').close();
  for(const panel of panels.filter(p=>!['dashboard','talent'].includes(p.dataset.panel))){
   for(const el of panel.querySelectorAll('input,textarea'))el.value=el.id==='type'?'development':''
   for(const el of panel.querySelectorAll('select'))if(el.id!=='grantKind')el.replaceChildren()
