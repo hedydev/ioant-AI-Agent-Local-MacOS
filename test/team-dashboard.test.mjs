@@ -8,7 +8,7 @@ test('dashboard only exposes authorized projects and safe fields',async()=>{
  const result=await execute({}, {action:'dashboard'});
  assert.deepEqual(calls,['a','c']);
  assert.equal(result.projects[0].label,'Alpha');
- assert.deepEqual(result.projects[0].attention,{staffing:1,recovery:1});
+ assert.deepEqual(result.projects[0].attention,{staffing:1,recovery:1,proposals:0,acceptance:0,reportWork:0,productBlocked:0});
  assert.equal(result.projects[1].unavailable,true);
  assert.doesNotMatch(JSON.stringify(result),/secret|private/);
  await assert.rejects(execute({}, {action:'dashboard',projectKey:'a'}),/invalid_operator_action/);
