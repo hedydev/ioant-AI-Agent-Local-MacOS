@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {openTeamOrganizationGraph} from '../console/team-organization-graph.mjs';
+import {openTeamMailbox} from '../console/team-mailbox.mjs';
+const members={get:(p,id)=>p==='p'&&['a','b','c','d'].includes(id)?{id}:null};
+test('matrix reporting supports multiple managers and rejects cycles',()=>{
+ const g=openTeamOrganizationGraph(':memory:',{members});
+ try{
+ g.add('p',{superior:'a',subordinate:'c',kind:'technical'});
+ g.add('p',{superior:'b',subordinate:'c',kind:'quality'});
+ g.add('p',{superior:'a',subordinate:'d',kind:'technical'});
+ assert.equal(g.relationships('p','c').superiors.length,2);
+ assert.deepEqual(g.relationships('p','c').peers,['d']);
+ assert.throws(()=>g.add('p',{superior:'c',subordinate:'a',kind:'technical'}),/cycle/);
+ assert.throws(()=>g.add('other',{superior:'a',subordinate:'b',kind:'technical'}),/missing/);
+ assert.equal(g.remove('p',{superior:'b',subordinate:'c',kind:'quality'}),true);
+ assert.equal(g.relationships('p','c').superiors.length,1);
+ }finally{g.close();}
+});
+test('mailbox deduplicates delivery and restricts reply and acknowledgment',()=>{
+ const m=openTeamMailbox(':memory:',{members});
+ try{
+ const input={recipient:'b',requestKey:'q1',type:'question',body:'Review this'};
+ const q=m.send('p','a',input);
+ assert.equal(m.send('p','a',input).id,q.id);
+ assert.throws(()=>m.send('p','a',{...input,body:'Changed'}),/conflict/);
+ assert.equal(m.inbox('p','b').length,1);
+ assert.equal(m.acknowledge('p','c',q.id),false);
+ assert.equal(m.acknowledge('other','b',q.id),false);
+ assert.throws(()=>m.send('p','c',{recipient:'a',requestKey:'r1',type:'answer',body:'Yes',replyTo:q.id}),/reply_invalid/);
+ const r=m.send('p','b',{recipient:'a',requestKey:'r1',type:'answer',body:'Yes',replyTo:q.id});
+ assert.equal(r.reply_to,q.id);
+ assert.equal(m.acknowledge('p','b',q.id),true);
+ assert.equal(m.inbox('p','b').length,0);
+ }finally{m.close();}
+});
