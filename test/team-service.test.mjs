@@ -28,7 +28,7 @@ test('service dispatches a reserved task into an isolated real Git workspace',as
    acquireLeases:async(s,stores,w)=>({workspaceId:w.workspaceId}),
    verifyLeases:async(s,g,stores,w)=>g.workspaceId===w.workspaceId,
    buildContext:async()=>({digest:'a'.repeat(64)}),
-   verifyTaskEvidence:async()=>false,withSettlementLock:async(p,id,fn)=>fn(),verifyAcceptance:async()=>false,revokeTaskAccess:async()=>false
+   verifyTaskEvidence:async()=>true,withSettlementLock:async(p,id,fn)=>fn(),verifyAcceptance:async()=>true,revokeTaskAccess:async()=>true
   }});
   const {members,tasks}=service.stores;
   const m=members.create(projectKey,{name:'Developer'});
@@ -44,5 +44,17 @@ test('service dispatches a reserved task into an isolated real Git workspace',as
   assert.equal(git('status','--porcelain'),'');
   await service.tick(projectKey);
   assert.equal(sent.length,1);
+  const next=tasks.create(projectKey,{title:'Next',requirements:'Follow up',acceptance:['Pass tests'],dependencies:[t.id]});
+  const d=board.dispatches[0];
+  for(const [i,type] of ['task.execution_started','task.review_ready','task.accepted'].entries()){
+   service.stores.events.publish({projectKey,eventKey:'fixture-'+i,type,payload:{taskId:t.id,taskRevision:2+i,memberId:m.id,dispatchId:d.id,generation:d.generation,evidenceId:'receipt-'+i}});
+  }
+  await service.tick(projectKey);
+  assert.equal(tasks.get(projectKey,t.id).state,'completed');
+  assert.equal(service.stores.dispatches.get(projectKey,d.id).state,'settled');
+  assert.equal(service.stores.workspaces.get(projectKey,board.workspaces[0].id).state,'frozen');
+  assert.equal(sent.length,2);
+  assert.equal(sent[1].taskId,next.id);
+  assert.equal(tasks.get(projectKey,next.id).state,'assigned');
  }finally{if(service)await service.close();rmSync(root,{recursive:true,force:true});}
 });
