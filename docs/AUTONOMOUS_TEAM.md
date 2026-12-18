@@ -89,3 +89,7 @@ ChatDock `dev/session-manager-provider` source `session-manager/src/api.mjs` exp
 ### Durable employee chat creation journal
 
 `console/team-creation-store.mjs` reserves one durable request per project/member/generation, pins account/project/payload digest, and blocks a new generation while an earlier request remains unresolved. SQLite transactions serialize state changes. Submitting/uncertain requests cannot transition back to submitting; reconcile by read-only provider evidence. Completed rows preserve job and conversation identity. The verified flag is a caller contract, not independent proof or authorization. The store is not yet wired to the provider or binding service. Restart and conflict regression tests added; local execution pending. No dispatch or live mutation enabled.
+
+### Read-only creation recovery
+
+`createTeamCreationRecovery` reconciles submitting, uncertain and acknowledged rows by the original account/request ID. It requires verified completion and independent project membership, rejects conflicting job identity and stale state, then records completion. It never submits or binds. Missing evidence leaves the row unchanged; completed rows require no provider call. Regression assertions added; local execution and runtime wiring pending.
