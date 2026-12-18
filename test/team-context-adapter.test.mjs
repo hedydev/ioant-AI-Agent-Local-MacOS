@@ -13,3 +13,16 @@ test('role skills are carried in canonical dispatch context',async()=>{
  assert.equal(result.data.roleSkills[0].content,'Write tests');
  await assert.rejects(adapter(scope,{},stores,{...org,roleSkills:[]}),/context_skills_mismatch/);
 });
+
+test('logical task context needs no Git repository',async()=>{
+ const scope={projectKey:'life',taskId:'t',memberId:'m',generation:1,dispatchId:'d'};
+ const task={projectKey:'life',id:'t',revision:2,title:'Plan',requirements:'Research',acceptance:['Report']};
+ const member={project_key:'life',id:'m',generation:1,task_id:'t',role:'planner'};
+ const workspace={...scope,kind:'logical',verified:true};
+ const adapter=createTeamContextAdapter({resolveContextInputs:async()=>({workspace})});
+ const stores={tasks:{get:()=>task},members:{get:()=>member}};
+ const result=await adapter(scope,{},stores,{projectType:'life'});
+ assert.deepEqual(result.data.workspace,{kind:'logical',id:'d'});
+ workspace.generation=2;
+ await assert.rejects(adapter(scope,{},stores,{projectType:'life'}),/logical_identity_mismatch/);
+});
