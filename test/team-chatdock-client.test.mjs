@@ -29,10 +29,11 @@ test('conversation and job inspection stay read-only and reject path injection',
  const client=createChatDockClient({token:'test-token',fetchImpl:async(url,options)=>{seen.push([url.pathname,url.searchParams.get('accountId'),options.method]);return new Response('{}');}});
  await client.conversation('account','chat-1');
  await client.activeJob('account','chat-1');
- await client.job('job-1');
- await client.catalog();
- assert.deepEqual(seen,[['/v1/provider/conversations/chat-1','account','GET'],['/v1/provider/conversations/chat-1/active-job','account','GET'],['/v1/provider/jobs/job-1',null,'GET'],['/v1/provider/catalog',null,'GET']]);
- assert.throws(()=>client.job('../runtime'),/invalid_identifier/);
+ await client.job('account','job-1');
+ await client.catalog('account');
+ await client.jobByRequest('account','request-1');
+ assert.deepEqual(seen,[['/v1/provider/conversations/chat-1','account','GET'],['/v1/provider/conversations/chat-1/active-job','account','GET'],['/v1/provider/jobs/job-1','account','GET'],['/v1/provider/catalog','account','GET'],['/v1/provider/jobs','account','GET']]);
+ assert.throws(()=>client.job('account','../runtime'),/invalid_identifier/);
  assert.throws(()=>client.conversation('account','a/b'),/invalid_identifier/);
- assert.equal(seen.length,4);
+ assert.equal(seen.length,5);
 });
