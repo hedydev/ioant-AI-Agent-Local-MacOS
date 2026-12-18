@@ -265,7 +265,23 @@ function renderOverview(b){
  const attention=[...b.tasks.filter(t=>t.state==='blocked').map(t=>'任务阻塞：'+t.title),...(b.recoveryRequired??[]).map(d=>'执行待核对：'+d.taskId),...(b.staffingRequests??[]).filter(r=>r.state==='pending').map(r=>'待审批招聘：'+r.role+' ×'+r.count)];
  render('#overviewAttention',attention,s=>s);
 }
+$('#submitProductRequest').onclick=()=>run(async()=>{
+ const body=$('#leaderDraft').value.trim();if(!body)throw Error('请输入产品需求');
+ await api('submitProductRequest',{body});$('#leaderDraft').value='';await refresh();
+});
+function renderProductRequests(b){
+ const root=$('#productRequests');root.replaceChildren();
+ const labels={submitted:'待 Leader 处理',proposed:'待审批',approved:'已批准',revision_requested:'待修改'};
+ for(const r of b.productRequests??[]){
+  const card=node('article',undefined,'team-task-card');card.append(node('small',new Date(r.created_at).toLocaleString()+' · '+labels[r.state]),node('p',r.body));
+  if(r.proposal)card.append(node('strong','Leader 方案'),node('p',r.proposal));
+  if(r.state==='proposed')for(const [label,approve] of [['批准方案',true],['要求修改',false]]){const btn=node('button',label);btn.onclick=()=>run(async()=>{await api('decideProductRequest',{id:r.id,expectedRevision:r.revision,approve});await refresh();});card.append(btn);}
+  root.append(card);
+ }
+ if(!root.childElementCount)root.append(node('p','暂无产品需求'));
+}
 function renderLeader(b){
+ renderProductRequests(b);
  const root=$('#leaderIdentity'),lead=b.members.find(m=>m.role==='lead');root.replaceChildren(employeeAvatar('lead'),node('strong',lead?.name??'尚未招聘 Leader'),node('small',lead?(memberState[lead.state]??lead.state):'请先组建项目团队'));
 }
 $('#teamMessages').onclick=()=>{$('#teamMessagePanel').hidden=false;$('#teamHistoryPanel').hidden=true;};
