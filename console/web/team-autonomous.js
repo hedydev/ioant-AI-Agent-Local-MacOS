@@ -241,14 +241,14 @@ function renderMembers(b){
  for(const m of b.members??[]){
   const r=talent.find(t=>t.role===m.role),roleLabel=r?.label??b.roles?.find(t=>t.role===m.role)?.label??m.role;
   const card=node('article',undefined,'talent-card');
-  card.append(employeeAvatar(m.role),node('strong',m.name),node('small',roleLabel),node('span',memberState[m.state]??m.state,'pill'));
+  card.append(employeeAvatar(m.role),node('strong',m.name),node('small',roleLabel),node('span',memberState[m.state]??m.state,'pill'),node('p',b.tasks?.find(t=>t.id===m.task_id)?.title??'暂无当前任务','employee-current-task'));
   const detail=node('button','员工详情');detail.onclick=()=>{
    if(busy)return;$('#employeeDetailTitle').textContent=m.name;
    const body=$('#employeeDetailBody'),profile=b.roleProfiles?.find(p=>p.role===m.role);
    body.replaceChildren(employeeAvatar(m.role),node('p','职业：'+roleLabel),node('p','状态：'+(memberState[m.state]??m.state)),node('p','职责：'+(profile?.responsibilities??'未配置')),node('p','Skills：'+((profile?.skills??[]).join('、')||'未配置')),node('p','当前任务：'+(b.tasks?.find(t=>t.id===m.task_id)?.title??'暂无')));
    renderEmployeeChat(body,m);
    $('#employeeDetail').showModal();
-  };const select=node('button',selectedTeamMember===m.id?'已选中':'查看活动');select.setAttribute('aria-pressed',String(selectedTeamMember===m.id));select.onclick=()=>{selectedTeamMember=m.id;renderMembers(b);};card.classList.toggle('team-selected',selectedTeamMember===m.id);card.append(select,detail);root.append(card);
+  };const select=node('button',selectedTeamMember===m.id?'已选中':'查看活动');select.setAttribute('aria-pressed',String(selectedTeamMember===m.id));select.onclick=()=>{selectedTeamMember=m.id;renderMembers(b);};card.classList.toggle('team-selected',selectedTeamMember===m.id);const actions=node('div',undefined,'employee-actions');actions.append(select,detail);card.append(actions);root.append(card);
  }
  if(!root.childElementCount)root.append(node('p','暂无员工，请招聘。'));
 }
@@ -293,7 +293,7 @@ $('#hireBatch').onclick=()=>run(async()=>{
 const picker=$('#project'), links=[...document.querySelectorAll('[data-view]')]
 const panels=[...document.querySelectorAll('[data-panel]')]
 let projects=[],ready=false
-const view=()=>links.find(a=>a.hash===location.hash)?.dataset.view||'dashboard'
+const view=()=>['#messages','#history','#roles'].includes(location.hash)?'people':links.find(a=>a.hash===location.hash)?.dataset.view||'dashboard'
 const globalView=()=>['dashboard','projects','talent'].includes(view())
 function menu(open){
  document.body.classList.toggle('drawer',open)
