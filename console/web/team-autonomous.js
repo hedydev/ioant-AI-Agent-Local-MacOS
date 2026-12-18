@@ -271,6 +271,7 @@ $('#submitProductRequest').onclick=()=>run(async()=>{
 });
 function renderProductRequests(b){
  const root=$('#productRequests');root.replaceChildren();
+ const q=b.leaderQueue;if(q){const labels={empty:'暂无待处理需求',waiting_binding:'等待 Leader 绑定',waiting_employee:'等待 Leader 空闲',ready_for_delivery:'等待 Provider 投递（尚未发送）'};root.append(node('p',labels[q.state]+' · 本批待处理 '+q.pending.length+' 项','muted'));}
  const labels={submitted:'待 Leader 处理',proposed:'待审批',approved:'已批准',revision_requested:'待修改'};
  for(const r of b.productRequests??[]){
   const card=node('article',undefined,'team-task-card');card.append(node('small',new Date(r.created_at).toLocaleString()+' · '+labels[r.state]),node('p',r.body));
@@ -287,7 +288,7 @@ function renderProductRequests(b){
   if(r.state==='proposed')for(const [label,approve] of [['批准方案',true],['要求修改',false]]){const btn=node('button',label);btn.onclick=()=>run(async()=>{await api('decideProductRequest',{id:r.id,expectedRevision:r.revision,approve});await refresh();});card.append(btn);}
   root.append(card);
  }
- if(!root.childElementCount)root.append(node('p','暂无产品需求'));
+ if(!(b.productRequests??[]).length)root.append(node('p','暂无产品需求'));
 }
 function renderLeader(b){
  renderProductRequests(b);
