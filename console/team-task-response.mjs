@@ -8,10 +8,11 @@ export function createTeamTaskResponse({execution,send,verifyCompletion}={}){
    if(lane.state!=='reserved')throw Error('task_response_already_attempted');
    execution.transition(s.projectKey,lane.id,{generation:s.generation,expectedState:'reserved',state:'running',verified:true});
    let receipt;
-   try{receipt=await send(input);}catch(e){
+   try{receipt=await send(input);
+    if(await verifyCompletion(lane,receipt)===true)execution.transition(s.projectKey,lane.id,{generation:s.generation,expectedState:'running',state:'settled',verified:true});
+   }catch(e){
     execution.transition(s.projectKey,lane.id,{generation:s.generation,expectedState:'running',state:'uncertain'});throw e;
    }
-   if(await verifyCompletion(lane,receipt)===true)execution.transition(s.projectKey,lane.id,{generation:s.generation,expectedState:'running',state:'settled',verified:true});
    return receipt;
   },
   async reconcile(projectKey,id,receipt){
