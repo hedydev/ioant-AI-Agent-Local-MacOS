@@ -1,0 +1,17 @@
+import {DatabaseSync} from 'node:sqlite';
+import {randomUUID} from 'node:crypto';
+// Product decisions are durable records, not execution authorization.
+export function openTeamProductRequests(file){
+ const db=new DatabaseSync(file);
+ db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS product_requests(project TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,state TEXT NOT NULL,body TEXT NOT NULL,proposal TEXT,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(project,id));");
+ const valid=p=>typeof p==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(p);
+ const bounded=s=>typeof s==='string'&&s.trim()&&Buffer.byteLength(s)<=16000;
+ const get=(p,id)=>db.prepare('SELECT * FROM product_requests WHERE project=? AND id=?').get(p,id)??null;
+ return {
+  create(p,body){if(!valid(p)||!bounded(body))throw Error('invalid_product_request');const id=randomUUID(),now=Date.now();db.prepare("INSERT INTO product_requests VALUES(?,?,1,'submitted',?,NULL,?,?)").run(p,id,body,now,now);return get(p,id);},
+  list(p){if(!valid(p))throw Error('invalid_project');return db.prepare('SELECT * FROM product_requests WHERE project=? ORDER BY created_at DESC,id DESC LIMIT 100').all(p);},
+  propose(p,id,{expectedRevision,proposal}={}){if(!bounded(proposal)||!Number.isSafeInteger(expectedRevision))throw Error('invalid_proposal');const r=db.prepare("UPDATE product_requests SET proposal=?,state='proposed',revision=revision+1,updated_at=? WHERE project=? AND id=? AND revision=? AND state IN ('submitted','revision_requested')").run(proposal,Date.now(),p,id,expectedRevision);if(r.changes!==1)throw Error('product_request_conflict');return get(p,id);},
+  decide(p,id,{expectedRevision,approve}={}){if(typeof approve!=='boolean'||!Number.isSafeInteger(expectedRevision))throw Error('invalid_product_decision');const r=db.prepare("UPDATE product_requests SET state=?,revision=revision+1,updated_at=? WHERE project=? AND id=? AND revision=? AND state='proposed'").run(approve?'approved':'revision_requested',Date.now(),p,id,expectedRevision);if(r.changes!==1)throw Error('product_request_conflict');return get(p,id);},
+  close(){db.close();}
+ };
+}
