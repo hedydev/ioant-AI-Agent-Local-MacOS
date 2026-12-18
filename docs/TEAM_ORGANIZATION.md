@@ -20,3 +20,6 @@ Communication must use stable member identities, project-scoped directory, respo
 
 ## Verified regression baseline
 CI run 50206229490 (131), commit 4ec0ca87daf3ec39c3f356b2e81eb4d65685c843, passed. The logical service test uses real SQLite and service orchestration with simulated provider delivery and acceptance. It verifies custom roles, approved skill content, dispatch, settlement and zero Git calls. This is not live ChatGPT delivery or production authorization acceptance.
+
+## Operator authorization and session binding
+The Console now exposes project/task/session capability grant inventories and revision-guarded edits. Empty grants revoke the corresponding scope. Session subjects use stable member ID plus generation; replacement generations do not inherit grants. The service exposes authorizeCapability for development runtime composition. The Console also submits verified session binding requests for idle/unbound members, never working members. A trusted verifyBinding adapter remains mandatory; entering a session identifier does not prove provider authorization. Live MCP wiring, browser interaction and in-flight execution revocation remain acceptance gates.
