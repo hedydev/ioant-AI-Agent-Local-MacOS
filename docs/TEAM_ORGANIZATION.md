@@ -38,3 +38,6 @@ Authenticated leads may request additional non-lead employees. Operator approval
 
 ### V1 onboarding
 Missing standard development role profiles are initialized without grants or overwriting custom profiles. Dedicated authenticated MCP tool openclaw_team_onboarding returns verified employee identity, role profile, approved skills, effective permissions, current task, reporting relationships, optional trusted project brief, operating rules and a bounded context digest. This is a pull-based onboarding package, not proof of automatic Chat enrollment or onboarding acknowledgment.
+
+### Dedicated employee MCP startup
+Use integrations/chatgpt-openclaw/employee-server.mjs with a single registered project route and OPENCLAW_EMPLOYEE_ADAPTER_MODULE pointing to a trusted absolute local adapter module exporting createEmployeeTools({binding}). Employee-only mode excludes all legacy project, computer and global tools, including direct calls by name. The adapter must authenticate the actual employee session and connect to authoritative team state. This entrypoint does not establish ChatGPT connectivity or authorize unattended dispatch by itself.
