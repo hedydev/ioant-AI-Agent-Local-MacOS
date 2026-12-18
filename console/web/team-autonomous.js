@@ -151,16 +151,31 @@ $('#saveTalent').onclick=()=>run(async()=>{
  }catch(e){$('#talentEditStatus').textContent=e.message==='stale_talent_template'?'模板已更新，请关闭后重新打开。':'保存失败：'+e.message;}
 });
 const memberState={unbound:'待绑定',idle:'空闲',working:'工作中',replacement_pending:'待替换',handoff_pending:'待交接'};
+const employeeColors={lead:'#8B5CF6',developer:'#2563EB',qa:'#16A34A',devops:'#EA580C',designer:'#DB2777',reviewer:'#0891B2',writer:'#64748B'};
+function employeeAvatar(role){
+ const avatar=node('span',undefined,'employee-avatar');
+ const color=employeeColors[role]??'#64748B';
+ avatar.style.color=color;
+ avatar.style.backgroundColor=color+'18';
+ avatar.style.display='inline-flex';avatar.style.alignItems='center';avatar.style.justifyContent='center';
+ avatar.style.width='48px';avatar.style.height='48px';avatar.style.borderRadius='12px';
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+ for(const [k,v] of Object.entries({width:'28',height:'28',viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.7','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))svg.setAttribute(k,v);
+ for(const [tag,attrs] of [['rect',{x:4,y:7,width:16,height:13,rx:3}],['path',{d:'M12 3v4M2 11v5M22 11v5M9 16h6'}],['circle',{cx:9,cy:12,r:0.8}],['circle',{cx:15,cy:12,r:0.8}]]){
+  const el=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));svg.append(el);
+ }
+ avatar.append(svg);return avatar;
+}
 function renderMembers(b){
  const root=$('#members');root.className='talent-grid';root.replaceChildren();
  for(const m of b.members??[]){
   const r=talent.find(t=>t.role===m.role),roleLabel=r?.label??b.roles?.find(t=>t.role===m.role)?.label??m.role;
   const card=node('article',undefined,'talent-card');
-  card.append(navIcon(r?.icon??'people'),node('strong',m.name),node('small',roleLabel),node('span',memberState[m.state]??m.state,'pill'));
+  card.append(employeeAvatar(m.role),node('strong',m.name),node('small',roleLabel),node('span',memberState[m.state]??m.state,'pill'));
   const detail=node('button','员工详情');detail.onclick=()=>{
    if(busy)return;$('#employeeDetailTitle').textContent=m.name;
    const body=$('#employeeDetailBody'),profile=b.roleProfiles?.find(p=>p.role===m.role);
-   body.replaceChildren(node('p','职业：'+roleLabel),node('p','状态：'+(memberState[m.state]??m.state)),node('p','职责：'+(profile?.responsibilities??'未配置')),node('p','Skills：'+((profile?.skills??[]).join('、')||'未配置')),node('p','当前任务：'+(b.tasks?.find(t=>t.id===m.task_id)?.title??'暂无')));
+   body.replaceChildren(employeeAvatar(m.role),node('p','职业：'+roleLabel),node('p','状态：'+(memberState[m.state]??m.state)),node('p','职责：'+(profile?.responsibilities??'未配置')),node('p','Skills：'+((profile?.skills??[]).join('、')||'未配置')),node('p','当前任务：'+(b.tasks?.find(t=>t.id===m.task_id)?.title??'暂无')));
    $('#employeeDetail').showModal();
   };card.append(detail);root.append(card);
  }
