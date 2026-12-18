@@ -134,11 +134,40 @@ function showTalent(t){
 }
 function renderTalent(){
  const root=$('#talentCards');root.replaceChildren();
- for(const t of talent){const card=talentCard(t),detail=node('button',t.builtin?'职业详情':'查看 / 编辑');detail.onclick=()=>showTalent(t);card.append(detail);root.append(card);}
+ for(const t of talent){const card=talentCard(t),detail=node('button',t.builtin?'职业详情':'查看 / 编辑');detail.onclick=()=>showTalent(t);const edit=node('button',t.builtin?'复制为自定义模板':'编辑模板');edit.disabled=!talentAvailable;edit.onclick=()=>editTeamTemplate(t);card.append(detail,edit);root.append(card);}
  $('#newTalent').disabled=!talentAvailable;
+}
+function editTeamTemplate(template){
+ const dialog=node('dialog'),title=node('h2',template?.builtin?'复制团队模板':template?'编辑团队模板':'新建团队模板');
+ const id=node('input'),label=node('input'),description=node('textarea'),rows=node('div'),status=node('p'),save=node('button','保存模板'),close=node('button','取消'),add=node('button','＋ 增加成员');
+ const editing=template&&!template.builtin?template:null;
+ id.value=editing?.id??'';id.readOnly=!!editing;label.value=template?.label??'';description.value=template?.description??'';
+ const slots=(template?.slots??[{id:'slot-1',role:'lead',superior:null}]).map(s=>({...s}));
+ function field(name,input){const l=node('label',name);l.append(input);return l;}
+ function draw(){
+  rows.replaceChildren();
+  for(const slot of slots){
+   const row=node('div',undefined,'org-card'),role=node('select'),superior=node('select'),remove=node('button','删除成员');
+   for(const t of talent){const o=node('option',t.label);o.value=t.role;role.append(o);}
+   role.value=slot.role;role.onchange=()=>{slot.role=role.value;};
+   const owner=node('option','Product Owner');owner.value='';superior.append(owner);
+   for(const other of slots.filter(s=>s.id!==slot.id)){const o=node('option',other.role+' / '+other.id);o.value=other.id;superior.append(o);}
+   superior.value=slot.superior??'';superior.onchange=()=>{slot.superior=superior.value||null;};
+   remove.disabled=slots.length===1;remove.onclick=()=>{if(slots.some(s=>s.superior===slot.id)){status.textContent='请先调整该成员的下级。';return;}slots.splice(slots.indexOf(slot),1);draw();};
+   row.append(node('small',slot.id),field('职业',role),field('直属上级',superior),remove);rows.append(row);
+  }
+  add.disabled=slots.length>=12;
+ }
+ add.onclick=()=>{let n=1;while(slots.some(s=>s.id==='slot-'+n))n++;slots.push({id:'slot-'+n,role:'developer',superior:slots.find(s=>s.role==='lead')?.id??null});draw();};
+ close.onclick=()=>dialog.close();
+ save.onclick=async()=>{save.disabled=true;close.disabled=true;try{await api('saveTeamTemplate',{template:{id:id.value.trim(),label:label.value.trim(),description:description.value.trim(),slots,expectedRevision:editing?.revision??0}});dialog.close();await refreshTalent();}catch(e){status.textContent='保存失败：'+e.message;}finally{save.disabled=false;close.disabled=false;}};
+ dialog.addEventListener('cancel',e=>{if(save.disabled)e.preventDefault();});
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+ dialog.append(title,field('模板标识',id),field('模板名称',label),field('用途说明',description),rows,add,status,save,close);document.body.append(dialog);draw();dialog.showModal();
 }
 function renderTeamTemplates(){
  const root=$('#teamTemplateCards');root.replaceChildren();
+ const create=node('button','＋ 新建团队模板');create.disabled=!talentAvailable;create.onclick=()=>editTeamTemplate(null);root.append(create);
  for(const t of teamTemplates){
   const card=node('article',undefined,'talent-card'),counts=new Map();
   for(const slot of t.slots)counts.set(slot.role,(counts.get(slot.role)??0)+1);
