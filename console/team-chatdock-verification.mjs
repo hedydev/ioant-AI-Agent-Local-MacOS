@@ -5,6 +5,7 @@ export function inspectProviderRuntime(r){
 }
 export function inspectProviderJob(response,scope){
  const j=response?.job;
+ if(!scope||![scope.accountId,scope.requestId,scope.conversationId,scope.projectId].every(v=>typeof v==='string'&&v.trim().length>0))return {state:'unverified',completed:false};
  if(!j||j.accountId!==scope.accountId||j.requestId!==scope.requestId||j.conversationId!==scope.conversationId||j.projectId!==scope.projectId||j.projectVerified!==true||typeof j.id!=='string'||!j.id)return {state:'unverified',completed:false};
  const complete=j.status==='complete'&&j.completionVerified===true&&j.submitted===true&&typeof j.userMessageId==='string'&&!!j.userMessageId&&typeof j.assistantMessageId==='string'&&!!j.assistantMessageId&&j.userMessageId!==j.assistantMessageId;
  return {state:complete?'complete':j.status==='uncertain'?'uncertain':['submitting','sent','streaming'].includes(j.status)?'busy':'unverified',completed:complete,jobId:j.id};
