@@ -34,3 +34,20 @@ test('ambiguous send retains capacity and never resends the same work',async()=>
   assert.equal(sends,1);
  }finally{execution.close();resources.close();}
 });
+
+test('verified reconciliation releases uncertain capacity without resending',async()=>{
+ const execution=openEmployeeExecution(':memory:'),resources=openTeamResourcePool(':memory:');
+ resources.configure('web',1);
+ const c=createTeamResponseCoordinator({execution,resources,resolveProvider:async()=>({id:'web',verified:true,responseIdle:true,authorized:true}),verifyCompletion:async(lane,receipt)=>receipt?.id===lane.id});
+ const scope={projectKey:'p',memberId:'a',generation:1,kind:'task',workKey:'t'};
+ try{
+  const first=await c.run(scope,async()=>{throw Error('unknown');});
+  await assert.rejects(()=>c.reconcile('p',first.executionId,{}),/response_completion_unverified/);
+  assert.equal(resources.status('web').active,1);
+  await assert.rejects(()=>c.reconcile('other',first.executionId,{id:first.executionId}),/response_completion_unverified/);
+  assert.equal((await c.reconcile('p',first.executionId,{id:first.executionId})).state,'settled');
+  assert.equal(resources.status('web').active,0);
+  assert.equal(execution.active('p','a'),null);
+  assert.equal((await c.run({...scope,workKey:'next'},async()=>({}))).state,'running');
+ }finally{execution.close();resources.close();}
+});
