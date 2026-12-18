@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {openEmployeeExecution} from '../console/team-employee-execution.mjs';
+import {openTeamResourcePool} from '../console/team-resource-pool.mjs';
+import {createTeamResponseCoordinator} from '../console/team-response-coordinator.mjs';
+test('task and message share employee and provider capacity',async()=>{
+ const execution=openEmployeeExecution(':memory:'),resources=openTeamResourcePool(':memory:');
+ resources.configure('web',1);
+ const c=createTeamResponseCoordinator({execution,resources,resolveProvider:async()=>({id:'web',verified:true,responseIdle:true,authorized:true}),verifyCompletion:async()=>false});
+ const a={projectKey:'p',memberId:'a',generation:1,kind:'task',workKey:'t'};
+ try{
+ assert.equal((await c.run(a,async()=>({}))).state,'running');
+ assert.equal((await c.run({...a,kind:'message',workKey:'m'},async()=>{throw Error('unexpected');})).state,'queued');
+ assert.equal((await c.run({...a,memberId:'b'},async()=>{throw Error('unexpected');})).state,'queued');
+ assert.equal(resources.status('web').active,1);
+ }finally{execution.close();resources.close();}
+});
