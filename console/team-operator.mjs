@@ -5,13 +5,15 @@ export function createTeamOperator({service,authorize}={}){
   if(!request||typeof request!=='object'||Array.isArray(request))throw new Error('invalid_operator_request');
   const {projectKey,action}=request;
   if(typeof projectKey!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(projectKey))throw new Error('invalid_project');
-  const fields={board:[],start:[],stop:[],tick:[],reconcile:['dispatchId','receipt']};
+  const fields={board:[],start:[],stop:[],tick:[],reconcile:['dispatchId','receipt'],createMember:['name','role'],createTask:['task']};
   if(!Object.hasOwn(fields,action)||Object.keys(request).some(k=>!['projectKey','action',...fields[action]].includes(k)))throw new Error('invalid_operator_action');
   if(await authorize(principal,{projectKey,action})!==true)throw new Error('operator_access_denied');
   if(action==='board'){
    const b=await service.board(projectKey);
    return {...b,members:b.members.map(({session_key,...m})=>m),workspaces:b.workspaces.map(({path,...w})=>w)};
   }
+  if(action==='createMember')return service.createMember(projectKey,{name:request.name,role:request.role});
+  if(action==='createTask')return service.createTask(projectKey,request.task);
   if(action==='reconcile'){
    if(typeof request.dispatchId!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(request.dispatchId)||!request.receipt||typeof request.receipt!=='object'||Array.isArray(request.receipt)||JSON.stringify(request.receipt).length>16384)throw new Error('invalid_recovery_receipt');
    return service.reconcileAcknowledgment(projectKey,request.dispatchId,request.receipt);
