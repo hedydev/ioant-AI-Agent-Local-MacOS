@@ -373,7 +373,7 @@ function clearProject(){
  for(const panel of panels.filter(p=>!['dashboard','talent'].includes(p.dataset.panel))){
   for(const el of panel.querySelectorAll('input,textarea'))el.value=el.id==='type'?'development':''
   for(const el of panel.querySelectorAll('select'))if(!['grantKind','taskState'].includes(el.id))el.replaceChildren();else if(el.id==='taskState')el.value=''
-  for(const el of panel.querySelectorAll('div[id],p[id],h2[id]'))el.replaceChildren()
+  for(const el of panel.querySelectorAll('div[id],p[id],h2[id]'))if(!el.querySelector('[id]'))el.replaceChildren()
  }
 }
 function choose(key,target){
