@@ -1,3 +1,4 @@
+import {ensureDefaultTeamRoleProfile} from './team-default-roles.mjs';
 import {createTeamStaffingProvision} from './team-staffing-provision.mjs';
 import {openTeamWorkforceRequests} from './team-workforce-requests.mjs';
 import {createTeamWaitEscalation} from './team-wait-escalation.mjs';
@@ -107,7 +108,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    if(consumed.blocked!==null||consumed.hasMore===true)return {paused:true};
    // An interrupted send or partially acquired reservation needs explicit reconciliation.
    if(dispatches.unsettled(projectKey).some(d=>['reserved','sending','uncertain'].includes(d.state)))return {paused:true};
-   if(policy.paused!==true)staffingProvision.run(projectKey);
+   if(policy.paused!==true){staffingProvision.run(projectKey);for(const m of members.list(projectKey))ensureDefaultTeamRoleProfile({profiles:roleProfiles,projectTypes,projectKey,role:m.role});}
    waits.reconcile(projectKey);
    waits.expire(projectKey);
    if(policy.paused!==true)waitEscalation.tick(projectKey);
@@ -130,7 +131,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async saveRoleProfile(projectKey,role,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return roleProfiles.save(projectKey,role,input);},
    async registerRole(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return projectTypes.registerRole(projectKey,input);},
    async decideStaffing(projectKey,{id,approve}){ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw Error('project_not_authorized');ensure();const r=staffing.list(projectKey).find(v=>v.id===id);if(!r||!projectTypes.hasRole(projectKey,r.role))throw Error('staffing_role_invalid');return staffing.decide(projectKey,id,{approver:'authorized-operator',approve,maxMembers:policy.maxMembers??12,currentMembers:members.list(projectKey).length});},
-   async createMember(projectKey,input){ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw new Error('project_not_authorized');ensure();if(members.list(projectKey).length+staffing.reserved(projectKey)>=(policy.maxMembers??12))throw Error('staffing_capacity_exceeded');const {session_key,...member}=members.create(projectKey,{name:input.name,role:input.role});return member;},
+   async createMember(projectKey,input){ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw new Error('project_not_authorized');ensure();if(members.list(projectKey).length+staffing.reserved(projectKey)>=(policy.maxMembers??12))throw Error('staffing_capacity_exceeded');const {session_key,...member}=members.create(projectKey,{name:input.name,role:input.role});ensureDefaultTeamRoleProfile({profiles:roleProfiles,projectTypes,projectKey,role:member.role});return member;},
    async bindMember(projectKey,{memberId,sessionKey,expectedGeneration}){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();
     if(typeof adapters.verifyBinding!=='function'||await adapters.verifyBinding({projectKey,memberId,sessionKey,expectedGeneration},stores)!==true)throw new Error('session_binding_unverified');
