@@ -15,3 +15,16 @@ test('only approved immutable project skill versions load',async()=>{
  assert.throws(()=>registry.register({...input,content:'Changed'}),/conflict/);
  }finally{registry.close();}
 });
+
+test('inventory isolates projects and exposes only version metadata',()=>{
+ const registry=openTeamSkillRegistry(':memory:');
+ try{
+ for(const version of ['1','2'])registry.register({projectKey:'p',id:'coding',version,content:'Instructions '+version});
+ registry.register({projectKey:'other',id:'coding',version:'3',content:'Other'});
+ registry.approve('p','coding','2');
+ const rows=registry.list('p');
+ assert.deepEqual(rows.map(r=>[r.version,r.active]),[['1',false],['2',true]]);
+ assert.ok(rows.every(r=>!Object.hasOwn(r,'content')));
+ assert.equal(registry.list('other').length,1);
+ }finally{registry.close();}
+});
