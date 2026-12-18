@@ -2,17 +2,16 @@ import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 // Planning records are not execution grants. Workspace and task leases
 // must be acquired separately by the dispatcher.
-export function openTeamTaskPlan(file){
+export function openTeamTaskPlan(file,{hasRole=(_p,r)=>['lead','developer','reviewer','qa','devops','designer','writer'].includes(r)}={}){
  const db=new DatabaseSync(file);
  db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS team_plan_tasks(project_key TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,state TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(project_key,id));");
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}};
  const get=(p,id)=>{const r=db.prepare('SELECT data FROM team_plan_tasks WHERE project_key=? AND id=?').get(p,id);if(!r)throw new Error('task_not_found');return JSON.parse(r.data);};
  const valid=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(v);
  const bounded=(v,n)=>typeof v==='string'&&v.trim()&&v.length<=n;
- const roles=['lead','developer','reviewer','qa','devops','designer','writer'];
  return {
   create(projectKey,{title,requirements,acceptance,dependencies=[],priority=0,requiredRole='developer'}={}){
-   if(!valid(projectKey)||!bounded(title,300)||!bounded(requirements,16000)||!Array.isArray(acceptance)||!acceptance.length||acceptance.length>30||acceptance.some(v=>!bounded(v,2000))||!Array.isArray(dependencies)||dependencies.length>100||dependencies.some(v=>!valid(v))||!Number.isSafeInteger(priority)||priority<0||priority>100||!roles.includes(requiredRole))throw new Error('invalid_task_plan');
+   if(!valid(projectKey)||!bounded(title,300)||!bounded(requirements,16000)||!Array.isArray(acceptance)||!acceptance.length||acceptance.length>30||acceptance.some(v=>!bounded(v,2000))||!Array.isArray(dependencies)||dependencies.length>100||dependencies.some(v=>!valid(v))||!Number.isSafeInteger(priority)||priority<0||priority>100||!hasRole(projectKey,requiredRole))throw new Error('invalid_task_plan');
    return tx(()=>{
     const deps=[...new Set(dependencies)];
     for(const id of deps)get(projectKey,id);
