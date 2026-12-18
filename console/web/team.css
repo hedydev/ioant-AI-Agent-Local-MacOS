@@ -112,3 +112,5 @@ progress::-webkit-progress-value{background:var(--accent)}
 @media(max-width:650px){.autonomous .team-task-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.autonomous .leader-thread{min-height:180px}}
 
 .autonomous .talent-card.team-selected{border-color:var(--accent);background:var(--tint)}
+
+.autonomous .employee-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;width:100%}.autonomous .employee-actions button{flex:1;font-size:12px;padding:8px}.autonomous .employee-current-task{color:var(--muted);overflow-wrap:anywhere;min-height:2.8em}.autonomous #members .talent-card{min-width:0}.autonomous #members .talent-card strong{overflow-wrap:anywhere}
