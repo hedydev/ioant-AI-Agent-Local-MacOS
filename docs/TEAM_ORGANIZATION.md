@@ -32,3 +32,6 @@ Product Owner approved a single Mac, one authorized ChatGPT account, Instant emp
 
 ### V1 communication integration
 The team service opens a shared durable employee response lane and mailbox wait store. Supported response verification adapters enable task protection and message delivery. The runtime schedules mailbox messages before new tasks, reconciles stored replies before timeout, and excludes employees with current-generation pending waits from new task assignment. Authenticated employee tools expose message_wait and my_waits. Reply resolution is not proof of provider response completion. Existing task continuation, timeout escalation, fair pagination, real provider adapter and Console controls remain acceptance gaps.
+
+### V1 staffing provisioning
+Authenticated leads may request additional non-lead employees. Operator approval reserves capacity. Runtime provisions approved slots using deterministic employee IDs, creates project reporting relationships, and records assigned slots. Manual creation respects reserved capacity. New employees remain unbound until verified Chat session enrollment; no automatic Chat creation is claimed. Multi-process capacity serialization and real provider onboarding remain acceptance gates.
