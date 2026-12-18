@@ -110,6 +110,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const snapshot=async projectKey=>{
    const policy=await adapters.policy(projectKey);
    if(policy?.authorized!==true||(projectTypes.typeOf(projectKey)!=='development'&&adapters.supportsLogicalEnvironment!==true))return {paused:true};
+   if(policy.requireV1Readiness===true&&!inspectTeamReadiness({adapters,providers,policy,responseEnabled,messageEnabled}).configurationReady)return {paused:true};
    const consumed=await consumer.drain(projectKey);
    if(consumed.blocked!==null||consumed.hasMore===true)return {paused:true};
    // An interrupted send or partially acquired reservation needs explicit reconciliation.
