@@ -100,6 +100,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    if(consumed.blocked!==null||consumed.hasMore===true)return {paused:true};
    // An interrupted send or partially acquired reservation needs explicit reconciliation.
    if(dispatches.unsettled(projectKey).some(d=>['reserved','sending','uncertain'].includes(d.state)))return {paused:true};
+   waits.reconcile(projectKey);
    waits.expire(projectKey);
    if(policy.paused!==true&&messageScheduler)await messageScheduler.tick(projectKey,{maxAttempts:4});
    return {tasks:tasks.list(projectKey),members:members.list(projectKey).filter(m=>!execution.active(projectKey,m.id)&&!waits.list(projectKey).some(w=>w.waiter===m.id&&w.generation===m.generation&&w.state==='waiting')),health:await adapters.health(projectKey,stores),paused:policy.paused===true,maxParallel:policy.maxParallel??4};
