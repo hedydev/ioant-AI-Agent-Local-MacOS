@@ -8,3 +8,10 @@ test('scheduler requires readiness and skips previously attempted revisions',asy
  ready=true;await scheduler.tick('alpha');assert.equal(calls,1);
  assert.equal((await scheduler.tick('alpha')).state,'awaiting_proposal_or_recovery');assert.equal(calls,1);
 });
+
+test('report work alternates with proposals and skips settled revisions',async()=>{
+ const seen=new Map(),calls=[];
+ const scheduler=createLeaderScheduler({requests:{pendingLeader:()=>[{id:'p1',revision:1},{id:'p2',revision:1}]},members:{list:()=>[{id:'l',role:'lead',generation:1,state:'idle',session_key:'s'}]},execution:{active:()=>null,find:(_p,_m,_g,k)=>seen.get(k)},isReady:async()=>true,reportWork:()=>[{id:'r',revision:3,reportRevision:0}],delivery:{deliver:async a=>{calls.push(a.requestId);seen.set('product:'+a.requestId+':'+a.revision+(a.reportRevision===undefined?'':':report:'+a.reportRevision),{state:'settled'});return {state:'settled'};}}});
+ for(let i=0;i<4;i++)await scheduler.tick('alpha');
+ assert.deepEqual(calls,['p1','r','p2']);
+});
