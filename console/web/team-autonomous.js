@@ -447,7 +447,10 @@ function renderHire(b){
 }
 const groupHire=node('button','组建团队');
 $('#openHire').before(groupHire);
+const groupStorageKey='openclaw.team.pendingRecruitment.v1';
 let pendingGroup=null;
+try{const saved=JSON.parse(localStorage.getItem(groupStorageKey)??'null');if(saved&&typeof saved.project==='string'&&typeof saved.plan?.operationId==='string')pendingGroup=saved;}catch{}
+function persistGroup(value){if(value)localStorage.setItem(groupStorageKey,JSON.stringify(value));else localStorage.removeItem(groupStorageKey);pendingGroup=value;}
 groupHire.onclick=()=>{
  if(!board)return;
  const project=boardProject,dialog=node('dialog'),select=node('select'),preview=node('div'),status=node('p'),confirm=node('button','确认组建'),cancel=node('button','关闭');
@@ -469,8 +472,8 @@ groupHire.onclick=()=>{
  if(pendingGroup?.project===project){plan=pendingGroup.plan;select.value=plan.templateId;select.disabled=true;confirm.disabled=false;confirm.textContent='恢复招聘';status.textContent='继续原招聘计划';}
  confirm.onclick=async()=>{
   if(!plan||!validProject()||busy)return;
-  pendingGroup={project,plan};confirm.disabled=true;cancel.disabled=true;select.disabled=true;
-  try{const result=await api('recruitTeam',plan);pendingGroup=null;status.textContent='组建完成：'+result.members.length+' 人';await refresh();}
+  try{persistGroup({project,plan});}catch(e){status.textContent='无法保存恢复记录，未开始招聘：'+e.message;return;}confirm.disabled=true;cancel.disabled=true;select.disabled=true;
+  try{const result=await api('recruitTeam',plan);persistGroup(null);status.textContent='组建完成：'+result.members.length+' 人';await refresh();}
   catch(e){status.textContent='招聘未完成：'+e.message;confirm.textContent='恢复招聘';confirm.disabled=false;}
   finally{cancel.disabled=false;}
  };
