@@ -23,6 +23,7 @@ export function openTeamSkillRegistry(file){
    const r=db.prepare('SELECT s.* FROM team_skills s JOIN team_skill_active a ON s.project_key=a.project_key AND s.id=a.id AND s.version=a.version WHERE s.project_key=? AND s.id=?').get(projectKey,id);
    return r?{projectKey,id,version:r.version,content:r.content,digest:r.digest,approved:true}:null;
   },
+  list(projectKey){return db.prepare('SELECT s.id,s.version,s.digest,CASE WHEN a.version=s.version THEN 1 ELSE 0 END AS active FROM team_skills s LEFT JOIN team_skill_active a ON a.project_key=s.project_key AND a.id=s.id WHERE s.project_key=? ORDER BY s.id,s.version').all(projectKey).map(r=>({...r,active:r.active===1}));},
   close(){db.close();}
  };
 }
