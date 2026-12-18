@@ -70,6 +70,11 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   return {
    stores,
    async createMember(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();const {session_key,...member}=members.create(projectKey,input);return member;},
+   async bindMember(projectKey,{memberId,sessionKey,expectedGeneration}){
+    ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();
+    if(typeof adapters.verifyBinding!=='function'||await adapters.verifyBinding({projectKey,memberId,sessionKey,expectedGeneration},stores)!==true)throw new Error('session_binding_unverified');
+    ensure();const {session_key,...member}=members.bind(projectKey,memberId,{sessionKey,expectedGeneration});return member;
+   },
    async createTask(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return tasks.create(projectKey,input);},
    async reconcileAcknowledgment(projectKey,dispatchId,receipt){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();
