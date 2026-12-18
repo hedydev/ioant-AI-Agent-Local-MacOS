@@ -1,0 +1,28 @@
+import {DatabaseSync} from 'node:sqlite';
+import {createHash} from 'node:crypto';
+export function openTeamSkillRegistry(file){
+ const db=new DatabaseSync(file);
+ db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS team_skills(project_key TEXT NOT NULL,id TEXT NOT NULL,version TEXT NOT NULL,content TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(project_key,id,version)); CREATE TABLE IF NOT EXISTS team_skill_active(project_key TEXT NOT NULL,id TEXT NOT NULL,version TEXT NOT NULL,PRIMARY KEY(project_key,id))');
+ const valid=v=>typeof v==='string'&&/^[a-zA-Z0-9_.:-]{1,128}$/.test(v);
+ return {
+  register({projectKey,id,version,content}={}){
+   if(![projectKey,id,version].every(valid)||typeof content!=='string'||!content.trim()||Buffer.byteLength(content)>32768)throw Error('invalid_skill');
+   const digest=createHash('sha256').update(content).digest('hex');
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    db.prepare('INSERT OR IGNORE INTO team_skills VALUES(?,?,?,?,?)').run(projectKey,id,version,content,digest);
+    if(db.prepare('SELECT digest FROM team_skills WHERE project_key=? AND id=? AND version=?').get(projectKey,id,version).digest!==digest)throw Error('skill_version_conflict');
+    db.exec('COMMIT');return {projectKey,id,version,digest};
+   }catch(e){db.exec('ROLLBACK');throw e;}
+  },
+  approve(projectKey,id,version){
+   if(!db.prepare('SELECT id FROM team_skills WHERE project_key=? AND id=? AND version=?').get(projectKey,id,version))throw Error('skill_not_found');
+   db.prepare('INSERT INTO team_skill_active VALUES(?,?,?) ON CONFLICT(project_key,id) DO UPDATE SET version=excluded.version').run(projectKey,id,version);
+  },
+  resolve({projectKey,id}){
+   const r=db.prepare('SELECT s.* FROM team_skills s JOIN team_skill_active a ON s.project_key=a.project_key AND s.id=a.id AND s.version=a.version WHERE s.project_key=? AND s.id=?').get(projectKey,id);
+   return r?{projectKey,id,version:r.version,content:r.content,digest:r.digest,approved:true}:null;
+  },
+  close(){db.close();}
+ };
+}
