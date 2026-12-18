@@ -18,7 +18,7 @@ jobs:
           node-version: '24'
       - name: Syntax check
         run: |
-          for file in console/team*.mjs; do
+          for file in console/team*.mjs console/web/team-autonomous.js integrations/chatgpt-openclaw/employee-server.mjs integrations/chatgpt-openclaw/server.mjs; do
             node --check "$file" || exit 1
           done
       - name: Regression
