@@ -22,7 +22,8 @@ export function createTeamRuntime({snapshot,bridge,dispatcher,events,intervalMs=
      const d=result.dispatch;
      events.publish({projectKey,eventKey:'dispatch:'+d.id+':'+d.state,type:'dispatch.'+d.state,payload:{dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,generation:d.generation}});
      results.push({taskId:assignment.taskId,state:d.state});
-    }catch(e){onError({projectKey,taskId:assignment.taskId,error:e});results.push({taskId:assignment.taskId,state:'blocked'});}
+     if(['reserved','sending','uncertain'].includes(d.state))break;
+    }catch(e){onError({projectKey,taskId:assignment.taskId,error:e});results.push({taskId:assignment.taskId,state:'blocked'});break;}
    }
    return {results,blocked:plan.blocked,reason:plan.reason};
   })();
