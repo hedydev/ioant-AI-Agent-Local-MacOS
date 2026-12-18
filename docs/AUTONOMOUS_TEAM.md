@@ -93,3 +93,7 @@ ChatDock `dev/session-manager-provider` source `session-manager/src/api.mjs` exp
 ### Read-only creation recovery
 
 `createTeamCreationRecovery` reconciles submitting, uncertain and acknowledged rows by the original account/request ID. It requires verified completion and independent project membership, rejects conflicting job identity and stale state, then records completion. It never submits or binds. Missing evidence leaves the row unchanged; completed rows require no provider call. Regression assertions added; local execution and runtime wiring pending.
+
+### Creation-to-enrollment coordinator
+
+`console/team-creation-enrollment.mjs` connects a completed creation journal row to the existing enrollment proposal service. It checks project authorization, unbound employee generation, and fresh provider membership before preparing the conversation URL. It does not bind the employee, grant credentials or activate dispatch. Existing independent transport verification and authenticated onboarding remain mandatory. Tests cover authorization, stale generation and missing membership; execution and runtime wiring pending.
