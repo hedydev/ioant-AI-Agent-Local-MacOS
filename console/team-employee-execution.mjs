@@ -7,6 +7,7 @@ export function openEmployeeExecution(file){
  const valid=v=>typeof v==='string'&&/^[a-zA-Z0-9_.:-]{1,128}$/.test(v);
  return {
   get,
+  find:(p,m,g,k)=>db.prepare('SELECT * FROM employee_execution WHERE project=? AND member=? AND generation=? AND work_key=?').get(p,m,g,k)??null,
   active:(p,m)=>db.prepare("SELECT * FROM employee_execution WHERE project=? AND member=? AND state IN ('reserved','running','uncertain')").get(p,m)??null,
   reserve({projectKey,memberId,generation,kind,workKey}={}){
    if(![projectKey,memberId,workKey].every(valid)||!Number.isSafeInteger(generation)||generation<1||!['task','message','handoff','instruction'].includes(kind))throw Error('invalid_employee_execution');
