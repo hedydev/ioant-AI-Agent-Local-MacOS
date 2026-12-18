@@ -7,7 +7,7 @@ export function planTeamDispatch({projectKey,tasks=[],members=[],health=[],pause
  const byId=new Map(local.map(t=>[t.id,t]));
  if(byId.size!==local.length)throw new Error('duplicate_task');
  const team=members.filter(m=>m.project_key===projectKey);
- const states=new Map(health.map(h=>[h.memberId,h]));
+ const states=new Map(health.filter(h=>h.projectKey===projectKey).map(h=>[h.memberId,h]));
  const active=team.filter(m=>m.task_id!==null&&m.task_id!==undefined).length;
  let capacity=Math.max(0,maxParallel-active);
  const available=team.filter(m=>{
