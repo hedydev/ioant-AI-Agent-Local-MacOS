@@ -12,7 +12,7 @@ test('runtime assigns dependent next task without a second manual tick',async()=
  const sent=[];
  const bridge={availability:async()=>({mode:'automatic'})};
  const dispatcher=createTeamDispatcher({dispatches,acquireLeases:async()=>({}),verifyLeases:async()=>true,buildContext:async()=>({fixture:true}),send:async({scope})=>{sent.push(scope.taskId);return {ok:true};},verifyAck:async()=>true});
- const runtime=createTeamRuntime({snapshot:async()=>({tasks,members:[member],health:[{memberId:'dev',generation:1,state:'idle'}]}),bridge,dispatcher,events,intervalMs:1000});
+ const runtime=createTeamRuntime({snapshot:async()=>({tasks,members:[member],health:[{projectKey,memberId:'dev',generation:1,state:'idle'}]}),bridge,dispatcher,events,intervalMs:1000});
  try{
   runtime.start(projectKey);
   const wait=async predicate=>{const end=Date.now()+6000;while(!predicate()){if(Date.now()>end)throw new Error('fixture_timeout');await new Promise(r=>setTimeout(r,20));}};
