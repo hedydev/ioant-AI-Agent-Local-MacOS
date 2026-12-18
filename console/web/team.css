@@ -124,3 +124,21 @@ progress::-webkit-progress-value{background:var(--accent)}
 .autonomous .task-filters{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}.autonomous .task-filters input{flex:1;min-width:140px}.autonomous .task-filters select{width:auto;margin:0;min-width:120px}.autonomous .team-task-card p{white-space:pre-wrap;overflow-wrap:anywhere}
 
 .autonomous .knowledge-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px;margin:16px 0}.autonomous .knowledge-group{padding:16px;border:1px solid var(--line);border-radius:12px;min-width:0}.autonomous .knowledge-group details{margin-top:12px;padding:10px 0;border-top:1px solid var(--line)}.autonomous .knowledge-group p{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Organization hierarchy: nested branches share the console theme. */
+.autonomous .org-branch{min-width:0;display:flex;flex-direction:column;align-items:stretch;position:relative}
+.autonomous .org-branch>.org-card{width:100%;max-width:320px;align-self:center;margin:0;box-sizing:border-box}
+.autonomous .org-children{position:relative;padding-top:24px;gap:16px;align-items:start}
+.autonomous .org-children:before{content:"";position:absolute;top:0;left:50%;height:12px;border-left:1px solid var(--line)}
+.autonomous .org-children>.org-branch:before{content:"";position:absolute;top:-12px;left:50%;height:12px;border-left:1px solid var(--line)}
+.autonomous .org-children>.org-branch:not(:only-child):after{content:"";position:absolute;top:-12px;left:-8px;right:-8px;border-top:1px solid var(--line)}
+.autonomous .org-children>.org-branch:first-child:after{left:50%}
+.autonomous .org-children>.org-branch:last-child:after{right:50%}
+.autonomous .org-owner{margin-bottom:0}
+.autonomous .org-relation{grid-template-columns:64px minmax(0,1fr)}
+@media(max-width:760px){
+ .autonomous .org-children{grid-template-columns:minmax(0,1fr);padding-top:16px;gap:16px}
+ .autonomous .org-children>.org-branch:not(:only-child):after{display:none}
+ .autonomous .org-children>.org-branch:before{top:-8px;height:8px}
+ .autonomous .org-children:before{height:8px}
+}
