@@ -23,6 +23,7 @@ export function openTeamMailbox(file,{members}={}){
     const row=db.prepare('SELECT * FROM employee_messages WHERE id=?').get(id);db.exec('COMMIT');return row;
    }catch(e){db.exec('ROLLBACK');throw e;}
   },
+  recent(p,{limit=50}={}){if(!valid(p)||!Number.isSafeInteger(limit)||limit<1||limit>100)throw Error('invalid_message_history_query');return db.prepare('SELECT id,sender,recipient,type,created_at,ack_at FROM employee_messages WHERE project=? ORDER BY created_at DESC,id DESC LIMIT ?').all(p,limit);},
   replies(p,id){return db.prepare('SELECT * FROM employee_messages WHERE project=? AND reply_to=? ORDER BY created_at,id').all(p,id);},
   get(p,id){return db.prepare('SELECT * FROM employee_messages WHERE project=? AND id=?').get(p,id)??null;},
   inbox(p,recipient,{limit=50}={}){if(!Number.isSafeInteger(limit)||limit<1||limit>100)throw Error('invalid_inbox_limit');return db.prepare('SELECT * FROM employee_messages WHERE project=? AND recipient=? AND ack_at IS NULL ORDER BY created_at,id LIMIT ?').all(p,recipient,limit);},
