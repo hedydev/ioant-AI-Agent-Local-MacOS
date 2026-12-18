@@ -6,7 +6,7 @@ import {createTeamWorktreeRead} from './team-worktree-read.mjs';
 import {createTeamSourcePatch} from './team-source-patch.mjs';
 import {createTeamToolRouter} from './team-tool-router.mjs';
 import {createTeamDevelopmentTools} from '../integrations/chatgpt-openclaw/team-development-tools.mjs';
-export function createTeamDevelopmentRuntime({members,dispatches,workspaces,git,verifyPrincipal,resolvePrincipal,authorizePath,writer=null,committer=null,shellConfig=null}={}){
+export function createTeamDevelopmentRuntime({members,dispatches,workspaces,git,verifyPrincipal,resolvePrincipal,authorizePath,writer=null,committer=null,shellConfig=null,authorizeCapability=null}={}){
  if(!git||typeof authorizePath!=='function'||typeof resolvePrincipal!=='function')throw Error('development_runtime_dependencies_required');
  const authorize=createTeamToolAuthorization({members,dispatches,workspaces,verifyPrincipal});
  const record=lease=>workspaces.assertOwner(lease.projectKey,lease.workspaceId,lease);
@@ -23,6 +23,6 @@ export function createTeamDevelopmentRuntime({members,dispatches,workspaces,git,
  };
  const commit=committer?async(principal,{scope,expectedCommit,paths,message})=>committer.commit({scope:await authorize(principal,scope),expectedCommit,paths,message}):null;
  const shell=shellConfig?createTeamShellService({...shellConfig,authorize}):null;
- const router=createTeamToolRouter({list,source,patch,authorize,workspaceStatus,commit,shell});
+ const router=createTeamToolRouter({list,source,patch,authorize,workspaceStatus,commit,shell,authorizeCapability});
  return createTeamDevelopmentTools({router,resolvePrincipal});
 }
