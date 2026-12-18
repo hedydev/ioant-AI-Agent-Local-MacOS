@@ -26,6 +26,8 @@ export function openTeamWorkforceRequests(file){
     db.exec('COMMIT');return get(p,id);
    }catch(e){db.exec('ROLLBACK');throw e;}
   },
+  reserved(p){return db.prepare('SELECT count(*) AS n FROM staffing_slots s JOIN staffing_requests r ON r.id=s.request_id WHERE r.project=? AND s.member_id IS NULL').get(p).n;},
+  assign(p,id,slot,memberId){if(!valid(memberId)||!Number.isSafeInteger(slot)||slot<0||get(p,id)?.state!=='approved')throw Error('invalid_staffing_slot');const result=db.prepare('UPDATE staffing_slots SET member_id=? WHERE request_id=? AND slot=? AND (member_id IS NULL OR member_id=?)').run(memberId,id,slot,memberId);if(result.changes!==1)throw Error('staffing_slot_conflict');return {slot,member_id:memberId};},
   list:p=>db.prepare('SELECT * FROM staffing_requests WHERE project=? ORDER BY rowid').all(p),
   slots(p,id){if(!get(p,id))throw Error('staffing_not_found');return db.prepare('SELECT slot,member_id FROM staffing_slots WHERE request_id=? ORDER BY slot').all(id);},
   close(){db.close();}
