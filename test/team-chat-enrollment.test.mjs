@@ -31,6 +31,13 @@ test('employee chat enrollment remains pending and project scoped',async()=>{
   registry.recordVerification('alpha',first.chatId,{...observation,verifiedAt:200});
   assert.equal(registry.verification('alpha',first.chatId).verified_at,200);
   await assert.rejects(()=>enrollment.list('other'),/project_not_authorized/);
+  member.session_key='existing-session';
+  await assert.rejects(()=>enrollment.prepare('alpha',input),/employee_not_ready/);
+  member.session_key=null;
+  member.task_id='existing-task';
+  await assert.rejects(()=>enrollment.prepare('alpha',input),/employee_not_ready/);
+  member.task_id=null;
+  assert.equal((await enrollment.list('alpha')).length,1);
   member.state='working';
   await assert.rejects(()=>enrollment.prepare('alpha',input),/employee_not_ready/);
  }finally{registry.close();}
