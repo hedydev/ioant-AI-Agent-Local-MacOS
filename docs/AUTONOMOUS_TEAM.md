@@ -62,3 +62,14 @@ Starting from ce5b881, restored the missing project picker, navigation and page 
 Three targeted tests passed across team-dashboard, team-alpha-dashboard and team-console-http. Headless Chrome loaded /autonomous on port 18522 with 19 project cards, 15 navigation entries and one visible section. No page errors were observed at startup. The snapshot contained zero employees, so live staffing and task scenarios remain unverified.
 
 Desktop and mobile visual and interaction acceptance are pending user review. Continue with project management after sign-off. Other panels retain existing capabilities or placeholders. Live ChatGPT execution and automatic employee communication remain pending.
+
+
+## Instant-first employee policy and Provider v1.1 checkpoint
+
+Employees receive the shared versioned development policy through authenticated onboarding. Routine work uses Instant, bounded incremental changes, tests, CI and documented handoffs. Higher reasoning modes require explicit Product Owner approval. A policy is not proof of provider enforcement.
+
+ChatDock discovery uses scoped SessionProfile IDs, exact project and conversation membership, bounded pagination and verified completion evidence. Provider picker selection is distinct from actual model metadata. Unknown activity is not idle. Persisted membership observations are historical evidence only; enrollment readiness currently requires observations no older than five minutes and independent authenticated MCP transport verification.
+
+The Alpha Console remains paused and cannot activate employee bindings. The next acceptance milestone is one real Leader and one Developer, with independently verified identities, onboarding acknowledgements, authorized task dispatch, code changes, test evidence and response reconciliation. Do not enable unattended delivery before the supported provider and transport are live-accepted. No automatic resend after ambiguous submission.
+
+The Console reuses employee details, project knowledge and AI Providers views for enrollment blockers, policy and capability status. Visual acceptance remains separate from automated regression tests.
