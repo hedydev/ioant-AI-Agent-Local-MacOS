@@ -85,3 +85,7 @@ Development policy revision 2 embeds the core Instant developer rules and a pinn
 ### Creation evidence checkpoint
 
 ChatDock `dev/session-manager-provider` source `session-manager/src/api.mjs` exposes POST conversations with accountId query and projectId/text/requestId/attachments body. The inspected source does not expose model/title inputs or advertise persistent request IDs and reconciliation in its capabilities. Do not enable mutation against that contract. OpenClaw adds `inspectProviderCreation` to verify exact account/project/request and completed job evidence before exposing the conversation ID; project membership and authenticated employee binding remain separate gates. Regression assertions committed, execution pending. No live provider mutation.
+
+### Durable employee chat creation journal
+
+`console/team-creation-store.mjs` reserves one durable request per project/member/generation, pins account/project/payload digest, and blocks a new generation while an earlier request remains unresolved. SQLite transactions serialize state changes. Submitting/uncertain requests cannot transition back to submitting; reconcile by read-only provider evidence. Completed rows preserve job and conversation identity. The verified flag is a caller contract, not independent proof or authorization. The store is not yet wired to the provider or binding service. Restart and conflict regression tests added; local execution pending. No dispatch or live mutation enabled.
