@@ -6,6 +6,8 @@ import {randomUUID} from 'node:crypto';
 export function openTeamMembers(file){
  const db=new DatabaseSync(file);
  db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS team_members (project_key TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, session_key TEXT, generation INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'unbound', task_id TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY(project_key,id)); CREATE UNIQUE INDEX IF NOT EXISTS team_member_session ON team_members(session_key) WHERE session_key IS NOT NULL;");
+ db.exec('BEGIN IMMEDIATE');
+ try{if(!db.prepare('PRAGMA table_info(team_members)').all().some(c=>c.name==='dispatch_id'))db.exec('ALTER TABLE team_members ADD COLUMN dispatch_id TEXT');db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');db.close();throw e;}
  const valid=s=>typeof s==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(s);
  const get=(project,id)=>{const row=db.prepare('SELECT * FROM team_members WHERE project_key=? AND id=?').get(project,id);if(!row)throw new Error('member_not_found');return row;};
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const value=fn();db.exec('COMMIT');return value;}catch(e){db.exec('ROLLBACK');throw e;}};
@@ -33,23 +35,24 @@ export function openTeamMembers(file){
   },
   // Internal reservation only; task ownership and worktree authorization
   // must be coordinated by the scheduler before dispatch.
-  claimTask(project,id,{taskId,sessionKey,generation}){
-   if(!valid(taskId))throw new Error('invalid_task');
+  claimTask(project,id,{taskId,sessionKey,generation,dispatchId}){
+   if(!valid(taskId)||!valid(dispatchId))throw new Error('invalid_task');
    return tx(()=>{
     const row=get(project,id);
     if(!row.session_key||row.session_key!==sessionKey||row.generation!==generation)throw new Error('stale_session');
+    if(row.state==='working'&&row.task_id===taskId&&row.dispatch_id===dispatchId)return row;
     if(row.state!=='idle'||row.task_id!==null)throw new Error('member_busy');
     if(db.prepare('SELECT id FROM team_members WHERE project_key=? AND task_id=?').get(project,taskId))throw new Error('task_already_assigned');
-    db.prepare("UPDATE team_members SET task_id=?,state='working',updated_at=? WHERE project_key=? AND id=?").run(taskId,Date.now(),project,id);
+    db.prepare("UPDATE team_members SET task_id=?,dispatch_id=?,state='working',updated_at=? WHERE project_key=? AND id=?").run(taskId,dispatchId,Date.now(),project,id);
     return get(project,id);
    });
   },
-  releaseTask(project,id,{taskId,sessionKey,generation,workReconciled}){
+  releaseTask(project,id,{taskId,sessionKey,generation,dispatchId,workReconciled}){
    return tx(()=>{
     const row=get(project,id);
     if(!row.session_key||row.session_key!==sessionKey||row.generation!==generation)throw new Error('stale_session');
-    if(row.state!=='working'||row.task_id!==taskId||workReconciled!==true)throw new Error('handoff_required');
-    db.prepare("UPDATE team_members SET task_id=NULL,state='idle',updated_at=? WHERE project_key=? AND id=?").run(Date.now(),project,id);
+    if(row.state!=='working'||row.task_id!==taskId||!valid(dispatchId)||row.dispatch_id!==dispatchId||workReconciled!==true)throw new Error('handoff_required');
+    db.prepare("UPDATE team_members SET task_id=NULL,dispatch_id=NULL,state='idle',updated_at=? WHERE project_key=? AND id=?").run(Date.now(),project,id);
     return get(project,id);
    });
   },
