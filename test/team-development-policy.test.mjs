@@ -9,6 +9,12 @@ test('default employee policy is Instant-first with explicit escalation approval
  assert.equal(p.escalationRequires,'product_owner_approval');
  assert.equal(p.verificationRequired,true);
  assert.equal(p.revision,DEVELOPMENT_POLICY_REVISION);
+ assert.equal(p.knowledgeReference.repository,'hedydev/hero-skills');
+ assert.equal(p.knowledgeReference.path,'ai-models/INSTANT_DEVELOPMENT.md');
+ assert.match(p.knowledgeReference.revision,/^[a-f0-9]{40}$/);
+ assert.ok(p.rules.some(rule=>rule.includes('not merely a task relay')));
+ p.knowledgeReference.path='changed';
+ assert.equal(employeeDevelopmentPolicy().knowledgeReference.path,'ai-models/INSTANT_DEVELOPMENT.md');
  p.rules.length=0;
  assert.ok(employeeDevelopmentPolicy().rules.length>0);
 });
