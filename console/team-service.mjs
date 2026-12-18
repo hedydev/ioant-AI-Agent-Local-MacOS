@@ -1,3 +1,4 @@
+import {openTeamProjectTypes} from './team-project-types.mjs';
 import {mkdirSync} from 'node:fs';
 import {join,isAbsolute} from 'node:path';
 import {openTeamMembers} from './team-members.mjs';
@@ -23,8 +24,9 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
  const opened=[];
  const open=(factory,name,options)=>{const s=factory(join(dataRoot,name+'.sqlite'),options);opened.push(s);return s;};
  try{
-  const members=open(openTeamMembers,'members'),tasks=open(openTeamTaskPlan,'tasks'),dispatches=open(openTeamDispatchStore,'dispatches'),events=open(openTeamEvents,'events'),workspaces=open(openTeamWorkspaces,'workspaces',{workspaceRoot}),reviews=open(openTeamReview,'reviews');
-  const stores={members,tasks,dispatches,events,workspaces,reviews};
+  const projectTypes=open(openTeamProjectTypes,'project-types');
+  const members=open(openTeamMembers,'members',{hasRole:projectTypes.hasRole}),tasks=open(openTeamTaskPlan,'tasks',{hasRole:projectTypes.hasRole}),dispatches=open(openTeamDispatchStore,'dispatches'),events=open(openTeamEvents,'events'),workspaces=open(openTeamWorkspaces,'workspaces',{workspaceRoot}),reviews=open(openTeamReview,'reviews');
+  const stores={projectTypes,members,tasks,dispatches,events,workspaces,reviews};
   const bridge=createTeamChatBridge({providers,resolveSession:s=>adapters.resolveSession(s,stores)});
   const memberLease=createTeamMemberLease({members,tasks,dispatches});
   mkdirSync(workspaceRoot,{recursive:true,mode:0o700});
@@ -57,7 +59,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const consumer=createTeamEventConsumer({events,handlers});
   const snapshot=async projectKey=>{
    const policy=await adapters.policy(projectKey);
-   if(policy?.authorized!==true)return {paused:true};
+   if(policy?.authorized!==true||projectTypes.typeOf(projectKey)!=='development')return {paused:true};
    const consumed=await consumer.drain(projectKey);
    if(consumed.blocked!==null||consumed.hasMore===true)return {paused:true};
    // An interrupted send or partially acquired reservation needs explicit reconciliation.
@@ -69,6 +71,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const ensure=()=>{if(closed)throw new Error('team_service_closed');};
   return {
    stores,
+   async registerProjectType(projectKey,type){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(members.list(projectKey).length||tasks.list(projectKey).length)throw Error('project_type_requires_empty_project');return projectTypes.registerProject(projectKey,type);},
+   async registerRole(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return projectTypes.registerRole(projectKey,input);},
    async createMember(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();const {session_key,...member}=members.create(projectKey,input);return member;},
    async bindMember(projectKey,{memberId,sessionKey,expectedGeneration}){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();
@@ -85,7 +89,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async tick(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return runtime.tick(projectKey);},
    async start(projectKey){ensure();const p=await adapters.policy(projectKey);ensure();if(p?.authorized!==true)throw new Error('project_not_authorized');if(runtime.start(projectKey))active.add(projectKey);},
    async stop(projectKey){ensure();await runtime.stop(projectKey);active.delete(projectKey);},
-   async board(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return {tasks:tasks.list(projectKey),members:members.list(projectKey),dispatches:dispatches.unsettled(projectKey),workspaces:workspaces.list(projectKey),recoveryRequired:dispatches.unsettled(projectKey).filter(d=>['reserved','sending','uncertain'].includes(d.state)).map(d=>({dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,state:d.state,updatedAt:d.updated_at}))};},
+   async board(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return {projectType:projectTypes.typeOf(projectKey),roles:projectTypes.listRoles(projectKey),tasks:tasks.list(projectKey),members:members.list(projectKey),dispatches:dispatches.unsettled(projectKey),workspaces:workspaces.list(projectKey),recoveryRequired:dispatches.unsettled(projectKey).filter(d=>['reserved','sending','uncertain'].includes(d.state)).map(d=>({dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,state:d.state,updatedAt:d.updated_at}))};},
    async close(){if(closed)return;closed=true;await Promise.all([...active].map(p=>runtime.stop(p)));for(const s of opened.reverse())s.close();}
   };
  }catch(e){for(const s of opened.reverse())s.close();throw e;}
