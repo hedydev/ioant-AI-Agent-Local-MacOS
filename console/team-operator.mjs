@@ -1,5 +1,5 @@
 // Transport must authenticate the operator independently of request content.
-export function createTeamOperator({service,authorize}={}){
+export function createTeamOperator({service,authorize,projectLabels=new Map()}={}){
  if(!service||typeof authorize!=='function')throw new Error('operator_dependencies_required');
  return async function execute(principal,request){
   if(!request||typeof request!=='object'||Array.isArray(request))throw new Error('invalid_operator_request');
@@ -8,7 +8,7 @@ export function createTeamOperator({service,authorize}={}){
    if(Object.keys(request).some(k=>k!=='action'))throw Error('invalid_operator_action');
    const projects=await service.listProjects();const rows=[];
    for(const p of projects){if(await authorize(principal,{projectKey:p.projectKey,action:'board'})!==true)continue;
-    try{const b=await service.board(p.projectKey);rows.push({...p,members:b.members.map(m=>({name:m.name,role:m.role,state:m.state})),tasks:b.tasks.map(t=>({title:t.title,state:t.state})),scheduler:b.scheduler??null});}catch{rows.push({...p,unavailable:true});}}
+    try{const b=await service.board(p.projectKey);rows.push({...p,label:projectLabels.get(p.projectKey)??p.projectKey,attention:{recovery:(b.recoveryRequired??[]).length,staffing:(b.staffingRequests??[]).filter(r=>r.state==='pending').length},members:b.members.map(m=>({name:m.name,role:m.role,state:m.state})),tasks:b.tasks.map(t=>({title:t.title,state:t.state})),scheduler:b.scheduler??null});}catch{rows.push({...p,label:projectLabels.get(p.projectKey)??p.projectKey,unavailable:true});}}
    return {projects:rows,observedAt:Date.now()};
   }
   if(typeof projectKey!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(projectKey))throw new Error('invalid_project');
