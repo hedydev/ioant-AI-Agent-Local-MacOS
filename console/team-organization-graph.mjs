@@ -39,6 +39,18 @@ export function openTeamOrganizationGraph(file,{members}={}){
    }catch(e){db.exec('ROLLBACK');throw e;}
    return {superior,subordinate,kind,scope,priority};
   },
+  setDirectSuperior(p,{subordinate,superior}={}){
+   if(![p,subordinate].every(valid)||!(superior===null||valid(superior))||superior===subordinate)throw Error('invalid_reporting_edge');
+   if(!members.get(p,subordinate)||(superior!==null&&!members.get(p,superior)))throw Error('reporting_member_missing');
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    db.prepare("DELETE FROM reporting_edges WHERE project=? AND subordinate=? AND kind='reporting' AND scope='project'").run(p,subordinate);
+    if(superior!==null){const edges=list(p),seen=new Set(),pending=[subordinate];while(pending.length){const id=pending.pop();if(id===superior)throw Error('reporting_cycle');if(seen.has(id))continue;seen.add(id);for(const e of edges)if(e.superior===id)pending.push(e.subordinate);}
+     db.prepare('INSERT INTO reporting_edges VALUES(?,?,?,?,?,?)').run(p,superior,subordinate,'reporting','project',100);}
+    db.prepare('INSERT OR IGNORE INTO reporting_defaults_seen VALUES(?,?)').run(p,subordinate);
+    db.exec('COMMIT');return {subordinate,superior};
+   }catch(e){db.exec('ROLLBACK');throw e;}
+  },
   remove(p,{superior,subordinate,kind,scope='project'}){return db.prepare('DELETE FROM reporting_edges WHERE project=? AND superior=? AND subordinate=? AND kind=? AND scope=?').run(p,superior,subordinate,kind,scope).changes===1;},
   relationships(p,id){const edges=list(p);const superiors=edges.filter(e=>e.subordinate===id),subordinates=edges.filter(e=>e.superior===id);const parents=new Set(superiors.map(e=>e.superior));return {superiors,subordinates,peers:[...new Set(edges.filter(e=>parents.has(e.superior)&&e.subordinate!==id).map(e=>e.subordinate))]};},
   close(){db.close();}
