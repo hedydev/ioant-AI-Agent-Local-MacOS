@@ -275,6 +275,15 @@ function renderProductRequests(b){
  for(const r of b.productRequests??[]){
   const card=node('article',undefined,'team-task-card');card.append(node('small',new Date(r.created_at).toLocaleString()+' · '+labels[r.state]),node('p',r.body));
   if(r.proposal)card.append(node('strong','Leader 方案'),node('p',r.proposal));
+  if(r.task_plan){
+   const plans=JSON.parse(r.task_plan);
+   const list=node('ol');for(const p of plans)list.append(node('li',p.title+' · '+(p.requiredRole??'developer')));card.append(node('strong','任务计划'),list);
+   if(r.state==='approved'){
+    const created=b.tasks.filter(t=>t.productRequestId===r.id&&t.approvedRevision===r.revision);
+    card.append(node('small','已创建 '+created.length+' / '+plans.length+' 项任务'));
+    if(created.length!==plans.length){const retry=node('button','恢复任务创建');retry.onclick=()=>run(async()=>{await api('activateProductRequest',{id:r.id,expectedRevision:r.revision});await refresh();});card.append(retry);}
+   }
+  }
   if(r.state==='proposed')for(const [label,approve] of [['批准方案',true],['要求修改',false]]){const btn=node('button',label);btn.onclick=()=>run(async()=>{await api('decideProductRequest',{id:r.id,expectedRevision:r.revision,approve});await refresh();});card.append(btn);}
   root.append(card);
  }
