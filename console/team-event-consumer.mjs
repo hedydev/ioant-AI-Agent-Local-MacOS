@@ -16,7 +16,8 @@ export function createTeamEventConsumer({events,consumer='team-runtime',handlers
      events.acknowledge(projectKey,consumer,event.id);
      processed++;
     }
-    return {processed,blocked:null};
+    const remaining=events.pending(projectKey,consumer,{limit:1});
+    return {processed,blocked:null,hasMore:remaining.length>0};
    }).finally(()=>running.delete(projectKey));
    running.set(projectKey,work);return work;
   }
