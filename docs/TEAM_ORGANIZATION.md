@@ -29,3 +29,6 @@ The Product Owner approved concurrent development of organization and communicat
 
 ## V1 scope decision (2026-12-18)
 Product Owner approved a single Mac, one authorized ChatGPT account, Instant employees, local Git development, matrix organization, asynchronous communication, exclusive response scheduling and Console management. Multi-machine, multi-account, other model providers and reasoning selection are deferred. Preserve provider-neutral interfaces but prioritize integration and real isolated acceptance. MCP does not itself wake ChatGPT; unattended dispatch requires a supported, verified provider adapter. Manual dispatch remains explicit when unavailable.
+
+### V1 communication integration
+The team service opens a shared durable employee response lane and mailbox wait store. Supported response verification adapters enable task protection and message delivery. The runtime schedules mailbox messages before new tasks, reconciles stored replies before timeout, and excludes employees with current-generation pending waits from new task assignment. Authenticated employee tools expose message_wait and my_waits. Reply resolution is not proof of provider response completion. Existing task continuation, timeout escalation, fair pagination, real provider adapter and Console controls remain acceptance gaps.
