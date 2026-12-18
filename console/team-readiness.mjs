@@ -1,7 +1,7 @@
 export function inspectTeamReadiness({adapters,providers,policy,responseEnabled,messageEnabled}={}){
  const checks=[
- ['session_binding',typeof adapters?.verifyBinding==='function'],
- ['provider_registered',providers instanceof Map&&providers.size>0],
+ ['session_binding',typeof adapters?.resolveSessionEvidence==='function'],
+ ['provider_registered',providers instanceof Map&&[...providers.values()].some(p=>['capabilities','send','verifyReceipt'].every(k=>typeof p?.[k]==='function'))],
  ['response_verification',responseEnabled===true],
  ['message_delivery',messageEnabled===true],
  ['onboarding_required',policy?.requireOnboarding===true],
