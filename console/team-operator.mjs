@@ -20,7 +20,7 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
    return {projects:rows,observedAt:Date.now()};
   }
   if(typeof projectKey!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(projectKey))throw new Error('invalid_project');
-  const fields={decideProductReport:['id','expectedRevision','approve'],reconcileLeaderResponse:['id','receipt'],activateProductRequest:['id','expectedRevision'],submitProductRequest:['body'],decideProductRequest:['id','expectedRevision','approve'],chatdockStatus:[],listChatDockProfiles:[],inspectEmployeeChat:['chatId','accountId'],getChatProject:[],registerChatProject:['project'],prepareEmployeeChat:['memberId','url','expectedGeneration'],listEmployeeChats:[],decideStaffing:['id','approve'],reconcileResponse:['id','receipt'],reconcileMessageResponse:['id','receipt'],addReportingRelationship:['relationship'],removeReportingRelationship:['relationship'],saveCapabilityGrant:['grant'],registerSkill:['id','version','content'],approveSkill:['id','version'],saveRoleProfile:['role','profile'],registerProjectType:['type'],registerRole:['role','label'],board:[],start:[],stop:[],tick:[],reconcile:['dispatchId','receipt'],recruitTalent:['role','revision','name','provisionId'],createMember:['name','role'],createTask:['task'],bindMember:['memberId','sessionKey','expectedGeneration']};
+  const fields={decideProductReport:['id','expectedRevision','approve'],reconcileLeaderResponse:['id','receipt'],activateProductRequest:['id','expectedRevision'],submitProductRequest:['body'],decideProductRequest:['id','expectedRevision','approve'],chatdockStatus:[],listChatDockProfiles:[],inspectEmployeeChat:['chatId','accountId'],getChatProject:[],registerChatProject:['project'],prepareEmployeeChat:['memberId','url','expectedGeneration'],listEmployeeChats:[],decideStaffing:['id','approve'],reconcileResponse:['id','receipt'],reconcileMessageResponse:['id','receipt'],addReportingRelationship:['relationship'],removeReportingRelationship:['relationship'],saveCapabilityGrant:['grant'],registerSkill:['id','version','content'],approveSkill:['id','version'],saveRoleProfile:['role','profile'],registerProjectType:['type'],registerRole:['role','label'],board:[],start:[],stop:[],tick:[],reconcile:['dispatchId','receipt'],previewTeamRecruitment:['templateId','revision'],recruitTalent:['role','revision','name','provisionId'],createMember:['name','role'],createTask:['task'],bindMember:['memberId','sessionKey','expectedGeneration']};
   if(!Object.hasOwn(fields,action)||Object.keys(request).some(k=>!['projectKey','action',...fields[action]].includes(k)))throw new Error('invalid_operator_action');
   if(await authorize(principal,{projectKey,action})!==true)throw new Error('operator_access_denied');
   if(action==='board'){
@@ -50,6 +50,19 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
   if(action==='saveRoleProfile')return service.saveRoleProfile(projectKey,request.role,request.profile);
   if(action==='registerProjectType')return service.registerProjectType(projectKey,request.type);
   if(action==='registerRole')return service.registerRole(projectKey,{role:request.role,label:request.label});
+  if(action==='previewTeamRecruitment'){
+   if(!talentCatalog||typeof authorizeTalent!=='function'||await authorizeTalent(principal,{action:'teamTemplates'})!==true)throw Error('operator_access_denied');
+   const template=talentCatalog.getTeam(request.templateId);
+   if(!template||template.revision!==request.revision)throw Error('stale_team_template');
+   const b=await service.board(projectKey);
+   const available=Math.max(0,b.staffingCapacity.max-b.staffingCapacity.reserved-b.members.length);
+   const slots=template.slots.map(s=>({...s,talentRevision:talentCatalog.get(s.role)?.revision??null}));
+   const blockers=[];
+   if(b.members.length)blockers.push('existing_team_requires_supplement');
+   if(slots.length>available)blockers.push('staffing_capacity_exceeded');
+   if(slots.some(s=>s.talentRevision===null))blockers.push('talent_template_missing');
+   return {templateId:template.id,revision:template.revision,slots,available,blockers,ready:blockers.length===0};
+  }
   if(action==='recruitTalent'){
    if(!talentCatalog||typeof authorizeTalent!=='function'||await authorizeTalent(principal,{action:'talentCatalog'})!==true)throw Error('operator_access_denied');
    if(typeof request.provisionId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(request.provisionId))throw Error('invalid_provision_id');
