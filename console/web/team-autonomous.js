@@ -5,8 +5,9 @@ function fillRoles(id,roles){const el=$(id),old=el.value;el.replaceChildren();fo
 function loadProfile(){const p=board?.roleProfiles?.find(p=>p.role===$('#role').value);$('#responsibilities').value=p?.responsibilities??'';$('#skills').value=(p?.skills??[]).join('\n');$('#capabilities').value=(p?.requestedCapabilities??[]).join('\n');}
 async function api(action,fields={}){
  const projectKey=$('#project').value.trim();
- if(!projectKey)throw Error('请输入项目 Key');
- const r=await fetch('/api/team/operator',{method:'POST',headers:{'content-type':'application/json','x-console-token':$('meta[name=console-token]').content},body:JSON.stringify({projectKey,action,...fields})});
+ if(action!=='dashboard'&&!projectKey)throw Error('请选择项目');
+ if(!['board','dashboard'].includes(action)&&boardProject!==projectKey)throw Error('请先加载当前项目');
+ const r=await fetch('/api/team/operator',{method:'POST',headers:{'content-type':'application/json','x-console-token':$('meta[name=console-token]').content},body:JSON.stringify(action==='dashboard'?{action}:{projectKey,action,...fields})});
  const data=await r.json();
  if(!r.ok)throw Error(data.reason||'请求失败');
  return data;
@@ -38,12 +39,12 @@ async function refresh(){
  render('#workspaces',b.workspaces,w=>[w.branch,w.state,w.task_id].join(' · '));
 }
 async function run(fn){
- if(busy)return;busy=true;
+ if(busy)return;busy=true;$('#project').disabled=true;
  const buttons=[...document.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
  $('#status').textContent='处理中…';
  try{await fn();$('#status').textContent='已更新 '+new Date().toLocaleTimeString();}
  catch(e){$('#status').textContent=e.message+'；请核对状态后再操作。';}
- finally{busy=false;buttons.forEach(b=>b.disabled=false);}
+ finally{busy=false;$('#project').disabled=false;buttons.forEach(b=>b.disabled=false);}
 }
 $('#refresh').onclick=()=>run(refresh);
 for(const action of ['start','stop','tick'])$('#'+action).onclick=()=>run(async()=>{await api(action);await refresh();});
@@ -96,3 +97,7 @@ for(const [id,approve] of [['approveStaffing',true],['rejectStaffing',false]])$(
 
 function showView(){const links=[...document.querySelectorAll('[data-view]')];const active=links.find(a=>a.dataset.view===location.hash.slice(1))??links[0];if(!active)return;for(const a of links){if(a===active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}$('#viewTitle').textContent=active.textContent;for(const panel of document.querySelectorAll('[data-panel]'))panel.hidden=!panel.dataset.panel.split(' ').includes(active.dataset.view);}
 window.addEventListener('hashchange',showView);showView();
+
+async function refreshDashboard(){const d=await api('dashboard');const projects=d.projects??[];const picker=$('#project'),old=picker.value;picker.replaceChildren(new Option('请选择项目',''));for(const p of projects)picker.add(new Option(p.label??p.projectKey,p.projectKey));if(projects.some(p=>p.projectKey===old))picker.value=old;else clearProject();render('#dashboardProjects',projects,p=>p.unavailable?p.projectKey+' · 状态不可用':p.projectKey+' · 员工 '+p.members.length+'（工作中 '+p.members.filter(m=>m.state==='working').length+'） · 任务 '+p.tasks.filter(t=>t.state==='completed').length+'/'+p.tasks.length+' 已完成 · '+(p.scheduler?.automatic?'调度运行中':'调度未运行')+'\n'+p.tasks.filter(t=>!['completed','cancelled'].includes(t.state)).map(t=>t.title+' / '+t.state).join('\n'));}
+function clearProject(){board=null;boardProject=null;for(const panel of document.querySelectorAll('[data-panel]:not([data-panel="dashboard"])')){for(const input of panel.querySelectorAll('input,textarea'))input.value=input.id==='type'?'development':'';for(const select of panel.querySelectorAll('select'))if(select.id!=='grantKind')select.replaceChildren();for(const div of panel.querySelectorAll('div[id]'))div.replaceChildren();}$('#schedulerState').textContent='';$('#responseMode').textContent='';$('#projectType').textContent='';}
+$('#project').onchange=()=>{clearProject();if($('#project').value)run(refresh);};$('#refreshDashboard').onclick=()=>run(refreshDashboard);run(refreshDashboard);
