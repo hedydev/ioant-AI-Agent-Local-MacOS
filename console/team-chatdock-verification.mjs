@@ -1,13 +1,21 @@
 // Provider v1.1: discovery and evidence only. No submission or browser control.
 export function inspectProviderRuntime(r){
  const c=r?.capabilities??{};
- return {compatible:r?.protocolVersion===13&&r?.providerApiVersion==='1.1',ready:r?.ready===true,verifiedCompletion:c.verifiedCompletion===true,persistentRequestIds:c.persistentRequestIds===true,jobReconciliation:c.jobReconciliation===true,unknownGenerationState:c.unknownGenerationState===true,maximumActiveJobsPerProfile:c.maximumActiveJobsPerProfile===1?1:null};
+ return {compatible:r?.protocolVersion===13&&r?.providerApiVersion==='1.1',ready:r?.ready===true,instantSelectionSupported:c.modelModeSelection===true&&Array.isArray(c.modelModes)&&c.modelModes.includes('instant'),verifiedCompletion:c.verifiedCompletion===true,persistentRequestIds:c.persistentRequestIds===true,jobReconciliation:c.jobReconciliation===true,unknownGenerationState:c.unknownGenerationState===true,maximumActiveJobsPerProfile:c.maximumActiveJobsPerProfile===1?1:null};
 }
 export function inspectProviderJob(response,scope){
  const j=response?.job;
  if(!j||j.accountId!==scope.accountId||j.requestId!==scope.requestId||j.conversationId!==scope.conversationId||j.projectId!==scope.projectId||j.projectVerified!==true||typeof j.id!=='string'||!j.id)return {state:'unverified',completed:false};
  const complete=j.status==='complete'&&j.completionVerified===true&&j.submitted===true&&typeof j.userMessageId==='string'&&!!j.userMessageId&&typeof j.assistantMessageId==='string'&&!!j.assistantMessageId&&j.userMessageId!==j.assistantMessageId;
  return {state:complete?'complete':j.status==='uncertain'?'uncertain':['submitting','sent','streaming'].includes(j.status)?'busy':'unverified',completed:complete,jobId:j.id};
+}
+// Picker verification is not proof of the underlying execution model.
+export function inspectProviderModel(response,scope){
+ const evidence=inspectProviderJob(response,scope);
+ const model=response?.job?.model;
+ if(!evidence.completed)return {state:'unknown',pickerVerified:false,actualModelSlug:null};
+ const pickerVerified=model?.requestedMode==='instant'&&model?.selectedMode==='instant'&&model?.verified===true;
+ return {state:pickerVerified?'instant_picker_verified':'unverified',pickerVerified,actualModelSlug:typeof model?.actualModelSlug==='string'&&model.actualModelSlug?model.actualModelSlug.slice(0,128):null};
 }
 export function inspectProviderActivity(response){
  if(response?.uncertainJob||response?.runtime?.known!==true)return 'unknown';
