@@ -27,6 +27,14 @@ export function createTeamResponseCoordinator({execution,resources,resolveProvid
     resources.transition(lane.id,{expectedState:'active',state:'uncertain'});
     return {state:'uncertain',attempted:true,executionId:lane.id};
    }
+  },
+  async reconcile(projectKey,id,receipt){
+   const lane=execution.get(projectKey,id);
+   if(!lane||!['running','uncertain'].includes(lane.state)||await verifyCompletion(lane,receipt)!==true)throw Error('response_completion_unverified');
+   const resource=resources.get(id);
+   if(!resource||resource.project!==projectKey||resource.member!==lane.member||resource.generation!==lane.generation||!['active','uncertain','released'].includes(resource.state))throw Error('response_resource_unverified');
+   if(resource.state!=='released')resources.transition(id,{expectedState:resource.state,state:'released',verified:true});
+   return execution.transition(projectKey,id,{generation:lane.generation,expectedState:lane.state,state:'settled',verified:true});
   }
  };
 }
