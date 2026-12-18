@@ -142,8 +142,9 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async createMember(projectKey,input){ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw new Error('project_not_authorized');ensure();if(members.list(projectKey).length+staffing.reserved(projectKey)>=(policy.maxMembers??12))throw Error('staffing_capacity_exceeded');const {session_key,...member}=members.create(projectKey,{name:input.name,role:input.role});ensureDefaultTeamRoleProfile({profiles:roleProfiles,projectTypes,projectKey,role:member.role});return member;},
    async bindMember(projectKey,{memberId,sessionKey,expectedGeneration}){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();
+    if(execution.active(projectKey,memberId))throw Error('employee_response_busy');
     if(sessionBindingVerifier?await sessionBindingVerifier({projectKey,memberId,sessionKey,expectedGeneration})!==true:typeof adapters.verifyBinding!=='function'||await adapters.verifyBinding({projectKey,memberId,sessionKey,expectedGeneration},stores)!==true)throw new Error('session_binding_unverified');
-    ensure();const {session_key,...member}=members.bind(projectKey,memberId,{sessionKey,expectedGeneration});return member;
+    ensure();if(execution.active(projectKey,memberId))throw Error('employee_response_busy');const {session_key,...member}=members.bind(projectKey,memberId,{sessionKey,expectedGeneration});return member;
    },
    async createTask(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return tasks.create(projectKey,input);},
    async deliverEmployeeMessage(projectKey,messageId,recipient){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(!messageDelivery)throw Error('message_delivery_adapter_unavailable');const message=mailbox.inbox(projectKey,recipient,{limit:100}).find(m=>m.id===messageId);if(!message)throw Error('pending_message_not_found');return messageDelivery.deliver(projectKey,message);},
