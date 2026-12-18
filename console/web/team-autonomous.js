@@ -93,3 +93,6 @@ for(const [id,approve] of [['approveStaffing',true],['rejectStaffing',false]])$(
  if(!confirm((approve?'批准':'拒绝')+' '+request.role+' ×'+request.count+'？'))return;
  await api('decideStaffing',{id:request.id,approve});await refresh();
 });
+
+function showView(){const links=[...document.querySelectorAll('[data-view]')];const active=links.find(a=>a.dataset.view===location.hash.slice(1))??links[0];if(!active)return;for(const a of links){if(a===active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}$('#viewTitle').textContent=active.textContent;for(const panel of document.querySelectorAll('[data-panel]'))panel.hidden=!panel.dataset.panel.split(' ').includes(active.dataset.view);}
+window.addEventListener('hashchange',showView);showView();
