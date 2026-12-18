@@ -1,3 +1,4 @@
+import {groupRecruitmentPlan,recruitGroup} from './team-group-recruitment.mjs';
 // Transport must authenticate the operator independently of request content.
 export function createTeamOperator({service,authorize,projectLabels=new Map(),talentCatalog,authorizeTalent}={}){
  if(!service||typeof authorize!=='function')throw new Error('operator_dependencies_required');
@@ -20,7 +21,7 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
    return {projects:rows,observedAt:Date.now()};
   }
   if(typeof projectKey!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(projectKey))throw new Error('invalid_project');
-  const fields={decideProductReport:['id','expectedRevision','approve'],reconcileLeaderResponse:['id','receipt'],activateProductRequest:['id','expectedRevision'],submitProductRequest:['body'],decideProductRequest:['id','expectedRevision','approve'],chatdockStatus:[],listChatDockProfiles:[],inspectEmployeeChat:['chatId','accountId'],getChatProject:[],registerChatProject:['project'],prepareEmployeeChat:['memberId','url','expectedGeneration'],listEmployeeChats:[],decideStaffing:['id','approve'],reconcileResponse:['id','receipt'],reconcileMessageResponse:['id','receipt'],setDirectSuperior:['subordinate','superior'],addReportingRelationship:['relationship'],removeReportingRelationship:['relationship'],saveCapabilityGrant:['grant'],registerSkill:['id','version','content'],approveSkill:['id','version'],saveRoleProfile:['role','profile'],registerProjectType:['type'],registerRole:['role','label'],board:[],start:[],stop:[],tick:[],reconcile:['dispatchId','receipt'],previewTeamRecruitment:['templateId','revision'],recruitTalent:['role','revision','name','provisionId'],createMember:['name','role'],createTask:['task'],bindMember:['memberId','sessionKey','expectedGeneration']};
+  const fields={decideProductReport:['id','expectedRevision','approve'],reconcileLeaderResponse:['id','receipt'],activateProductRequest:['id','expectedRevision'],submitProductRequest:['body'],decideProductRequest:['id','expectedRevision','approve'],chatdockStatus:[],listChatDockProfiles:[],inspectEmployeeChat:['chatId','accountId'],getChatProject:[],registerChatProject:['project'],prepareEmployeeChat:['memberId','url','expectedGeneration'],listEmployeeChats:[],decideStaffing:['id','approve'],reconcileResponse:['id','receipt'],reconcileMessageResponse:['id','receipt'],setDirectSuperior:['subordinate','superior'],addReportingRelationship:['relationship'],removeReportingRelationship:['relationship'],saveCapabilityGrant:['grant'],registerSkill:['id','version','content'],approveSkill:['id','version'],saveRoleProfile:['role','profile'],registerProjectType:['type'],registerRole:['role','label'],board:[],start:[],stop:[],tick:[],reconcile:['dispatchId','receipt'],recruitTeam:['templateId','revision','operationId','talentRevisions'],previewTeamRecruitment:['templateId','revision'],recruitTalent:['role','revision','name','provisionId'],createMember:['name','role'],createTask:['task'],bindMember:['memberId','sessionKey','expectedGeneration']};
   if(!Object.hasOwn(fields,action)||Object.keys(request).some(k=>!['projectKey','action',...fields[action]].includes(k)))throw new Error('invalid_operator_action');
   if(await authorize(principal,{projectKey,action})!==true)throw new Error('operator_access_denied');
   if(action==='board'){
@@ -51,6 +52,15 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
   if(action==='saveRoleProfile')return service.saveRoleProfile(projectKey,request.role,request.profile);
   if(action==='registerProjectType')return service.registerProjectType(projectKey,request.type);
   if(action==='registerRole')return service.registerRole(projectKey,{role:request.role,label:request.label});
+  if(action==='recruitTeam'){
+   if(!talentCatalog||typeof authorizeTalent!=='function'||await authorizeTalent(principal,{action:'teamTemplates'})!==true)throw Error('operator_access_denied');
+   for(const permission of ['recruitTalent','setDirectSuperior'])if(await authorize(principal,{projectKey,action:permission})!==true)throw Error('operator_access_denied');
+   const template=talentCatalog.getTeam(request.templateId);
+   if(!template||template.revision!==request.revision)throw Error('stale_team_template');
+   const plan=groupRecruitmentPlan({projectKey,template,operationId:request.operationId,talentCatalog});
+   if(!request.talentRevisions||typeof request.talentRevisions!=='object'||Array.isArray(request.talentRevisions)||plan.some(s=>!Object.hasOwn(request.talentRevisions,s.id)||request.talentRevisions[s.id]!==s.talent.revision))throw Error('stale_talent_template');
+   return recruitGroup({projectKey,plan,service});
+  }
   if(action==='previewTeamRecruitment'){
    if(!talentCatalog||typeof authorizeTalent!=='function'||await authorizeTalent(principal,{action:'teamTemplates'})!==true)throw Error('operator_access_denied');
    const template=talentCatalog.getTeam(request.templateId);
