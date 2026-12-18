@@ -6,7 +6,9 @@ const specs={
  source_search:{required:['query','expectedCommit','paths'],properties:{query:str,expectedCommit:str,paths:{type:'array',items:str},limit:integer}},
  source_patch:{required:['path','expectedCommit','expectedDigest','before','after'],properties:{path:str,expectedCommit:str,expectedDigest:str,before:str,after:str}},
  workspace_status:{required:[],properties:{}},
- git_commit:{required:['expectedCommit','paths','message'],properties:{expectedCommit:str,paths:{type:'array',items:str},message:str}}
+ git_commit:{required:['expectedCommit','paths','message'],properties:{expectedCommit:str,paths:{type:'array',items:str},message:str}},
+ shell_submit:{required:['id','command'],properties:{id:str,command:str,cwd:str,timeout_seconds:{type:'integer',minimum:1,maximum:3600}}},
+ shell_result:{required:['id'],properties:{id:str}},shell_cancel:{required:['id'],properties:{id:str}}
 };
 const prefix='openclaw_team_';
 export function createTeamDevelopmentTools({router,resolvePrincipal}={}){
