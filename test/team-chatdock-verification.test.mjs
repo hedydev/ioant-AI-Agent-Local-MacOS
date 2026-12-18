@@ -32,3 +32,10 @@ test('Instant capability is not proof of model execution',()=>{
  assert.equal(inspectProviderModel({job:{...job,model:{...job.model,verified:false}}},scope).pickerVerified,false);
  assert.equal(inspectProviderModel({job:{...job,requestId:'other'}},scope).state,'unknown');
 });
+
+test('missing or blank job scope never verifies completion',()=>{
+ const job={id:'j',projectVerified:true,status:'complete',submitted:true,completionVerified:true,userMessageId:'u',assistantMessageId:'v'};
+ for(const scope of [undefined,null,{}, {accountId:' ',requestId:'r',conversationId:'c',projectId:'p'}]){
+  assert.deepEqual(inspectProviderJob({job:{...job,...scope}},scope),{state:'unverified',completed:false});
+ }
+});
