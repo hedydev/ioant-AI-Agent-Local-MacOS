@@ -14,8 +14,9 @@ export function openEmployeeExecution(file){
    db.exec('BEGIN IMMEDIATE');
    try{
     const old=db.prepare('SELECT * FROM employee_execution WHERE project=? AND member=? AND generation=? AND work_key=?').get(projectKey,memberId,generation,workKey);
-    if(old){if(old.kind!==kind)throw Error('execution_key_conflict');db.exec('COMMIT');return old;}
+    if(old){if(old.kind!==kind)throw Error('execution_key_conflict');if(old.state!=='cancelled'||kind!=='message'){db.exec('COMMIT');return old;}}
     if(db.prepare("SELECT id FROM employee_execution WHERE project=? AND member=? AND state IN ('reserved','running','uncertain')").get(projectKey,memberId))throw Error('employee_response_busy');
+    if(old){db.prepare("UPDATE employee_execution SET state='reserved',updated_at=? WHERE id=? AND state='cancelled'").run(Date.now(),old.id);const row=get(projectKey,old.id);db.exec('COMMIT');return row;}
     const id=randomUUID();
     db.prepare("INSERT INTO employee_execution VALUES(?,?,?,?,?,?,'reserved',?)").run(id,projectKey,memberId,generation,kind,workKey,Date.now());
     const row=get(projectKey,id);db.exec('COMMIT');return row;
