@@ -23,6 +23,14 @@ async function refresh(){
  render('#skillInventory',b.skills,s=>[s.id,s.version,s.active?'已启用':'未启用'].join(' · '));
  fillRoles('#bindMemberId',(b.members??[]).filter(m=>['unbound','idle'].includes(m.state)&&!m.task_id).map(m=>({role:m.id,label:m.name+' / g'+m.generation})));
  render('#members',b.members,m=>[m.name,m.role,m.state,'g'+m.generation,m.task_id].filter(Boolean).join(' · '));
+ const memberName=id=>b.members?.find(m=>m.id===id)?.name??id;
+ $('#responseMode').textContent='响应保护：'+(b.responseProtectionEnabled?'启用':'未启用')+' · 自动消息：'+(b.messageDeliveryEnabled?'启用':'未启用');
+ render('#onboarding',b.onboarding,o=>[memberName(o.memberId),'g'+o.generation,o.ready?'入职已确认':'待入职确认'].join(' · '));
+ render('#responseLanes',b.responseLanes,l=>[memberName(l.member),l.kind,l.state].join(' · '));
+ render('#organization',b.organization,e=>[memberName(e.superior),'→',memberName(e.subordinate),e.kind,e.scope].join(' '));
+ render('#staffingRequests',b.staffingRequests,r=>[memberName(r.requester),r.role,'×'+r.count,r.state,r.reason].join(' · '));
+ fillRoles('#staffingId',(b.staffingRequests??[]).filter(r=>r.state==='pending').map(r=>({role:r.id,label:r.role+' ×'+r.count})));
+ render('#messageWaits',b.messageWaits,w=>[memberName(w.waiter),'→',memberName(w.recipient),w.state,new Date(w.deadline).toLocaleString()].join(' · '));
  render('#tasks',b.tasks,t=>[t.title,t.state,'r'+t.revision].join(' · '));
  render('#recovery',b.recoveryRequired,d=>[d.taskId,d.memberId,d.state,d.dispatchId].join(' · '));
  render('#workspaces',b.workspaces,w=>[w.branch,w.state,w.task_id].join(' · '));
@@ -74,4 +82,12 @@ $('#bindMember').onclick=()=>run(async()=>{
  if(!confirm('确认绑定 '+boardProject+' / '+member.name+'？'))return;
  try{await api('bindMember',{memberId:member.id,sessionKey,expectedGeneration:member.generation});}finally{$('#bindSessionKey').value='';}
  await refresh();
+});
+
+for(const [id,approve] of [['approveStaffing',true],['rejectStaffing',false]])$('#'+id).onclick=()=>run(async()=>{
+ if(boardProject!==$('#project').value.trim())throw Error('请先刷新项目');
+ const request=board?.staffingRequests?.find(r=>r.id===$('#staffingId').value&&r.state==='pending');
+ if(!request)throw Error('请选择待审批申请');
+ if(!confirm((approve?'批准':'拒绝')+' '+request.role+' ×'+request.count+'？'))return;
+ await api('decideStaffing',{id:request.id,approve});await refresh();
 });
