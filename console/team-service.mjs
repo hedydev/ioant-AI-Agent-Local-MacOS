@@ -1,3 +1,5 @@
+import {openEmployeeExecution} from './team-employee-execution.mjs';
+import {createTeamTaskResponse} from './team-task-response.mjs';
 import {openTeamOrganizationGraph} from './team-organization-graph.mjs';
 import {openTeamMailbox} from './team-mailbox.mjs';
 import {createTeamCommunicationTools} from './team-communication-tools.mjs';
@@ -46,8 +48,11 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const authorizeCapability=createTeamCapabilityPolicy({members,profiles:roleProfiles,resolveGrants:(_principal,lease)=>grants.resolve(lease)});
   const organization=open(openTeamOrganizationGraph,'organization',{members});
   const mailbox=open(openTeamMailbox,'mailbox',{members});
-  const stores={organization,mailbox,grants,logical,skills,roleProfiles,projectTypes,members,tasks,dispatches,events,workspaces,reviews};
+  const execution=open(openEmployeeExecution,'employee-execution');
+  const stores={execution,organization,mailbox,grants,logical,skills,roleProfiles,projectTypes,members,tasks,dispatches,events,workspaces,reviews};
   const bridge=createTeamChatBridge({providers,resolveSession:s=>adapters.resolveSession(s,stores)});
+  const responseEnabled=typeof adapters.verifyResponseCompletion==='function';
+  const taskResponse=createTeamTaskResponse({execution,send:v=>bridge.send(v),verifyCompletion:(lane,receipt)=>responseEnabled?adapters.verifyResponseCompletion(lane,receipt,stores):false});
   const memberLease=createTeamMemberLease({members,tasks,dispatches});
   mkdirSync(workspaceRoot,{recursive:true,mode:0o700});
   const git=createWorkspaceGit({workspaceRoot,resolveRepository:p=>adapters.resolveRepository(p,stores)});
@@ -55,7 +60,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const isLogical=s=>projectTypes.typeOf(s.projectKey)!=='development';
   const acquireEnvironment=async s=>{if(!isLogical(s))return workspaceLease.acquire(s);if(adapters.supportsLogicalEnvironment!==true)throw Error('logical_environment_disabled');return {...logical.acquire(s),kind:'logical'};};
   const verifyEnvironment=async(s,p)=>isLogical(s)?adapters.supportsLogicalEnvironment===true&&p?.kind==='logical'&&logical.verify(s,p):workspaceLease.verify(s,p);
-  const dispatcher=createTeamDispatcher({dispatches,acquireLeases:async s=>{memberLease.acquire(s);const workspace=await acquireEnvironment(s);const grants=await adapters.acquireLeases(s,stores,workspace);return {workspace,grants};},verifyLeases:async(s,l)=>memberLease.verify(s)&&await verifyEnvironment(s,l.workspace)&&await adapters.verifyLeases(s,l.grants,stores,l.workspace)===true,buildContext:async(s,l)=>{const member=members.get(s.projectKey,s.memberId);const profile=roleProfiles.get(s.projectKey,member.role);const roleSkills=profile?await loadTeamRoleSkills({profile,projectKey:s.projectKey,role:member.role,resolveSkill:skills.resolve}):[];if(profile&&roleProfiles.get(s.projectKey,member.role)?.revision!==profile.revision)throw Error('stale_role_profile');return adapters.buildContext(s,l,stores,{projectType:projectTypes.typeOf(s.projectKey),roleProfile:profile,roleSkills});},send:v=>bridge.send(v),verifyAck:(s,r)=>bridge.verifyAck(s,r)});
+  const dispatcher=createTeamDispatcher({dispatches,acquireLeases:async s=>{memberLease.acquire(s);const workspace=await acquireEnvironment(s);const grants=await adapters.acquireLeases(s,stores,workspace);return {workspace,grants};},verifyLeases:async(s,l)=>memberLease.verify(s)&&await verifyEnvironment(s,l.workspace)&&await adapters.verifyLeases(s,l.grants,stores,l.workspace)===true,buildContext:async(s,l)=>{const member=members.get(s.projectKey,s.memberId);const profile=roleProfiles.get(s.projectKey,member.role);const roleSkills=profile?await loadTeamRoleSkills({profile,projectKey:s.projectKey,role:member.role,resolveSkill:skills.resolve}):[];if(profile&&roleProfiles.get(s.projectKey,member.role)?.revision!==profile.revision)throw Error('stale_role_profile');return adapters.buildContext(s,l,stores,{projectType:projectTypes.typeOf(s.projectKey),roleProfile:profile,roleSkills});},send:v=>responseEnabled?taskResponse.send(v):bridge.send(v),verifyAck:(s,r)=>bridge.verifyAck(s,r)});
   const settlement=createTeamSettlement({dispatches,tasks,withSettlementLock:(p,id,fn)=>adapters.withSettlementLock(p,id,fn),verifyAcceptance:(s,t)=>adapters.verifyAcceptance(s,t,stores),freezeWorkspace:async s=>{
    if(isLogical(s))return logical.freeze(s);
    const w=workspaces.list(s.projectKey).find(r=>r.dispatch_id===s.dispatchId);
@@ -88,7 +93,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    if(consumed.blocked!==null||consumed.hasMore===true)return {paused:true};
    // An interrupted send or partially acquired reservation needs explicit reconciliation.
    if(dispatches.unsettled(projectKey).some(d=>['reserved','sending','uncertain'].includes(d.state)))return {paused:true};
-   return {tasks:tasks.list(projectKey),members:members.list(projectKey),health:await adapters.health(projectKey,stores),paused:policy.paused===true,maxParallel:policy.maxParallel??4};
+   return {tasks:tasks.list(projectKey),members:members.list(projectKey).filter(m=>!execution.active(projectKey,m.id)),health:await adapters.health(projectKey,stores),paused:policy.paused===true,maxParallel:policy.maxParallel??4};
   };
   const runtime=createTeamRuntime({snapshot,bridge,dispatcher,events,intervalMs,onError:adapters.onError});
   const active=new Set();let closed=false;
@@ -112,6 +117,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     ensure();const {session_key,...member}=members.bind(projectKey,memberId,{sessionKey,expectedGeneration});return member;
    },
    async createTask(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return tasks.create(projectKey,input);},
+   async reconcileResponse(projectKey,id,receipt){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return taskResponse.reconcile(projectKey,id,receipt);},
    async reconcileAcknowledgment(projectKey,dispatchId,receipt){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();
     const d=await dispatcher.reconcileAcknowledgment(projectKey,dispatchId,receipt);
@@ -121,7 +127,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async tick(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return runtime.tick(projectKey);},
    async start(projectKey){ensure();const p=await adapters.policy(projectKey);ensure();if(p?.authorized!==true)throw new Error('project_not_authorized');if(runtime.start(projectKey))active.add(projectKey);},
    async stop(projectKey){ensure();await runtime.stop(projectKey);active.delete(projectKey);},
-   async board(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return {organization:organization.list(projectKey),capabilityGrants:grants.list(projectKey),skills:skills.list(projectKey),projectType:projectTypes.typeOf(projectKey),roles:projectTypes.listRoles(projectKey),roleProfiles:roleProfiles.list(projectKey),tasks:tasks.list(projectKey),members:members.list(projectKey),dispatches:dispatches.unsettled(projectKey),workspaces:workspaces.list(projectKey),recoveryRequired:dispatches.unsettled(projectKey).filter(d=>['reserved','sending','uncertain'].includes(d.state)).map(d=>({dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,state:d.state,updatedAt:d.updated_at}))};},
+   async board(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return {responseProtectionEnabled:responseEnabled,responseLanes:members.list(projectKey).map(m=>execution.active(projectKey,m.id)).filter(Boolean),organization:organization.list(projectKey),capabilityGrants:grants.list(projectKey),skills:skills.list(projectKey),projectType:projectTypes.typeOf(projectKey),roles:projectTypes.listRoles(projectKey),roleProfiles:roleProfiles.list(projectKey),tasks:tasks.list(projectKey),members:members.list(projectKey),dispatches:dispatches.unsettled(projectKey),workspaces:workspaces.list(projectKey),recoveryRequired:dispatches.unsettled(projectKey).filter(d=>['reserved','sending','uncertain'].includes(d.state)).map(d=>({dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,state:d.state,updatedAt:d.updated_at}))};},
    async close(){if(closed)return;closed=true;await Promise.all([...active].map(p=>runtime.stop(p)));for(const s of opened.reverse())s.close();}
   };
  }catch(e){for(const s of opened.reverse())s.close();throw e;}
