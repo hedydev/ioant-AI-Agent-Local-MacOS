@@ -124,8 +124,9 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   handlers.set('communication.wait_timeout',async()=>({verified:true}));
   const consumer=createTeamEventConsumer({events,handlers});
   const leaderEnabled=['resolveLeaderRecipient','sendLeaderInstruction','verifyLeaderDelivery','verifyLeaderCompletion'].every(k=>typeof adapters[k]==='function');
-  const leaderDelivery=leaderEnabled?createLeaderDelivery({requests:productRequests,execution,resolveRecipient:(p,m)=>adapters.resolveLeaderRecipient(p,m,stores),send:v=>adapters.sendLeaderInstruction(v,stores),verifyDelivery:(lane,receipt)=>adapters.verifyLeaderDelivery(lane,receipt,stores),verifyCompletion:(lane,receipt)=>adapters.verifyLeaderCompletion(lane,receipt,stores)}):null;
-  const leaderScheduler=leaderDelivery?createLeaderScheduler({requests:productRequests,members,execution,delivery:leaderDelivery,isReady:async(p,m,g)=>onboardingReceipts.ready(p,m,g,roleProfiles.get(p,'lead')?.revision??0)}):null;
+  const reportWork=p=>productAttention({requests:productRequests.list(p),reports:productReports.list(p),tasks:tasks.list(p)}).reportWork;
+  const leaderDelivery=leaderEnabled?createLeaderDelivery({requests:productRequests,execution,reportPending:(p,id,v,rv)=>reportWork(p).some(r=>r.id===id&&r.revision===v&&r.reportRevision===rv),resolveRecipient:(p,m)=>adapters.resolveLeaderRecipient(p,m,stores),send:v=>adapters.sendLeaderInstruction(v,stores),verifyDelivery:(lane,receipt)=>adapters.verifyLeaderDelivery(lane,receipt,stores),verifyCompletion:(lane,receipt)=>adapters.verifyLeaderCompletion(lane,receipt,stores)}):null;
+  const leaderScheduler=leaderDelivery?createLeaderScheduler({requests:productRequests,members,execution,reportWork,delivery:leaderDelivery,isReady:async(p,m,g)=>onboardingReceipts.ready(p,m,g,roleProfiles.get(p,'lead')?.revision??0)}):null;
   const snapshot=async projectKey=>{
    const policy=await adapters.policy(projectKey);
    if(policy?.authorized!==true||(projectTypes.typeOf(projectKey)!=='development'&&adapters.supportsLogicalEnvironment!==true))return {paused:true};
