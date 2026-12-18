@@ -48,3 +48,16 @@ export async function verifyChatDockMembership(client,{accountId,projectId,conve
  }
  return {verified:false,reason:'page_limit'};
 }
+
+// Creation evidence must establish the new identity before normal job verification.
+// Never bind an employee from a create acknowledgement alone.
+export function inspectProviderCreation(response,scope){
+ const j=response?.job;
+ const unknown={state:'unverified',completed:false,conversationId:null};
+ if(!scope||![scope.accountId,scope.projectId,scope.requestId].every(v=>typeof v==='string'&&v.trim()))return unknown;
+ if(!j||j.accountId!==scope.accountId||j.projectId!==scope.projectId||j.requestId!==scope.requestId)return unknown;
+ if(j.status==='uncertain')return {...unknown,state:'uncertain'};
+ if(typeof j.conversationId!=='string'||!j.conversationId.trim())return {...unknown,state:['submitting','sent','streaming'].includes(j.status)?'busy':'unverified'};
+ const result=inspectProviderJob(response,{...scope,conversationId:j.conversationId});
+ return {...result,conversationId:result.completed?j.conversationId:null};
+}
