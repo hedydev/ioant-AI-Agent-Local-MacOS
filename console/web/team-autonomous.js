@@ -33,7 +33,7 @@ async function refresh(){
  $('#responseMode').textContent='响应保护：'+(b.responseProtectionEnabled?'启用':'未启用')+' · 自动消息：'+(b.messageDeliveryEnabled?'启用':'未启用');
  render('#onboarding',b.onboarding,o=>[memberName(o.memberId),'g'+o.generation,o.ready?'入职已确认':'待入职确认'].join(' · '));
  render('#responseLanes',b.responseLanes,l=>[memberName(l.member),l.kind,l.state].join(' · '));
- renderOrganization(b);
+ renderOrganization(b);renderKnowledge(b);
  render('#staffingRequests',b.staffingRequests,r=>[memberName(r.requester),r.role,'×'+r.count,r.state,r.reason].join(' · '));
  fillRoles('#staffingId',(b.staffingRequests??[]).filter(r=>r.state==='pending').map(r=>({role:r.id,label:r.role+' ×'+r.count})));
  renderTaskBoard(b);renderLeader(b);renderOverview(b);
@@ -224,6 +224,15 @@ function renderTaskBoard(b){
   card.append(line,node('p','需求：'+(t.requirements??'暂无')),node('p','验收标准：'+(Array.isArray(t.acceptance)?t.acceptance.join('；'):'暂无')),node('p','依赖任务：'+((t.dependencies??[]).map(id=>{const d=b.tasks.find(x=>x.id===id);return d?d.title+'（'+(taskLabels[d.state]??d.state)+'）':id;}).join('；')||'无')),node('small','优先级 '+(t.priority??0)+' · 版本 '+t.revision+' · '+new Date(t.updatedAt??t.createdAt).toLocaleString()));if(t.evidenceId)card.append(node('p','验收凭证：'+t.evidenceId));root.append(card);
  }
  if(!root.childElementCount)root.append(node('p',b.tasks.length?'没有符合筛选条件的任务':'暂无任务。请先与 Leader 沟通项目目标。'));
+}
+function renderKnowledge(b){
+ const root=$('#knowledgeCards');root.replaceChildren();
+ const groups=[['岗位职责',b.roleProfiles??[],r=>r.role,r=>r.responsibilities??'未配置'],['项目技能',b.skills??[],s=>s.id,s=>'版本 '+s.version+' · '+(s.active?'已启用':'未启用')]];
+ for(const [title,items,name,description] of groups){
+  const group=node('article',undefined,'knowledge-group');group.append(node('h3',title),node('small',items.length+' 项'));
+  for(const item of items){const detail=node('details'),head=node('summary',name(item));detail.append(head,node('p',description(item)));group.append(detail);}
+  if(!items.length)group.append(node('p','暂无记录'));root.append(group);
+ }
 }
 function renderOrganization(b){
  const root=$('#organization');root.replaceChildren();
