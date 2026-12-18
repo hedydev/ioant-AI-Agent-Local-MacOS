@@ -12,7 +12,7 @@ export function createTeamChatEnrollment({registry,members,execution,authorizePr
   async list(projectKey){
    if(await authorizeProject(projectKey)!==true)throw Error('project_not_authorized');
    if(!registry.listProjects().some(p=>p.project_key===projectKey))return [];
-   return registry.list(projectKey).map(c=>({chatId:c.chat_id,memberId:c.member_id,generation:c.generation,desiredTitle:c.desired_title,state:c.state}));
+   return registry.list(projectKey).map(c=>({chatId:c.chat_id,memberId:c.member_id,generation:c.generation,desiredTitle:c.desired_title,state:c.state,verifiedAt:registry.verification(projectKey,c.chat_id)?.verified_at??null}));
   }
  };
 }
