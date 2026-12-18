@@ -1,0 +1,25 @@
+name: AI team regression
+on:
+  push:
+    branches: [feature/ai-team-workflow]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Syntax check
+        run: |
+          for file in console/team*.mjs console/shell*.mjs; do
+            node --check "$file" || exit 1
+          done
+      - name: Regression
+        run: node --test test/team*.test.mjs test/shell*.test.mjs
