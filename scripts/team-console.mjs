@@ -4,6 +4,8 @@ import {createTeamOperator} from '../console/team-operator.mjs';
 import {isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
 let teamService,teamOperator;
+const port=Number(process.env.OPENCLAW_TEAM_CONSOLE_PORT??18521);
+if(!Number.isSafeInteger(port)||port<1024||port>65535)throw Error('invalid_team_console_port');
 const adapterPath=process.env.OPENCLAW_TEAM_ADAPTER_MODULE;
 if(adapterPath){
  if(!isAbsolute(adapterPath))throw new Error('absolute_team_adapter_path_required');
@@ -15,8 +17,8 @@ if(adapterPath){
  const execute=createTeamOperator({service:teamService,authorize:config.authorizeOperator});
  teamOperator=request=>execute({kind:'local-console'},request);
 }
-const {server}=createConsoleServer({diagnostics:{record(){}}},{port:18521,team:true,teamOperator});
-server.listen(18521,'127.0.0.1');
+const {server}=createConsoleServer({diagnostics:{record(){}}},{port,team:true,teamOperator});
+server.listen(port,'127.0.0.1');
 let closing=false;
 async function shutdown(){
  if(closing)return;closing=true;
