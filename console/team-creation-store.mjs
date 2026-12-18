@@ -37,6 +37,7 @@ export function openTeamCreationStore(file){
     return get(projectKey,id);
    });
   },
+  list(projectKey){return db.prepare("SELECT * FROM team_chat_creations WHERE project_key=? AND state!='cancelled' ORDER BY updated_at,request_id").all(projectKey);},
   pending(projectKey){return db.prepare("SELECT * FROM team_chat_creations WHERE project_key=? AND state IN ('reserved','submitting','uncertain','acknowledged') ORDER BY updated_at,request_id").all(projectKey);},
   close(){db.close();}
  };
