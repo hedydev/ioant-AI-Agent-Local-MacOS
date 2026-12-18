@@ -166,6 +166,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    listProjects(){ensure();return projectTypes.listProjects();},
    async registerProjectType(projectKey,type){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(members.list(projectKey).length||tasks.list(projectKey).length)throw Error('project_type_requires_empty_project');return projectTypes.registerProject(projectKey,type);},
    async saveCapabilityGrant(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return grants.save(projectKey,input);},
+   async setDirectSuperior(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return organization.setDirectSuperior(projectKey,input);},
    async addReportingRelationship(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return organization.add(projectKey,input);},
    async removeReportingRelationship(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return organization.remove(projectKey,input);},
    async registerSkill(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return skills.register({...input,projectKey});},
