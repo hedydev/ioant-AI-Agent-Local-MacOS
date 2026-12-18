@@ -275,6 +275,8 @@ function renderProductRequests(b){
  const labels={submitted:'待 Leader 处理',proposed:'待审批',approved:'已批准',revision_requested:'待修改'};
  for(const r of b.productRequests??[]){
   const card=node('article',undefined,'team-task-card');card.append(node('small',new Date(r.created_at).toLocaleString()+' · '+labels[r.state]),node('p',r.body));
+  const pending=q?.pending.find(x=>x.id===r.id&&x.revision===r.revision);
+  if(pending){const labels={pending:'待投递',reserved:'已预约响应通道',running:'正在处理，等待完成确认',uncertain:'投递结果不确定，禁止自动重发',settled:'响应已结束，尚未提交方案',cancelled:'发送前取消，待恢复'};card.append(node('small',labels[pending.deliveryState]??'未知状态'));if(pending.executionId)card.append(node('small','执行记录：'+pending.executionId));}
   if(r.proposal)card.append(node('strong','Leader 方案'),node('p',r.proposal));
   if(r.task_plan){
    const plans=JSON.parse(r.task_plan);
