@@ -18,6 +18,7 @@ export function openTeamWorkspaceLockStore(file){
   },
   held(s,token){return !!db.prepare('SELECT 1 FROM workspace_locks WHERE project_key=? AND workspace_id=? AND token=?').get(...scope(s),token);},
   release(s,token){return db.prepare('DELETE FROM workspace_locks WHERE project_key=? AND workspace_id=? AND token=?').run(...scope(s),token).changes===1;},
+  recoveryRecord(s){return db.prepare('SELECT * FROM workspace_locks WHERE project_key=? AND workspace_id=?').get(...scope(s))??null;},
   list(projectKey){return db.prepare('SELECT project_key,workspace_id,owner,created_at FROM workspace_locks WHERE project_key=?').all(projectKey);},
   close(){db.close();}
  };
