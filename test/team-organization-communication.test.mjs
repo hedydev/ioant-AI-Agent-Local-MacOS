@@ -34,3 +34,34 @@ test('mailbox deduplicates delivery and restricts reply and acknowledgment',()=>
  assert.equal(m.inbox('p','b').length,0);
  }finally{m.close();}
 });
+
+test('default reporting backfills once and preserves manual matrix relationships',()=>{
+ const roster=[{id:'a',role:'lead'},{id:'b',role:'developer'},{id:'c',role:'qa'},{id:'d',role:'devops'}];
+ const g=openTeamOrganizationGraph(':memory:',{members:{list:p=>p==='p'?roster:[],get:(p,id)=>p==='p'?roster.find(m=>m.id===id):null}});
+ try{
+  g.add('p',{superior:'b',subordinate:'c',kind:'technical'});
+  assert.equal(g.ensureDefaults('p'),2);
+  assert.equal(g.relationships('p','b').superiors[0].superior,'a');
+  assert.equal(g.relationships('p','c').superiors[0].superior,'b');
+  assert.equal(g.ensureDefaults('p'),0);
+  g.remove('p',{superior:'a',subordinate:'d',kind:'reporting'});
+  assert.equal(g.ensureDefaults('p'),0);
+  assert.equal(g.relationships('p','d').superiors.length,0);
+  roster.push({id:'e',role:'developer'});
+  assert.equal(g.ensureDefaults('p'),1);
+  assert.equal(g.ensureDefaults('other'),0);
+ }finally{g.close();}
+});
+test('default reporting waits for a unique lead and never introduces cycles',()=>{
+ const roster=[{id:'b',role:'developer'}];
+ const g=openTeamOrganizationGraph(':memory:',{members:{list:()=>roster,get:(_p,id)=>roster.find(m=>m.id===id)}});
+ try{
+  assert.equal(g.ensureDefaults('p'),0);
+  roster.push({id:'a',role:'lead'});
+  g.add('p',{superior:'b',subordinate:'a',kind:'technical'});
+  assert.equal(g.ensureDefaults('p'),0);
+  assert.equal(g.relationships('p','b').superiors.length,0);
+  roster.push({id:'c',role:'lead'},{id:'d',role:'qa'});
+  assert.equal(g.ensureDefaults('p'),0);
+ }finally{g.close();}
+});
