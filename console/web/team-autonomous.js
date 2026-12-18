@@ -25,7 +25,7 @@ async function refresh(){
  render('#grantInventory',b.capabilityGrants,g=>[g.kind,g.subject,'r'+g.revision,g.capabilities.join(', ')||'已撤销'].join(' · '));fillGrantSubjects();
  render('#skillInventory',b.skills,s=>[s.id,s.version,s.active?'已启用':'未启用'].join(' · '));
  fillRoles('#bindMemberId',(b.members??[]).filter(m=>['unbound','idle'].includes(m.state)&&!m.task_id).map(m=>({role:m.id,label:m.name+' / g'+m.generation})));
- render('#members',b.members,m=>[m.name,m.role,m.state,'g'+m.generation,m.task_id].filter(Boolean).join(' · '));
+ renderMembers(b);renderHire(b);
  const memberName=id=>b.members?.find(m=>m.id===id)?.name??id;
  render('#readiness',b.readiness?.checks,c=>c.id+' · '+(c.configured?'已配置':'未配置'));
  $('#schedulerState').textContent='自动调度：'+(b.scheduler?.automatic?'运行中':'已停止')+' · 当前：'+(b.scheduler?.state??'未知');
@@ -98,7 +98,7 @@ for(const [id,approve] of [['approveStaffing',true],['rejectStaffing',false]])$(
 });
 
 const iconPaths={
- projects:'M3 6h7l2 2h9v12H3z M3 10h18',
+ talent:'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h4',projects:'M3 6h7l2 2h9v12H3z M3 10h18',
  knowledge:'M12 6 Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
  history:'M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v6l4 2',
  skills:'M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5Z',
@@ -112,11 +112,18 @@ const iconPaths={
 function navIcon(name){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','nav-icon');svg.setAttribute('aria-hidden','true');p.setAttribute('d',iconPaths[name]??iconPaths.dashboard);p.setAttribute('fill','none');p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','1.6');p.setAttribute('stroke-linecap','round');p.setAttribute('stroke-linejoin','round');svg.append(p);return svg;}
 for(const a of document.querySelectorAll('[data-view]'))a.prepend(navIcon(a.dataset.view));
 function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
+const talent=[['lead','技术负责人','架构设计、需求分析、团队协调','organization'],['developer','开发工程师','代码开发、重构、问题修复','tasks'],['qa','测试工程师','功能测试、回归测试、质量验收','permissions'],['devops','运维工程师','构建、部署、服务维护','runtime'],['designer','UI/UX 设计师','界面设计、交互体验','skills'],['writer','文档专员','技术文档、知识整理','knowledge'],['reviewer','代码审查员','独立审查、风险检查','roles']];
+function talentCard(r){const card=node('article',undefined,'talent-card');card.append(navIcon(r[3]),node('strong',r[1]),node('small',r[0]),node('p',r[2]));return card;}
+function renderTalent(){const root=$('#talentCards');root.replaceChildren(...talent.map(talentCard));}
+function renderMembers(b){const root=$('#members');root.className='talent-grid';root.replaceChildren();for(const m of b.members??[]){const r=talent.find(t=>t[0]===m.role);const card=node('article',undefined,'talent-card');card.append(navIcon(r?.[3]??'people'),node('strong',m.name),node('small',r?.[1]??m.role),node('span',({unbound:'待绑定',idle:'空闲',working:'工作中'}[m.state]??m.state),'pill'));root.append(card);}if(!root.childElementCount)root.append(node('p','暂无员工，请招聘。'));}
+function renderHire(b){const root=$('#hireCards');root.replaceChildren();for(const r of talent.filter(t=>b.roles?.some(x=>x.role===t[0]))){const card=talentCard(r),button=node('button','选择此职业');button.type='button';button.disabled=r[0]==='lead'&&b.members.some(m=>m.role==='lead');button.onclick=()=>{if(busy)return;$('#role').value=r[0];$('#name').value=$('#project').selectedOptions[0].textContent+' '+r[0];$('#name').focus();loadProfile();};card.append(button);root.append(card);}}
+$('#openHire').onclick=()=>{$('#hireDetails').open=true;};
+renderTalent();
 const picker=$('#project'), links=[...document.querySelectorAll('[data-view]')]
 const panels=[...document.querySelectorAll('[data-panel]')]
 let projects=[],ready=false
 const view=()=>links.find(a=>a.hash===location.hash)?.dataset.view||'dashboard'
-const globalView=()=>['dashboard','projects'].includes(view())
+const globalView=()=>['dashboard','projects','talent'].includes(view())
 function menu(open){
  document.body.classList.toggle('drawer',open)
  $('#menu').setAttribute('aria-expanded',String(open))
@@ -140,9 +147,9 @@ function showView(){
   else a.removeAttribute('aria-current')
  }
  $('#viewTitle').textContent=links.find(a=>a.dataset.view===key).textContent
- $('#dashboardUpdated').hidden=$('#refreshDashboard').hidden=!globalView()
+ $('#dashboardUpdated').hidden=$('#refreshDashboard').hidden=!['dashboard','projects'].includes(key)
  $('#refresh').hidden=globalView()||!picker.value
- const visible=globalView()?'dashboard':key
+ const visible=key==='projects'?'dashboard':key
  for(const section of panels)section.hidden=section.dataset.panel!==visible||(!globalView()&&(!board||boardProject!==picker.value))
  $('#dashboardMetrics').hidden=$('#dashboardAttention').hidden=!home
  if(home)$('#dashboardAttention').hidden=!$('#dashboardAttention').childElementCount
@@ -157,7 +164,7 @@ function showView(){
 }
 function clearProject(){
  board=null;boardProject=null
- for(const panel of panels.filter(p=>p.dataset.panel!=='dashboard')){
+ for(const panel of panels.filter(p=>!['dashboard','talent'].includes(p.dataset.panel))){
   for(const el of panel.querySelectorAll('input,textarea'))el.value=el.id==='type'?'development':''
   for(const el of panel.querySelectorAll('select'))if(el.id!=='grantKind')el.replaceChildren()
   for(const el of panel.querySelectorAll('div[id],p[id],h2[id]'))el.replaceChildren()
