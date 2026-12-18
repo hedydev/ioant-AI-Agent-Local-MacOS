@@ -1,3 +1,4 @@
+import {resolve} from 'node:path';
 import {executeProjectShell} from '../integrations/chatgpt-openclaw/shell-execution.mjs';
 import {createShellQueue} from '../integrations/chatgpt-openclaw/shell-queue.mjs';
 export function createTeamShellService({authorize,guard,resolveEnforcement,receipts,maxRunning=4}={}){
@@ -7,7 +8,7 @@ export function createTeamShellService({authorize,guard,resolveEnforcement,recei
   return guard.withWriteLease(lease,async()=>{
    const current=await authorize(principal,scope);
    const enforcement=await resolveEnforcement(current);
-   const result=await executeProjectShell(request,{projectRoot:current.path,enforcement,signal});
+   const result=await executeProjectShell({...request,cwd:resolve(current.path,request.cwd)},{projectRoot:current.path,enforcement,signal});
    if(result.processGroupAbsent!==true)throw Error('shell_execution_unsettled');
    return result;
   });
