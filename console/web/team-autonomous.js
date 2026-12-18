@@ -40,11 +40,11 @@ async function refresh(){
 }
 async function run(fn){
  if(busy)return;busy=true;$('#project').disabled=true;
- const buttons=[...document.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
+ const buttons=[...document.querySelectorAll('button')];const previous=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);
  $('#status').textContent='处理中…';
  try{await fn();$('#status').textContent='已更新 '+new Date().toLocaleTimeString();}
  catch(e){$('#status').textContent=e.message+'；请核对状态后再操作。';}
- finally{busy=false;$('#project').disabled=false;buttons.forEach(b=>b.disabled=false);}
+ finally{busy=false;$('#project').disabled=false;buttons.forEach((b,i)=>b.disabled=previous[i]);}
 }
 $('#refresh').onclick=()=>run(refresh);
 for(const action of ['start','stop','tick'])$('#'+action).onclick=()=>run(async()=>{await api(action);await refresh();});
@@ -120,6 +120,7 @@ async function refreshDashboard(){
  card.append(node('small',staff.length+' 名员工 · '+staff.filter(m=>m.state==='working').length+' 人工作中'));}
  card.onclick=()=>{if(busy)return;picker.value=p.projectKey;clearProject();location.hash='overview';run(refresh);};list.append(card);}
  if(!projects.length)list.append(node('p','暂无已注册项目'));
+ const attention=$('#dashboardAttention');attention.replaceChildren();for(const p of projects){for(const [count,label,view] of [[p.attention?.staffing,'招聘申请','organization'],[p.attention?.recovery,'待核对异常','runtime'],[p.unavailable?1:0,'团队状态不可用','runtime']]){if(!count)continue;const item=node('button',(p.label??p.projectKey)+' · '+label+' ('+count+')','dash-alert');item.onclick=()=>{if(busy)return;picker.value=p.projectKey;clearProject();location.hash=view;run(refresh);};attention.append(item);}}if(!attention.childNodes.length)attention.append(node('p','暂无已报告的待处理事项'));
  $('#dashboardUpdated').textContent='最近更新：'+new Date(d.observedAt??Date.now()).toLocaleTimeString();
 }
 function clearProject(){board=null;boardProject=null;for(const panel of document.querySelectorAll('[data-panel]:not([data-panel="dashboard"])')){for(const input of panel.querySelectorAll('input,textarea'))input.value=input.id==='type'?'development':'';for(const select of panel.querySelectorAll('select'))if(select.id!=='grantKind')select.replaceChildren();for(const div of panel.querySelectorAll('div[id]'))div.replaceChildren();}$('#schedulerState').textContent='';$('#responseMode').textContent='';$('#projectType').textContent='';}
