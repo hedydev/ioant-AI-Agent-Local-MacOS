@@ -4,7 +4,7 @@ const providerStates=new Set(['context_exhausted','usage_limited','disconnected'
 export function classifyMemberHealth({member,observation={},now=Date.now(),warnAfterMs=120000,escalateAfterMs=600000}={}){
  if(!member||!Number.isSafeInteger(now)||!Number.isSafeInteger(warnAfterMs)||!Number.isSafeInteger(escalateAfterMs)||warnAfterMs<1||escalateAfterMs<=warnAfterMs)throw new Error('invalid_health_input');
  const current=observation.generation===member.generation;
- const base={memberId:member.id,generation:member.generation,checkedAt:now};
+ const base={projectKey:member.project_key,memberId:member.id,generation:member.generation,checkedAt:now};
  const result=(state,evidence,notify=false,freezeDispatch=false,extra={})=>({...base,state,evidence,notify,freezeDispatch,...extra});
  if(member.state==='replacement_pending')return result('replacement_pending','scheduler',false,true);
  if(!member.session_key)return result('unbound','scheduler',false,true);
