@@ -12,3 +12,9 @@ test('binding requires exact independently verified evidence',async()=>{
  assert.equal(await verify({projectKey:'p',memberId:'m',sessionKey:'s',generation:1}),true);
  assert.equal(await verify({projectKey:'p',memberId:'m',sessionKey:'wrong',generation:1}),false);
 });
+
+test('invalid binding scope is rejected before evidence lookup',async()=>{
+ const verify=createTeamSessionBindingVerifier({members:{get:()=>assert.fail('unexpected member lookup')},resolveEvidence:async()=>assert.fail('unexpected evidence lookup')});
+ const scope={projectKey:'p',memberId:'m',sessionKey:'s',expectedGeneration:0};
+ for(const patch of [{projectKey:''},{memberId:null},{sessionKey:' '},{expectedGeneration:null,generation:0},{generation:0},{expectedGeneration:-1},{expectedGeneration:Number.MAX_SAFE_INTEGER}])assert.equal(await verify({...scope,...patch}),false);
+});
