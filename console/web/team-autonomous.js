@@ -203,7 +203,7 @@ function renderEmployeeChat(body,m){
  verify.onclick=async()=>{
   if(!current()||verify.disabled||!enrolled)return;
   verify.disabled=profile.disabled=refreshProfiles.disabled=true;
-  try{const result=await api('inspectEmployeeChat',{chatId:enrolled.chatId,accountId:profile.value});if(current())verificationStatus.textContent=result.verified?'会话归属已验证 · '+({idle:'空闲',busy:'忙碌',unknown:'活动状态未知'}[result.activity]??'未知')+' · 尚未激活员工绑定':'核查未通过 · '+(result.reason??'无法确认身份');}
+  try{const result=await api('inspectEmployeeChat',{chatId:enrolled.chatId,accountId:profile.value});if(current()){const blocker={employee_not_unbound:'员工状态已变化',enrollment_missing_or_stale:'入职记录已失效',fresh_provider_verification_required:'需要重新核查会话',authenticated_transport_unavailable:'等待独立 MCP 授权通道',independent_transport_verification_required:'等待 MCP 身份验证'}[result.enrollment?.state]??'尚未激活员工绑定';verificationStatus.textContent=result.verified?'会话归属已验证 · '+({idle:'空闲',busy:'忙碌',unknown:'活动状态未知'}[result.activity]??'未知')+' · '+blocker:'核查未通过 · '+(result.reason??'无法确认身份');}}
   catch{if(current())verificationStatus.textContent='核查失败，请重新检查账号及项目关联。';}
   finally{if(current()){profile.disabled=refreshProfiles.disabled=false;verify.disabled=!profile.value;}}
  };
