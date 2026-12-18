@@ -225,6 +225,10 @@ function renderTaskBoard(b){
  }
  if(!root.childElementCount)root.append(node('p',b.tasks.length?'没有符合筛选条件的任务':'暂无任务。请先与 Leader 沟通项目目标。'));
 }
+$('#checkChatDock').onclick=()=>run(async()=>{
+ const result=await api('chatdockStatus');
+ $('#chatDockStatus').textContent=!result.configured?'未配置 Provider Token':result.reachable?'已连接 · 运行状态接口可访问':'已配置 · 连接或授权检查失败';
+});
 function renderKnowledge(b){
  const root=$('#knowledgeCards');root.replaceChildren();
  const groups=[['岗位职责',b.roleProfiles??[],r=>r.role,r=>r.responsibilities??'未配置'],['项目技能',b.skills??[],s=>s.id,s=>'版本 '+s.version+' · '+(s.active?'已启用':'未启用')]];
