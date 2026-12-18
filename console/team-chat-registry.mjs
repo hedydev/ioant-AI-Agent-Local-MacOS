@@ -8,6 +8,7 @@ export function openTeamChatRegistry(file){
  db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS chat_projects(project_key TEXT PRIMARY KEY, alias TEXT NOT NULL UNIQUE, provider_project_id TEXT NOT NULL UNIQUE, next_sequence INTEGER NOT NULL DEFAULT 1); CREATE TABLE IF NOT EXISTS managed_chats(chat_id TEXT PRIMARY KEY, project_key TEXT NOT NULL REFERENCES chat_projects(project_key), sequence INTEGER NOT NULL, member_id TEXT NOT NULL, generation INTEGER NOT NULL, url TEXT NOT NULL, desired_title TEXT NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'pending_verification', UNIQUE(project_key,sequence), UNIQUE(project_key,member_id,generation));");
  if(!db.prepare('PRAGMA table_info(chat_projects)').all().some(c=>c.name==='provider_project_name'))db.exec('ALTER TABLE chat_projects ADD COLUMN provider_project_name TEXT');
  if(!db.prepare('PRAGMA table_info(chat_projects)').all().some(c=>c.name==='title_prefix'))db.exec('ALTER TABLE chat_projects ADD COLUMN title_prefix TEXT');
+ db.exec('CREATE TABLE IF NOT EXISTS chat_verifications(chat_id TEXT PRIMARY KEY REFERENCES managed_chats(chat_id),account_id TEXT NOT NULL,generation INTEGER NOT NULL,verified_at INTEGER NOT NULL)');
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}};
  const project=key=>{const r=db.prepare('SELECT * FROM chat_projects WHERE project_key=?').get(key);if(!r)throw new Error('chat_project_not_registered');return r;};
  const valid=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(v);
@@ -49,6 +50,9 @@ export function openTeamChatRegistry(file){
     return db.prepare('SELECT * FROM managed_chats WHERE chat_id=?').get(parsed.chatId);
    });
   },
+  recordVerification(projectKey,chatId,{accountId,generation,verifiedAt}){return tx(()=>{const chat=db.prepare('SELECT * FROM managed_chats WHERE project_key=? AND chat_id=?').get(projectKey,chatId);if(!chat||chat.generation!==generation||chat.state!=='pending_verification'||!valid(accountId)||!Number.isSafeInteger(verifiedAt))throw Error('invalid_chat_verification');db.prepare('INSERT INTO chat_verifications VALUES(?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET account_id=excluded.account_id,generation=excluded.generation,verified_at=excluded.verified_at').run(chatId,accountId,generation,verifiedAt);return {verifiedAt,generation};});},
+  clearVerification(projectKey,chatId){db.prepare('DELETE FROM chat_verifications WHERE chat_id IN (SELECT chat_id FROM managed_chats WHERE project_key=? AND chat_id=?)').run(projectKey,chatId);},
+  verification(projectKey,chatId){return db.prepare('SELECT v.* FROM chat_verifications v JOIN managed_chats c ON c.chat_id=v.chat_id WHERE c.project_key=? AND c.chat_id=? AND c.generation=v.generation').get(projectKey,chatId)??null;},
   list(projectKey){project(projectKey);return db.prepare('SELECT * FROM managed_chats WHERE project_key=? ORDER BY sequence').all(projectKey);},
   get(projectKey,chatId){return db.prepare('SELECT * FROM managed_chats WHERE project_key=? AND chat_id=?').get(projectKey,chatId)??null;},
   close(){db.close();}
