@@ -22,8 +22,9 @@ export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fet
   runtime:()=>read('runtime'),
   conversation:(accountId,id)=>read('conversations/'+segment(id),{accountId}),
   activeJob:(accountId,id)=>read('conversations/'+segment(id)+'/active-job',{accountId}),
-  job:id=>read('jobs/'+segment(id)),
-  catalog:()=>read('catalog'),
+  job:(accountId,id)=>read('jobs/'+segment(id),{accountId}),
+  jobByRequest:(accountId,requestId)=>read('jobs',{accountId,requestId}),
+  catalog:accountId=>read('catalog',{accountId}),
   accounts:()=>read('accounts'),
   projects:accountId=>read('projects',{accountId}),
   projectConversations:(accountId,projectId,cursor)=>read('project-conversations',{accountId,projectId,...(cursor===undefined?{}:{cursor})})
