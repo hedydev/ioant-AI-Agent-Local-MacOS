@@ -169,6 +169,23 @@ function employeeAvatar(role){
 function renderEmployeeChat(body,m){
  const projectKey=boardProject,section=node('section'),status=node('p','正在查询会话…'),url=node('input'),save=node('button','登记已有会话');
  section.append(node('h3','AI 会话'),status);
+ const mapping=node('details'),summary=node('summary','项目 ChatGPT 关联配置'),projectUrl=node('input'),prefix=node('input'),configure=node('button','保存项目关联'),mappingStatus=node('p');
+ projectUrl.type='url';projectUrl.placeholder='https://chatgpt.com/g/g-p-…';projectUrl.setAttribute('aria-label','ChatGPT Project 链接');
+ prefix.placeholder='项目会话名称前缀';prefix.value=($('#project').selectedOptions[0]?.textContent??'').trim();prefix.setAttribute('aria-label','项目会话名称前缀');
+ configure.type='button';mapping.append(summary,projectUrl,prefix,configure,mappingStatus);section.append(mapping);
+ configure.onclick=async()=>{
+  if(!current()||busy||configure.disabled)return;
+  configure.disabled=true;
+  try{
+   const parsed=new URL(projectUrl.value.trim());
+   const match=parsed.pathname.match(/^\\/g\\/(g-p-[0-9a-f]{32})(?:-[^/]+)?\\/?$/);
+   if(parsed.origin!=='https://chatgpt.com'||parsed.username||parsed.password||parsed.search||parsed.hash||!match)throw Error('请输入 ChatGPT Project 首页链接');
+   const alias=projectKey.slice(0,11)+'-'+match[1].slice(-8);
+   await api('registerChatProject',{project:{alias,providerProjectId:match[1],projectName:prefix.value.trim()}});
+   if(current()){mappingStatus.textContent='项目关联已保存';mapping.open=false;await load();}
+  }catch(e){if(current())mappingStatus.textContent='保存失败：'+e.message;}
+  finally{if(current())configure.disabled=false;}
+ };
  url.type='url';url.placeholder='https://chatgpt.com/g/…/c/…';url.setAttribute('aria-label','员工 ChatGPT 会话链接');
  save.type='button';save.disabled=true;
  if(m.state==='unbound'){section.append(url,save,node('small','登记不代表身份验证或入职。自动分配尚未启用。'));}
