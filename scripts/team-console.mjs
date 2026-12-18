@@ -15,6 +15,7 @@ if(adapterPath){
  const config=await adapter.createTeamConfiguration();
  if(typeof config.authorizeOperator!=='function')throw new Error('team_operator_authorizer_required');
  teamService=openTeamService(config);
+ for(const p of config.initialProjects??[]){if(!teamService.listProjects().some(x=>x.projectKey===p.projectKey))await teamService.registerProjectType(p.projectKey,'development');}
  const execute=createTeamOperator({service:teamService,authorize:config.authorizeOperator});
  teamOperator=request=>execute({kind:'local-console'},request);
 }
