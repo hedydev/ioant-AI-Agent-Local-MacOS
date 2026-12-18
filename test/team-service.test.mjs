@@ -20,7 +20,8 @@ test('service dispatches a reserved task into an isolated real Git workspace',as
    send:async({session,scope,deliveryKey})=>{sent.push(scope);return {deliveryKey,sessionId:session.sessionId,generation:scope.generation};},
    verifyReceipt:async()=>true
   }]]);
-  service=openTeamService({dataRoot:join(root,'data'),workspaceRoot:join(root,'workspaces'),providers,adapters:{
+  let revokeAllowed=false;
+  const options={dataRoot:join(root,'data'),workspaceRoot:join(root,'workspaces'),providers,adapters:{
    policy:async p=>({authorized:p===projectKey}),
    resolveRepository:async()=>repo,resolveBase:async()=>base,
    resolveSession:async(s,stores)=>({verified:true,projectKey:s.projectKey,memberId:s.memberId,generation:s.generation,sessionId:stores.members.get(s.projectKey,s.memberId).session_key,provider:'fixture'}),
@@ -28,8 +29,9 @@ test('service dispatches a reserved task into an isolated real Git workspace',as
    acquireLeases:async(s,stores,w)=>({workspaceId:w.workspaceId}),
    verifyLeases:async(s,g,stores,w)=>g.workspaceId===w.workspaceId,
    buildContext:async()=>({digest:'a'.repeat(64)}),
-   verifyTaskEvidence:async()=>true,withSettlementLock:async(p,id,fn)=>fn(),verifyAcceptance:async()=>true,revokeTaskAccess:async()=>true
-  }});
+   verifyTaskEvidence:async()=>true,withSettlementLock:async(p,id,fn)=>fn(),verifyAcceptance:async()=>true,revokeTaskAccess:async()=>revokeAllowed
+  }};
+  service=openTeamService(options);
   const {members,tasks}=service.stores;
   const m=members.create(projectKey,{name:'Developer'});
   members.bind(projectKey,m.id,{sessionKey:'fixture-session',expectedGeneration:0});
@@ -49,12 +51,17 @@ test('service dispatches a reserved task into an isolated real Git workspace',as
   for(const [i,type] of ['task.execution_started','task.review_ready','task.accepted'].entries()){
    service.stores.events.publish({projectKey,eventKey:'fixture-'+i,type,payload:{taskId:t.id,taskRevision:2+i,memberId:m.id,dispatchId:d.id,generation:d.generation,evidenceId:'receipt-'+i}});
   }
+  await assert.rejects(service.tick(projectKey),/task_revocation_unverified/);
+  assert.equal(sent.length,1);
+  await service.close();
+  revokeAllowed=true;
+  service=openTeamService(options);
   await service.tick(projectKey);
-  assert.equal(tasks.get(projectKey,t.id).state,'completed');
+  assert.equal(service.stores.tasks.get(projectKey,t.id).state,'completed');
   assert.equal(service.stores.dispatches.get(projectKey,d.id).state,'settled');
   assert.equal(service.stores.workspaces.get(projectKey,board.workspaces[0].id).state,'frozen');
   assert.equal(sent.length,2);
   assert.equal(sent[1].taskId,next.id);
-  assert.equal(tasks.get(projectKey,next.id).state,'assigned');
+  assert.equal(service.stores.tasks.get(projectKey,next.id).state,'assigned');
  }finally{if(service)await service.close();rmSync(root,{recursive:true,force:true});}
 });
