@@ -8,6 +8,7 @@ export function openTeamMembers(file){
  db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS team_members (project_key TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, session_key TEXT, generation INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'unbound', task_id TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY(project_key,id)); CREATE UNIQUE INDEX IF NOT EXISTS team_member_session ON team_members(session_key) WHERE session_key IS NOT NULL;");
  db.exec('BEGIN IMMEDIATE');
  try{if(!db.prepare('PRAGMA table_info(team_members)').all().some(c=>c.name==='dispatch_id'))db.exec('ALTER TABLE team_members ADD COLUMN dispatch_id TEXT');db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');db.close();throw e;}
+ db.exec('CREATE TABLE IF NOT EXISTS team_member_releases(project_key TEXT NOT NULL,dispatch_id TEXT NOT NULL,member_id TEXT NOT NULL,task_id TEXT NOT NULL,generation INTEGER NOT NULL,PRIMARY KEY(project_key,dispatch_id))');
  const valid=s=>typeof s==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(s);
  const get=(project,id)=>{const row=db.prepare('SELECT * FROM team_members WHERE project_key=? AND id=?').get(project,id);if(!row)throw new Error('member_not_found');return row;};
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const value=fn();db.exec('COMMIT');return value;}catch(e){db.exec('ROLLBACK');throw e;}};
@@ -49,12 +50,20 @@ export function openTeamMembers(file){
   },
   releaseTask(project,id,{taskId,sessionKey,generation,dispatchId,workReconciled}){
    return tx(()=>{
+    if(!valid(dispatchId)||workReconciled!==true)throw new Error('handoff_required');
+    const prior=db.prepare('SELECT * FROM team_member_releases WHERE project_key=? AND dispatch_id=?').get(project,dispatchId);
+    if(prior){if(prior.member_id!==id||prior.task_id!==taskId||prior.generation!==generation)throw new Error('release_identity_conflict');throw new Error('lease_already_released');}
     const row=get(project,id);
     if(!row.session_key||row.session_key!==sessionKey||row.generation!==generation)throw new Error('stale_session');
     if(row.state!=='working'||row.task_id!==taskId||!valid(dispatchId)||row.dispatch_id!==dispatchId||workReconciled!==true)throw new Error('handoff_required');
+    db.prepare('INSERT INTO team_member_releases VALUES (?,?,?,?,?)').run(project,dispatchId,id,taskId,generation);
     db.prepare("UPDATE team_members SET task_id=NULL,dispatch_id=NULL,state='idle',updated_at=? WHERE project_key=? AND id=?").run(Date.now(),project,id);
     return get(project,id);
    });
+  },
+  released(project,id,{taskId,dispatchId,generation}){
+   const r=db.prepare('SELECT * FROM team_member_releases WHERE project_key=? AND dispatch_id=?').get(project,dispatchId);
+   return !!r&&r.member_id===id&&r.task_id===taskId&&r.generation===generation;
   },
   // Internal handoff state machine. External task credentials and worktree
   // leases must also be revoked by the coordinator before replacement.
