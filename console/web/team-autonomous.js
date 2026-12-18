@@ -21,6 +21,7 @@ async function refresh(){
  $('#projectType').textContent=b.projectType??'development';fillRoles('#role',b.roles??[]);fillRoles('#taskRole',b.roles??[]);loadProfile();render('#roles',b.roles,r=>r.role+' · '+r.label);
  render('#grantInventory',b.capabilityGrants,g=>[g.kind,g.subject,'r'+g.revision,g.capabilities.join(', ')||'已撤销'].join(' · '));fillGrantSubjects();
  render('#skillInventory',b.skills,s=>[s.id,s.version,s.active?'已启用':'未启用'].join(' · '));
+ fillRoles('#bindMemberId',(b.members??[]).filter(m=>['unbound','idle'].includes(m.state)&&!m.task_id).map(m=>({role:m.id,label:m.name+' / g'+m.generation})));
  render('#members',b.members,m=>[m.name,m.role,m.state,'g'+m.generation,m.task_id].filter(Boolean).join(' · '));
  render('#tasks',b.tasks,t=>[t.title,t.state,'r'+t.revision].join(' · '));
  render('#recovery',b.recoveryRequired,d=>[d.taskId,d.memberId,d.state,d.dispatchId].join(' · '));
@@ -63,4 +64,14 @@ $('#saveGrant').onclick=()=>run(async()=>{
  if(!subject)throw Error('请选择授权目标');
  if(!confirm('确认修改 '+boardProject+' / '+kind+' / '+subject+' 的权限：'+(capabilities.join(', ')||'全部撤销')+'？'))return;
  await api('saveCapabilityGrant',{grant:{kind,subject,expectedRevision:selectedGrant()?.revision??0,capabilities}});await refresh();
+});
+
+$('#bindMember').onclick=()=>run(async()=>{
+ if(!boardProject||boardProject!==$('#project').value.trim())throw Error('请先刷新项目');
+ const member=board.members.find(m=>m.id===$('#bindMemberId').value);
+ const sessionKey=$('#bindSessionKey').value.trim();
+ if(!member||!sessionKey)throw Error('请选择员工并输入已授权会话标识');
+ if(!confirm('确认绑定 '+boardProject+' / '+member.name+'？'))return;
+ try{await api('bindMember',{memberId:member.id,sessionKey,expectedGeneration:member.generation});}finally{$('#bindSessionKey').value='';}
+ await refresh();
 });
