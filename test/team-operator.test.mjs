@@ -18,3 +18,19 @@ test('operator boundary denies unauthorized actions and hides session and path',
  await assert.rejects(execute('owner',{projectKey:'fixture',action:'reconcile',dispatchId:'d',receipt:null}),/invalid_recovery_receipt/);
  assert.equal((await execute('owner',{projectKey:'fixture',action:'reconcile',dispatchId:'d',receipt:{deliveryKey:'d'}})).state,'acknowledged');
 });
+
+test('creation operator actions accept request identity only and enforce project authorization',async()=>{
+ const calls=[],requestId='11111111-2222-3333-4444-555555555555';
+ const service={listEmployeeChatCreations:async p=>{calls.push(p);return [];},reconcileEmployeeChatCreation:async(p,id)=>{calls.push([p,id]);return {state:'complete'};},prepareCreatedEmployeeChat:async(p,id)=>{calls.push([p,id]);return {state:'pending_verification'};}};
+ const execute=createTeamOperator({service,authorize:async(principal,{projectKey})=>principal==='owner'&&projectKey==='fixture'});
+ for(const action of ['reconcileEmployeeChatCreation','prepareCreatedEmployeeChat']){
+  const input={projectKey:'fixture',action,requestId};
+  await assert.rejects(execute('guest',input),/operator_access_denied/);
+  await assert.rejects(execute('owner',{...input,projectKey:'other'}),/operator_access_denied/);
+  await assert.rejects(execute('owner',{...input,requestId:'invalid'}),/invalid_creation_request/);
+  await assert.rejects(execute('owner',{...input,accountId:'spoof'}),/invalid_operator_action/);
+  await execute('owner',input);
+ }
+ assert.deepEqual(calls,[['fixture',requestId],['fixture',requestId]]);
+ assert.deepEqual(await execute('owner',{projectKey:'fixture',action:'listEmployeeChatCreations'}),[]);
+});
