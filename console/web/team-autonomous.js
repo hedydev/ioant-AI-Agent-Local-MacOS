@@ -177,7 +177,7 @@ function renderEmployeeChat(body,m){
   configure.disabled=true;
   try{
    const parsed=new URL(projectUrl.value.trim());
-   const match=parsed.pathname.match(new RegExp('^/g/(g-p-[0-9a-f]{32})(?:-[^/]+)?/?
+   const match=parsed.pathname.match(new RegExp('^/g/(g-p-[0-9a-f]{32})(?:-[^/]+)?/?$'));
    if(parsed.origin!=='https://chatgpt.com'||parsed.username||parsed.password||parsed.search||parsed.hash||!match)throw Error('请输入 ChatGPT Project 首页链接');
    const alias=projectKey.slice(0,11)+'-'+match[1].slice(-8);
    await api('registerChatProject',{project:{alias,providerProjectId:match[1],projectName:prefix.value.trim()}});
