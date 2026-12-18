@@ -8,11 +8,14 @@ import {openTeamWorkspaces} from './team-workspaces.mjs';
 import {openTeamReview} from './team-review.mjs';
 import {createTeamDispatcher} from './team-dispatcher.mjs';
 import {createTeamChatBridge} from './team-chat-bridge.mjs';
+import {createTeamEventConsumer} from './team-event-consumer.mjs';
+import {createTeamTaskEventHandlers} from './team-task-events.mjs';
+import {createTeamSettlement} from './team-settlement.mjs';
 import {createTeamRuntime} from './team-runtime.mjs';
 // Internal composition root. HTTP/MCP authorization belongs at the boundary.
 // Adapters must supply real lease, context, session and health verification.
 export function openTeamService({dataRoot,workspaceRoot,adapters,providers,intervalMs=5000}={}){
- if(!isAbsolute(dataRoot??'')||!isAbsolute(workspaceRoot??'')||!adapters||['resolveSession','acquireLeases','verifyLeases','buildContext','health','policy'].some(k=>typeof adapters[k]!=='function'))throw new Error('team_service_dependencies_required');
+ if(!isAbsolute(dataRoot??'')||!isAbsolute(workspaceRoot??'')||!adapters||['resolveSession','acquireLeases','verifyLeases','buildContext','health','policy','verifyTaskEvidence','withSettlementLock','verifyAcceptance','freezeWorkspace','revokeTaskAccess','releaseMember'].some(k=>typeof adapters[k]!=='function'))throw new Error('team_service_dependencies_required');
  mkdirSync(dataRoot,{recursive:true,mode:0o700});
  const opened=[];
  const open=(factory,name,options)=>{const s=factory(join(dataRoot,name+'.sqlite'),options);opened.push(s);return s;};
@@ -21,9 +24,23 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const stores={members,tasks,dispatches,events,workspaces,reviews};
   const bridge=createTeamChatBridge({providers,resolveSession:s=>adapters.resolveSession(s,stores)});
   const dispatcher=createTeamDispatcher({dispatches,acquireLeases:s=>adapters.acquireLeases(s,stores),verifyLeases:(s,l)=>adapters.verifyLeases(s,l,stores),buildContext:(s,l)=>adapters.buildContext(s,l,stores),send:v=>bridge.send(v),verifyAck:(s,r)=>bridge.verifyAck(s,r)});
+  const settlement=createTeamSettlement({dispatches,tasks,withSettlementLock:(p,id,fn)=>adapters.withSettlementLock(p,id,fn),verifyAcceptance:(s,t)=>adapters.verifyAcceptance(s,t,stores),freezeWorkspace:s=>adapters.freezeWorkspace(s,stores),revokeTaskAccess:s=>adapters.revokeTaskAccess(s,stores),releaseMember:s=>adapters.releaseMember(s,stores)});
+  const handlers=createTeamTaskEventHandlers({tasks,verifyEvidence:e=>adapters.verifyTaskEvidence(e,stores)});
+  const accepted=handlers.get('task.accepted');
+  handlers.set('task.accepted',async event=>{
+   const result=await accepted(event);
+   if(result.verified!==true)return result;
+   await settlement.settle({projectKey:event.projectKey,dispatchId:event.payload.dispatchId,evidenceId:event.payload.evidenceId});
+   return {verified:true};
+  });
+  // Dispatch notifications are informational for this consumer only.
+  for(const state of ['reserved','sending','acknowledged','uncertain','settled','cancelled','manual_required'])handlers.set('dispatch.'+state,async()=>({verified:true}));
+  const consumer=createTeamEventConsumer({events,handlers});
   const snapshot=async projectKey=>{
    const policy=await adapters.policy(projectKey);
    if(policy?.authorized!==true)return {paused:true};
+   const consumed=await consumer.drain(projectKey);
+   if(consumed.blocked!==null)return {paused:true};
    return {tasks:tasks.list(projectKey),members:members.list(projectKey),health:await adapters.health(projectKey,stores),paused:policy.paused===true,maxParallel:policy.maxParallel??4};
   };
   const runtime=createTeamRuntime({snapshot,bridge,dispatcher,events,intervalMs,onError:adapters.onError});
