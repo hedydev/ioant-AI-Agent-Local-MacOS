@@ -6,6 +6,8 @@ import {openTeamDispatchStore} from './team-dispatch-store.mjs';
 import {openTeamEvents} from './team-events.mjs';
 import {openTeamWorkspaces} from './team-workspaces.mjs';
 import {openTeamReview} from './team-review.mjs';
+import {createWorkspaceGit} from './team-workspace-git.mjs';
+import {createTeamWorkspaceLease} from './team-workspace-lease.mjs';
 import {createTeamMemberLease} from './team-member-lease.mjs';
 import {createTeamDispatcher} from './team-dispatcher.mjs';
 import {createTeamChatBridge} from './team-chat-bridge.mjs';
@@ -16,7 +18,7 @@ import {createTeamRuntime} from './team-runtime.mjs';
 // Internal composition root. HTTP/MCP authorization belongs at the boundary.
 // Adapters must supply real lease, context, session and health verification.
 export function openTeamService({dataRoot,workspaceRoot,adapters,providers,intervalMs=5000}={}){
- if(!isAbsolute(dataRoot??'')||!isAbsolute(workspaceRoot??'')||!adapters||['resolveSession','acquireLeases','verifyLeases','buildContext','health','policy','verifyTaskEvidence','withSettlementLock','verifyAcceptance','freezeWorkspace','revokeTaskAccess','releaseMember'].some(k=>typeof adapters[k]!=='function'))throw new Error('team_service_dependencies_required');
+ if(!isAbsolute(dataRoot??'')||!isAbsolute(workspaceRoot??'')||!adapters||['resolveSession','resolveRepository','resolveBase','acquireLeases','verifyLeases','buildContext','health','policy','verifyTaskEvidence','withSettlementLock','verifyAcceptance','freezeWorkspace','revokeTaskAccess','releaseMember'].some(k=>typeof adapters[k]!=='function'))throw new Error('team_service_dependencies_required');
  mkdirSync(dataRoot,{recursive:true,mode:0o700});
  const opened=[];
  const open=(factory,name,options)=>{const s=factory(join(dataRoot,name+'.sqlite'),options);opened.push(s);return s;};
@@ -25,7 +27,10 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const stores={members,tasks,dispatches,events,workspaces,reviews};
   const bridge=createTeamChatBridge({providers,resolveSession:s=>adapters.resolveSession(s,stores)});
   const memberLease=createTeamMemberLease({members,tasks,dispatches});
-  const dispatcher=createTeamDispatcher({dispatches,acquireLeases:async s=>{memberLease.acquire(s);return adapters.acquireLeases(s,stores);},verifyLeases:async(s,l)=>memberLease.verify(s)&&await adapters.verifyLeases(s,l,stores)===true,buildContext:(s,l)=>adapters.buildContext(s,l,stores),send:v=>bridge.send(v),verifyAck:(s,r)=>bridge.verifyAck(s,r)});
+  mkdirSync(workspaceRoot,{recursive:true,mode:0o700});
+  const git=createWorkspaceGit({workspaceRoot,resolveRepository:p=>adapters.resolveRepository(p,stores)});
+  const workspaceLease=createTeamWorkspaceLease({workspaces,git,resolveBase:s=>adapters.resolveBase(s,stores),verifyMember:s=>memberLease.verify(s)});
+  const dispatcher=createTeamDispatcher({dispatches,acquireLeases:async s=>{memberLease.acquire(s);const workspace=await workspaceLease.acquire(s);const grants=await adapters.acquireLeases(s,stores,workspace);return {workspace,grants};},verifyLeases:async(s,l)=>memberLease.verify(s)&&await workspaceLease.verify(s,l.workspace)&&await adapters.verifyLeases(s,l.grants,stores,l.workspace)===true,buildContext:(s,l)=>adapters.buildContext(s,l,stores),send:v=>bridge.send(v),verifyAck:(s,r)=>bridge.verifyAck(s,r)});
   const settlement=createTeamSettlement({dispatches,tasks,withSettlementLock:(p,id,fn)=>adapters.withSettlementLock(p,id,fn),verifyAcceptance:(s,t)=>adapters.verifyAcceptance(s,t,stores),freezeWorkspace:s=>adapters.freezeWorkspace(s,stores),revokeTaskAccess:s=>adapters.revokeTaskAccess(s,stores),releaseMember:s=>adapters.releaseMember(s,stores)});
   const handlers=createTeamTaskEventHandlers({tasks,verifyEvidence:e=>adapters.verifyTaskEvidence(e,stores)});
   const accepted=handlers.get('task.accepted');
