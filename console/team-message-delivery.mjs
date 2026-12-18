@@ -11,7 +11,7 @@ export function createTeamMessageDelivery({execution,resolveRecipient,send,verif
    catch(e){if(e.message==='employee_response_busy')return {state:'queued',deliveryAttempted:false};throw e;}
    if(lane.state!=='reserved')return {state:lane.state,executionId:lane.id,deliveryAttempted:false};
    const current=await resolveRecipient(projectKey,member.id);
-   if(current?.verified!==true||current.projectKey!==projectKey||current.id!==member.id||current.generation!==member.generation||current.responseIdle!==true){
+   if(current?.verified!==true||current.projectKey!==projectKey||current.id!==member.id||current.generation!==member.generation||!['idle','waiting','working'].includes(current.state)||current.responseIdle!==true){
     execution.transition(projectKey,lane.id,{generation:member.generation,expectedState:'reserved',state:'cancelled',verified:true});return {state:'cancelled',deliveryAttempted:false};
    }
    execution.transition(projectKey,lane.id,{generation:member.generation,expectedState:'reserved',state:'running',verified:true});
