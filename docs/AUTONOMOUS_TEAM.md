@@ -77,3 +77,7 @@ The Console reuses employee details, project knowledge and AI Providers views fo
 ## Shared Instant knowledge onboarding (2026-12-19)
 
 Development policy revision 2 embeds the core Instant developer rules and a pinned Hero Skills reference (`hedydev/hero-skills`, `c60077e8c8f3f502a23ddc35eb8b3c6ba3d64ea1`, `ai-models/INSTANT_DEVELOPMENT.md`). Authenticated onboarding already includes this policy in its digest. Existing revision-1 acknowledgements are stale under the existing receipt gate; employees must obtain and acknowledge current onboarding. A reference is not evidence of reading the full guide. No new network fetch, permission grant or provider enforcement is implied. Source and regression assertions committed; Mac tests and live employee acceptance pending. Keep dispatch paused until provider acceptance.
+
+### Employee initial message builder
+
+`console/team-initial-message.mjs` builds a deterministic bounded employee introduction with identity, current policy rules and pinned knowledge link. It is a pure helper, not yet wired to provider creation. Authenticated onboarding remains mandatory; initial message grants no authority. Regression tests added in `test/team-initial-message.test.mjs`; native execution pending. ChatDock protocol documentation on `dev/session-manager-provider` confirms create/send routes but does not specify the full request body and durable idempotency contract; verify server implementation before wiring mutations. No provider calls or dispatch performed.
