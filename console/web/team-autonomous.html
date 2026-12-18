@@ -54,7 +54,7 @@
    <section data-panel="talent" hidden><div class="projects-head"><h2>职业人才库</h2><button id="newTalent">＋ 新建职业</button></div><p>职业模板可被多个项目使用，招聘后员工归属当前项目。</p><p id="talentStatus" role="status"></p><div id="talentCards" class="talent-grid"></div></section>
    <section data-panel="leader" hidden><div id="leaderIdentity"></div><div class="leader-thread"><p>尚未接通真实 Leader 会话。连接 ChatDock 并完成员工入职后即可沟通。</p></div><label>产品需求或工作指令<textarea id="leaderDraft" placeholder="输入你的需求，与 Leader 讨论…" disabled></textarea></label><button disabled>发送给 Leader</button></section>
    <section data-panel="overview" hidden><h2 id="currentName"></h2><p id="summary"></p><p id="schedulerState"></p>
-    <a href="#organization">团队组织 →</a>　<a href="#tasks">任务管理 →</a>
+    <div id="overviewMetrics" class="team-task-metrics"></div><div class="projects-head"><h3>当前工作</h3><a href="#leader">与 Leader 沟通 →</a></div><div id="overviewActive"></div><h3>需要关注</h3><div id="overviewAttention"></div><div class="actions"><a href="#people">项目团队 →</a>　<a href="#tasks">任务管理 →</a></div>
    </section>
    <section data-panel="runtime" hidden><div class="actions"><button id="start">启动调度</button><button id="stop">停止调度</button><button id="tick">执行一次调度</button></div></section>
    <p id="notice" hidden></p>
