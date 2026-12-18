@@ -133,6 +133,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   return {
    stores,authorizeCapability,
    async registerChatProject(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(!projectTypes.listProjects().some(p=>p.projectKey===projectKey))throw Error('project_not_registered');const existing=chatRegistry.listProjects().find(p=>p.project_key===projectKey);if(existing){if(existing.provider_project_id!==input.providerProjectId||existing.title_prefix!==input.projectName)throw Error('chat_project_mapping_conflict');return existing;}return chatRegistry.registerProject({...input,projectKey});},
+   async chatdockStatus(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const status=await adapters.chatdockStatus?.();return {configured:status?.configured===true,reachable:status?.reachable===true};},
    async getChatProject(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const p=chatRegistry.listProjects().find(p=>p.project_key===projectKey);return p?{providerProjectId:p.provider_project_id,projectName:p.title_prefix}:null;},
    async prepareEmployeeChat(projectKey,input){ensure();return chatEnrollment.prepare(projectKey,input);},
    async listEmployeeChats(projectKey){ensure();return chatEnrollment.list(projectKey);},
