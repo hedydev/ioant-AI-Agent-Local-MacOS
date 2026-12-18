@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createTeamToolRouter} from '../console/team-tool-router.mjs';
+import {createTeamDevelopmentTools} from '../integrations/chatgpt-openclaw/team-development-tools.mjs';
+test('shell tools are opt-in and use authenticated transport identity',async()=>{
+ const scope={projectKey:'p',memberId:'m',generation:1,dispatchId:'d',workspaceId:'w'};
+ const authorize=async(p)=>{if(p!=='trusted')throw Error('denied');};
+ const calls=[];
+ const shell={submit:async(p,a)=>{calls.push(a);return {state:'queued'};},result:async()=>({state:'succeeded'}),cancel:async()=>({state:'cancelled'})};
+ const router=createTeamToolRouter({authorize,shell});
+ const mcp=createTeamDevelopmentTools({router,resolvePrincipal:async c=>c?.identity});
+ assert.deepEqual(mcp.catalog().map(t=>t.name),['openclaw_team_shell_submit','openclaw_team_shell_result','openclaw_team_shell_cancel']);
+ assert.equal(createTeamToolRouter({authorize}).available().length,0);
+ const args={scope,id:'job',command:'npm test'};
+ await assert.rejects(mcp.call('openclaw_team_shell_submit',args,{}),/unverified/);
+ await assert.rejects(mcp.call('openclaw_team_shell_submit',args,{identity:'guest'}),/denied/);
+ await assert.rejects(mcp.call('openclaw_team_shell_submit',{...args,enforcement:true},{identity:'trusted'}),/invalid_team_tool_arguments/);
+ assert.equal(calls.length,0);
+ assert.deepEqual(await mcp.call('openclaw_team_shell_submit',args,{identity:'trusted'}),{state:'queued'});
+ assert.deepEqual(await mcp.call('openclaw_team_shell_result',{scope,id:'job'},{identity:'trusted'}),{state:'succeeded'});
+ assert.deepEqual(await mcp.call('openclaw_team_shell_cancel',{scope,id:'job'},{identity:'trusted'}),{state:'cancelled'});
+});
