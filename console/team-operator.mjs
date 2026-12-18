@@ -4,10 +4,12 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
  return async function execute(principal,request){
   if(!request||typeof request!=='object'||Array.isArray(request))throw new Error('invalid_operator_request');
   const {projectKey,action}=request;
-  if(['talentCatalog','saveTalent'].includes(action)){
-   const fields=action==='talentCatalog'?['action']:['action','template'];
+  if(['talentCatalog','saveTalent','teamTemplates','saveTeamTemplate'].includes(action)){
+   const fields=['talentCatalog','teamTemplates'].includes(action)?['action']:['action','template'];
    if(Object.keys(request).some(k=>!fields.includes(k)))throw Error('invalid_operator_action');
    if(!talentCatalog||typeof authorizeTalent!=='function'||await authorizeTalent(principal,{action})!==true)throw Error('operator_access_denied');
+   if(action==='teamTemplates')return {templates:talentCatalog.listTeams()};
+   if(action==='saveTeamTemplate')return talentCatalog.saveTeam(request.template);
    return action==='talentCatalog'?{templates:talentCatalog.list()}:talentCatalog.save(request.template);
   }
   if(action==='dashboard'){
