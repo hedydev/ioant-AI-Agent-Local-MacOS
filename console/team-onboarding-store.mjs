@@ -13,7 +13,7 @@ export function openTeamOnboardingStore(file){
   return get(info.projectKey,info.memberId,info.generation);
  },
  acknowledge(info,digest){
-  if(db.prepare('UPDATE onboarding_receipts SET ack_at=COALESCE(ack_at,?) WHERE project=? AND member=? AND generation=? AND digest=? AND profile_revision=? AND policy_revision=?').run(Date.now(),info.projectKey,info.memberId,info.generation,digest,info.profileRevision).changes!==1)throw Error('onboarding_receipt_stale');
+  if(db.prepare('UPDATE onboarding_receipts SET ack_at=COALESCE(ack_at,?) WHERE project=? AND member=? AND generation=? AND digest=? AND profile_revision=? AND policy_revision=?').run(Date.now(),info.projectKey,info.memberId,info.generation,digest,info.profileRevision,DEVELOPMENT_POLICY_REVISION).changes!==1)throw Error('onboarding_receipt_stale');
   return get(info.projectKey,info.memberId,info.generation);
  },
  ready(p,m,g,revision){const r=get(p,m,g);return !!r&&r.ack_at!==null&&r.profile_revision===revision&&r.policy_revision===DEVELOPMENT_POLICY_REVISION;},
