@@ -482,7 +482,7 @@ async function refreshDashboard(){
  alerts.replaceChildren()
  let issues=0
  for(const p of projects){
-  const items=[[p.attention?.recovery,'待核对异常','settings'],[p.attention?.staffing,'待审批招聘','organization'],[p.unavailable?1:0,'状态不可用','settings']]
+  const items=[[p.attention?.proposals,'待审批方案','leader'],[p.attention?.acceptance,'待验收报告','leader'],[p.attention?.reportWork,'待 Leader 汇报','leader'],[p.attention?.productBlocked,'需求执行异常','leader'],[p.attention?.recovery,'待核对异常','settings'],[p.attention?.staffing,'待审批招聘','organization'],[p.unavailable?1:0,'状态不可用','settings']]
   for(const [count,text,key] of items)if(count){
    issues+=count
    const b=node('button',label(p)+' · '+text+' '+count+' →')
