@@ -19,12 +19,16 @@ export function createTeamChatBridge({resolveSession,providers}={}){
    if(deliveryKey!==scope.dispatchId||typeof context?.digest!=='string'||!/^[a-f0-9]{64}$/.test(context.digest))throw new Error('bridge_delivery_invalid');
    const {session,provider}=await resolve(scope);
    if((await capability(session,provider)).mode!=='automatic')throw new Error('bridge_manual_delivery_required');
-   return provider.send({session,scope,context,deliveryKey});
+   const current=await resolve(scope);
+   if(current.session.sessionId!==session.sessionId||current.session.provider!==session.provider||current.provider!==provider)throw Error('bridge_session_changed');
+   return provider.send({session:current.session,scope,context,deliveryKey});
   },
   async verifyAck(scope,receipt){
    const {session,provider}=await resolve(scope);
    if(typeof provider?.verifyReceipt!=='function'||receipt?.deliveryKey!==scope.dispatchId||receipt?.sessionId!==session.sessionId||receipt?.generation!==scope.generation)return false;
-   return await provider.verifyReceipt({session,scope,receipt})===true;
+   if(await provider.verifyReceipt({session,scope,receipt})!==true)return false;
+   const current=await resolve(scope);
+   return current.session.sessionId===session.sessionId&&current.session.provider===session.provider&&current.provider===provider;
   }
  };
 }
