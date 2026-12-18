@@ -1,3 +1,5 @@
+import {openTeamCapabilityGrants} from './team-capability-grants.mjs';
+import {createTeamCapabilityPolicy} from './team-capability-policy.mjs';
 import {openTeamLogicalEnvironment} from './team-logical-environment.mjs';
 import {openTeamSkillRegistry} from './team-skill-registry.mjs';
 import {loadTeamRoleSkills} from './team-skill-loader.mjs';
@@ -33,7 +35,9 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const roleProfiles=open(openTeamRoleProfiles,'role-profiles',{hasRole:projectTypes.hasRole});
   const skills=open(openTeamSkillRegistry,'skills');
   const logical=open(openTeamLogicalEnvironment,'logical-environments');
-  const stores={logical,skills,roleProfiles,projectTypes,members,tasks,dispatches,events,workspaces,reviews};
+  const grants=open(openTeamCapabilityGrants,'capability-grants');
+  const authorizeCapability=createTeamCapabilityPolicy({members,profiles:roleProfiles,resolveGrants:(_principal,lease)=>grants.resolve(lease)});
+  const stores={grants,logical,skills,roleProfiles,projectTypes,members,tasks,dispatches,events,workspaces,reviews};
   const bridge=createTeamChatBridge({providers,resolveSession:s=>adapters.resolveSession(s,stores)});
   const memberLease=createTeamMemberLease({members,tasks,dispatches});
   mkdirSync(workspaceRoot,{recursive:true,mode:0o700});
@@ -81,8 +85,9 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const active=new Set();let closed=false;
   const ensure=()=>{if(closed)throw new Error('team_service_closed');};
   return {
-   stores,
+   stores,authorizeCapability,
    async registerProjectType(projectKey,type){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(members.list(projectKey).length||tasks.list(projectKey).length)throw Error('project_type_requires_empty_project');return projectTypes.registerProject(projectKey,type);},
+   async saveCapabilityGrant(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return grants.save(projectKey,input);},
    async registerSkill(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return skills.register({...input,projectKey});},
    async approveSkill(projectKey,{id,version}){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();skills.approve(projectKey,id,version);return {id,version,approved:true};},
    async saveRoleProfile(projectKey,role,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return roleProfiles.save(projectKey,role,input);},
