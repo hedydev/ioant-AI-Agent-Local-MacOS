@@ -94,3 +94,19 @@ progress::-webkit-progress-value{background:var(--accent)}
 .autonomous #talentEditor{display:grid;gap:12px}.autonomous #talentEditor[hidden]{display:none}
 .autonomous #talentEditor label{display:grid;gap:5px}
 .autonomous .talent-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+
+/* Team workspace and task overview */
+.autonomous .team-task-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
+.autonomous .team-metric{display:grid;gap:8px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:16px}
+.autonomous .team-metric strong{font-size:28px;font-variant-numeric:tabular-nums}
+.autonomous .team-task-card{border-color:var(--line);padding:16px;background:var(--panel)}
+.autonomous .team-task-card summary{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.autonomous .team-task-owner,#leaderIdentity{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.autonomous .team-task-owner{margin-top:14px}
+.autonomous .team-task-owner .employee-avatar{width:32px!important;height:32px!important}
+.autonomous .team-task-owner svg{width:20px;height:20px}
+.autonomous .team-tabs{display:flex;gap:8px;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:16px}
+.autonomous .leader-thread{min-height:280px;display:grid;place-items:center;text-align:center;color:var(--muted);border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-top:18px;padding:24px}
+.autonomous #leaderDraft{min-height:90px;resize:vertical}
+.autonomous [data-panel=people] .projects-head,.autonomous [data-panel=tasks] .projects-head{margin-top:0}
+@media(max-width:650px){.autonomous .team-task-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.autonomous .leader-thread{min-height:180px}}
