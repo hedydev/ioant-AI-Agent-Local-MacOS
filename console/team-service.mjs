@@ -1,3 +1,5 @@
+import {openTeamSkillRegistry} from './team-skill-registry.mjs';
+import {loadTeamRoleSkills} from './team-skill-loader.mjs';
 import {openTeamRoleProfiles} from './team-role-profile.mjs';
 import {openTeamProjectTypes} from './team-project-types.mjs';
 import {mkdirSync} from 'node:fs';
@@ -28,13 +30,14 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const projectTypes=open(openTeamProjectTypes,'project-types');
   const members=open(openTeamMembers,'members',{hasRole:projectTypes.hasRole}),tasks=open(openTeamTaskPlan,'tasks',{hasRole:projectTypes.hasRole}),dispatches=open(openTeamDispatchStore,'dispatches'),events=open(openTeamEvents,'events'),workspaces=open(openTeamWorkspaces,'workspaces',{workspaceRoot}),reviews=open(openTeamReview,'reviews');
   const roleProfiles=open(openTeamRoleProfiles,'role-profiles',{hasRole:projectTypes.hasRole});
-  const stores={roleProfiles,projectTypes,members,tasks,dispatches,events,workspaces,reviews};
+  const skills=open(openTeamSkillRegistry,'skills');
+  const stores={skills,roleProfiles,projectTypes,members,tasks,dispatches,events,workspaces,reviews};
   const bridge=createTeamChatBridge({providers,resolveSession:s=>adapters.resolveSession(s,stores)});
   const memberLease=createTeamMemberLease({members,tasks,dispatches});
   mkdirSync(workspaceRoot,{recursive:true,mode:0o700});
   const git=createWorkspaceGit({workspaceRoot,resolveRepository:p=>adapters.resolveRepository(p,stores)});
   const workspaceLease=createTeamWorkspaceLease({workspaces,git,resolveBase:s=>adapters.resolveBase(s,stores),verifyMember:s=>memberLease.verify(s)});
-  const dispatcher=createTeamDispatcher({dispatches,acquireLeases:async s=>{memberLease.acquire(s);const workspace=await workspaceLease.acquire(s);const grants=await adapters.acquireLeases(s,stores,workspace);return {workspace,grants};},verifyLeases:async(s,l)=>memberLease.verify(s)&&await workspaceLease.verify(s,l.workspace)&&await adapters.verifyLeases(s,l.grants,stores,l.workspace)===true,buildContext:(s,l)=>adapters.buildContext(s,l,stores),send:v=>bridge.send(v),verifyAck:(s,r)=>bridge.verifyAck(s,r)});
+  const dispatcher=createTeamDispatcher({dispatches,acquireLeases:async s=>{memberLease.acquire(s);const workspace=await workspaceLease.acquire(s);const grants=await adapters.acquireLeases(s,stores,workspace);return {workspace,grants};},verifyLeases:async(s,l)=>memberLease.verify(s)&&await workspaceLease.verify(s,l.workspace)&&await adapters.verifyLeases(s,l.grants,stores,l.workspace)===true,buildContext:async(s,l)=>{const member=members.get(s.projectKey,s.memberId);const profile=roleProfiles.get(s.projectKey,member.role);const roleSkills=profile?await loadTeamRoleSkills({profile,projectKey:s.projectKey,role:member.role,resolveSkill:skills.resolve}):[];if(profile&&roleProfiles.get(s.projectKey,member.role)?.revision!==profile.revision)throw Error('stale_role_profile');return adapters.buildContext(s,l,stores,{projectType:projectTypes.typeOf(s.projectKey),roleProfile:profile,roleSkills});},send:v=>bridge.send(v),verifyAck:(s,r)=>bridge.verifyAck(s,r)});
   const settlement=createTeamSettlement({dispatches,tasks,withSettlementLock:(p,id,fn)=>adapters.withSettlementLock(p,id,fn),verifyAcceptance:(s,t)=>adapters.verifyAcceptance(s,t,stores),freezeWorkspace:async s=>{
    const w=workspaces.list(s.projectKey).find(r=>r.dispatch_id===s.dispatchId);
    if(!w||w.task_id!==s.taskId||w.member_id!==s.memberId||w.generation!==s.generation||!['active','frozen'].includes(w.state))return false;
@@ -74,6 +77,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   return {
    stores,
    async registerProjectType(projectKey,type){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(members.list(projectKey).length||tasks.list(projectKey).length)throw Error('project_type_requires_empty_project');return projectTypes.registerProject(projectKey,type);},
+   async registerSkill(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return skills.register({...input,projectKey});},
+   async approveSkill(projectKey,{id,version}){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();skills.approve(projectKey,id,version);return {id,version,approved:true};},
    async saveRoleProfile(projectKey,role,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return roleProfiles.save(projectKey,role,input);},
    async registerRole(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return projectTypes.registerRole(projectKey,input);},
    async createMember(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();const {session_key,...member}=members.create(projectKey,input);return member;},
