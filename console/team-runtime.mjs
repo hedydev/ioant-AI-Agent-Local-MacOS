@@ -15,6 +15,7 @@ export function createTeamRuntime({snapshot,bridge,dispatcher,events,intervalMs=
     if(loops.get(projectKey)?.stopping)break;
     try{
      const availability=await bridge.availability(assignment);
+     if(loops.get(projectKey)?.stopping)break;
      if(availability.mode!=='automatic'){
       events.publish({projectKey,eventKey:'manual:'+assignment.taskId+':'+assignment.taskRevision+':'+assignment.memberId+':'+assignment.generation,type:'dispatch.manual_required',payload:{...assignment,reason:availability.reason}});
       results.push({taskId:assignment.taskId,state:'manual_required'});continue;
