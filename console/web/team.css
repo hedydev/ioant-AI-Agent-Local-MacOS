@@ -85,3 +85,5 @@ progress::-webkit-progress-value{background:var(--accent)}
 }
 
 .autonomous .talent-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin:16px 0}.autonomous .talent-card{display:flex;flex-direction:column;align-items:flex-start;gap:9px;border:1px solid #8883;border-radius:12px;padding:18px;background:transparent}.autonomous .talent-card>.nav-icon{width:28px;height:28px}.autonomous .talent-card small{opacity:.7}.autonomous .talent-card p{margin:0;line-height:1.6}.autonomous details{margin-top:16px;padding:12px;border:1px solid #8883;border-radius:10px}.autonomous summary{cursor:pointer;font-weight:600}
+
+.autonomous dialog{width:min(780px,92vw);max-height:85vh;overflow:auto;border:1px solid #8885;border-radius:16px;padding:24px;background:var(--surface,var(--card,#fff));color:inherit}.autonomous[data-theme=dark] dialog{background:#20242b;color:#e5e7eb}.autonomous dialog::backdrop{background:#0007}.autonomous .hire-controls{display:flex;align-items:center;gap:14px;margin-top:auto}.autonomous .hire-controls button{min-width:36px}.autonomous #hireTotal{font-weight:600}
