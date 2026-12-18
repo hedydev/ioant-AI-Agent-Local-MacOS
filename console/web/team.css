@@ -116,3 +116,5 @@ progress::-webkit-progress-value{background:var(--accent)}
 .autonomous .employee-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;width:100%}.autonomous .employee-actions button{flex:1;font-size:12px;padding:8px}.autonomous .employee-current-task{color:var(--muted);overflow-wrap:anywhere;min-height:2.8em}.autonomous #members .talent-card{min-width:0}.autonomous #members .talent-card strong{overflow-wrap:anywhere}
 
 .autonomous .team-message-row{display:flex;align-items:center;gap:12px;border:0;border-bottom:1px solid var(--line);padding:12px 0;border-radius:0}.autonomous .team-message-row>div{flex:1;display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}.autonomous .team-message-row .employee-avatar{flex:none}.autonomous .team-message-row small{color:var(--muted)}
+
+.autonomous #overviewActive article,.autonomous #overviewAttention article{padding:12px 0;border:0;border-bottom:1px solid var(--line);border-radius:0}.autonomous #overviewAttention{margin-bottom:18px}
