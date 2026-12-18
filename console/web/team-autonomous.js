@@ -209,18 +209,21 @@ function renderEmployeeChat(body,m){
  void load();
 }
 const taskLabels={ready:'待处理',assigned:'已分配',running:'进行中',review:'待验收',completed:'已完成',blocked:'阻塞',cancelled:'已取消'};
+$('#taskSearch').oninput=$('#taskState').onchange=()=>{if(board)renderTaskBoard(board);};
 function renderTaskBoard(b){
  const metrics=$('#taskMetrics'),root=$('#tasks');metrics.replaceChildren();root.replaceChildren();
  for(const [label,states] of [['待处理',['ready','assigned']],['进行中',['running']],['待验收',['review']],['已完成',['completed']]]){
   const card=node('article',undefined,'team-metric');card.append(node('small',label),node('strong',String(b.tasks.filter(t=>states.includes(t.state)).length)));metrics.append(card);
  }
- for(const t of b.tasks){
-  const card=node('details',undefined,'team-task-card'),head=node('summary'),owner=b.members.find(m=>m.task_id===t.id);
+ const query=$('#taskSearch').value.trim().toLowerCase(),state=$('#taskState').value;
+ const filtered=b.tasks.filter(t=>(!state||t.state===state)&&(!query||t.title.toLowerCase().includes(query))).sort((a,b)=>b.priority-a.priority||b.createdAt-a.createdAt);
+ for(const t of filtered){
+  const card=node('details',undefined,'team-task-card'),head=node('summary'),owner=b.members.find(m=>m.id===t.memberId||m.task_id===t.id);
   head.append(node('strong',t.title),node('span',taskLabels[t.state]??t.state,'pill'));card.append(head);
   const line=node('div',undefined,'team-task-owner');if(owner)line.append(employeeAvatar(owner.role),node('span',owner.name));else line.append(node('small','暂无当前负责人'));
-  card.append(line,node('p','需求：'+(t.requirements??'暂无')),node('p','验收标准：'+(Array.isArray(t.acceptance)?t.acceptance.join('；'):'暂无')),node('small','版本 '+t.revision));root.append(card);
+  card.append(line,node('p','需求：'+(t.requirements??'暂无')),node('p','验收标准：'+(Array.isArray(t.acceptance)?t.acceptance.join('；'):'暂无')),node('p','依赖任务：'+((t.dependencies??[]).map(id=>{const d=b.tasks.find(x=>x.id===id);return d?d.title+'（'+(taskLabels[d.state]??d.state)+'）':id;}).join('；')||'无')),node('small','优先级 '+(t.priority??0)+' · 版本 '+t.revision+' · '+new Date(t.updatedAt??t.createdAt).toLocaleString()));if(t.evidenceId)card.append(node('p','验收凭证：'+t.evidenceId));root.append(card);
  }
- if(!root.childElementCount)root.append(node('p','暂无任务。请先与 Leader 沟通项目目标。'));
+ if(!root.childElementCount)root.append(node('p',b.tasks.length?'没有符合筛选条件的任务':'暂无任务。请先与 Leader 沟通项目目标。'));
 }
 function renderOrganization(b){
  const root=$('#organization');root.replaceChildren();
@@ -369,7 +372,7 @@ function clearProject(){
  board=null;boardProject=null;selectedTeamMember=null;hireCounts.clear();pendingHire=[];$('#hireDetails').close();$('#employeeDetail').close();
  for(const panel of panels.filter(p=>!['dashboard','talent'].includes(p.dataset.panel))){
   for(const el of panel.querySelectorAll('input,textarea'))el.value=el.id==='type'?'development':''
-  for(const el of panel.querySelectorAll('select'))if(el.id!=='grantKind')el.replaceChildren()
+  for(const el of panel.querySelectorAll('select'))if(!['grantKind','taskState'].includes(el.id))el.replaceChildren();else if(el.id==='taskState')el.value=''
   for(const el of panel.querySelectorAll('div[id],p[id],h2[id]'))el.replaceChildren()
  }
 }
