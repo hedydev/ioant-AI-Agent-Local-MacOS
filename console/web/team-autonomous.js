@@ -278,6 +278,8 @@ function renderProductRequests(b){
   const pending=q?.pending.find(x=>x.id===r.id&&x.revision===r.revision);
   if(pending){const labels={pending:'待投递',reserved:'已预约响应通道',running:'正在处理，等待完成确认',uncertain:'投递结果不确定，禁止自动重发',settled:'响应已结束，尚未提交方案',cancelled:'发送前取消，待恢复'};card.append(node('small',labels[pending.deliveryState]??'未知状态'));if(pending.executionId)card.append(node('small','执行记录：'+pending.executionId));}
   if(r.proposal)card.append(node('strong','Leader 方案'),node('p',r.proposal));
+  const progress=b.productProgress?.find(p=>p.requestId===r.id&&p.revision===r.revision);
+  if(progress&&r.state==='approved'){const labels={no_task_plan:'无任务计划',activation_pending:'等待任务创建',tasks_completed:'关联任务已完成（不代表已部署）',attention_required:'需要处理阻塞或取消任务',in_progress:'执行中'};card.append(node('strong',labels[progress.state]??progress.state),node('p','完成 '+progress.counts.completed+' / '+progress.planned+' · 审查 '+progress.counts.review+' · 阻塞 '+progress.counts.blocked));for(const t of progress.tasks)card.append(node('small',t.title+' · '+t.state+(t.evidenceId?' · 验收证据 '+t.evidenceId:'')));}
   if(r.task_plan){
    const plans=JSON.parse(r.task_plan);
    const list=node('ol');for(const p of plans)list.append(node('li',p.title+' · '+(p.requiredRole??'developer')));card.append(node('strong','任务计划'),list);
