@@ -215,7 +215,7 @@ function renderEmployeeChat(body,m){
    if(configured){projectUrl.value='https://chatgpt.com/g/'+configured.providerProjectId;prefix.value=configured.projectName;projectUrl.disabled=prefix.disabled=configure.disabled=true;summary.textContent='项目 ChatGPT 已关联';mappingStatus.textContent='当前关联已锁定，避免员工会话跨项目。';}
    else{mapping.open=true;mappingStatus.textContent='请先关联项目，再登记员工会话。';}
    const row=rows.find(c=>c.memberId===m.id&&c.generation===(m.state==='unbound'?m.generation+1:m.generation));
-   status.textContent=row?row.desiredTitle+' · '+(row.state==='pending_verification'?'待身份验证':row.state):'尚未登记会话';
+   status.textContent=row?row.desiredTitle+' · '+(row.state==='pending_verification'?(row.verifiedAt?'曾通过会话核查 · 尚未入职':'待身份验证'):row.state):'尚未登记会话';
    enrolled=row??null;verification.hidden=!row||m.state!=='unbound';if(!verification.hidden)await refreshProfiles.onclick();
    save.disabled=!configured||!!row||m.state!=='unbound';url.disabled=!configured||!!row;
   }catch(e){if(current())status.textContent='查询失败：'+e.message;}
