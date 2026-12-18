@@ -166,6 +166,30 @@ function employeeAvatar(role){
  }
  avatar.append(svg);return avatar;
 }
+function renderEmployeeChat(body,m){
+ const projectKey=boardProject,section=node('section'),status=node('p','正在查询会话…'),url=node('input'),save=node('button','登记已有会话');
+ section.append(node('h3','AI 会话'),status);
+ url.type='url';url.placeholder='https://chatgpt.com/g/…/c/…';url.setAttribute('aria-label','员工 ChatGPT 会话链接');
+ save.type='button';save.disabled=true;
+ if(m.state==='unbound'){section.append(url,save,node('small','登记不代表身份验证或入职。自动分配尚未启用。'));}
+ body.append(section);
+ const current=()=>boardProject===projectKey&&$('#project').value===projectKey&&section.isConnected;
+ async function load(){
+  try{
+   const rows=await api('listEmployeeChats');if(!current())return;
+   const row=rows.find(c=>c.memberId===m.id&&c.generation===(m.state==='unbound'?m.generation+1:m.generation));
+   status.textContent=row?row.desiredTitle+' · '+(row.state==='pending_verification'?'待身份验证':row.state):'尚未登记会话';
+   save.disabled=!!row||m.state!=='unbound';url.disabled=!!row;
+  }catch(e){if(current())status.textContent='查询失败：'+e.message;}
+ }
+ save.onclick=async()=>{
+  if(!current()||busy||save.disabled)return;
+  save.disabled=true;
+  try{const result=await api('prepareEmployeeChat',{memberId:m.id,url:url.value.trim(),expectedGeneration:m.generation});if(current()){status.textContent=result.desiredTitle+' · 待身份验证';url.disabled=true;}}
+  catch(e){if(current()){status.textContent='登记失败：'+e.message;save.disabled=false;}}
+ };
+ void load();
+}
 function renderMembers(b){
  const root=$('#members');root.className='talent-grid';root.replaceChildren();
  for(const m of b.members??[]){
@@ -176,6 +200,7 @@ function renderMembers(b){
    if(busy)return;$('#employeeDetailTitle').textContent=m.name;
    const body=$('#employeeDetailBody'),profile=b.roleProfiles?.find(p=>p.role===m.role);
    body.replaceChildren(employeeAvatar(m.role),node('p','职业：'+roleLabel),node('p','状态：'+(memberState[m.state]??m.state)),node('p','职责：'+(profile?.responsibilities??'未配置')),node('p','Skills：'+((profile?.skills??[]).join('、')||'未配置')),node('p','当前任务：'+(b.tasks?.find(t=>t.id===m.task_id)?.title??'暂无')));
+   renderEmployeeChat(body,m);
    $('#employeeDetail').showModal();
   };card.append(detail);root.append(card);
  }
