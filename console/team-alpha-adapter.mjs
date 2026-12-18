@@ -1,3 +1,4 @@
+import {createChatDockClient} from './team-chatdock-client.mjs';
 import {readFileSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
 export async function createTeamConfiguration(){
@@ -7,11 +8,13 @@ export async function createTeamConfiguration(){
  if(!Array.isArray(raw.projects))throw Error('invalid_project_catalog');
  const projects=new Map(raw.projects.map(p=>[p.projectKey,p]));
  const allowed=p=>projects.has(p);
+ const token=process.env.OPENCLAW_CHATDOCK_PROVIDER_TOKEN;
+ const chatdock=token?createChatDockClient({token,baseUrl:process.env.OPENCLAW_CHATDOCK_URL??'http://127.0.0.1:38473'}):null;
  const denied=async()=>{throw Error('alpha_execution_disabled');};
  return {dataRoot:join(root,'team-data'),workspaceRoot:join(root,'team-workspaces'),providers:new Map(),
   authorizeTalent:async principal=>principal?.kind==='local-console',
   authorizeOperator:async(principal,{projectKey,action})=>principal?.kind==='local-console'&&allowed(projectKey)&&!['start','tick','bindMember','reconcile','reconcileResponse','reconcileMessageResponse'].includes(action),
-  adapters:{policy:async p=>({authorized:allowed(p),paused:true,requireV1Readiness:true,requireOnboarding:true}),resolveSession:async()=>null,resolveRepository:denied,resolveBase:denied,acquireLeases:denied,verifyLeases:async()=>false,buildContext:denied,health:async()=>[],verifyTaskEvidence:async()=>false,withSettlementLock:denied,verifyAcceptance:async()=>false,revokeTaskAccess:async()=>false},
+  adapters:{chatdockStatus:async()=>{if(!chatdock)return {configured:false,reachable:false};try{await chatdock.runtime();return {configured:true,reachable:true};}catch{return {configured:true,reachable:false};}},policy:async p=>({authorized:allowed(p),paused:true,requireV1Readiness:true,requireOnboarding:true}),resolveSession:async()=>null,resolveRepository:denied,resolveBase:denied,acquireLeases:denied,verifyLeases:async()=>false,buildContext:denied,health:async()=>[],verifyTaskEvidence:async()=>false,withSettlementLock:denied,verifyAcceptance:async()=>false,revokeTaskAccess:async()=>false},
   initialProjects:[...projects.values()]
  };
 }
