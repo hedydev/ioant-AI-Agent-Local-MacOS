@@ -74,3 +74,62 @@ test('service dispatches a reserved task into an isolated real Git workspace',as
   assert.equal(service.stores.tasks.get(projectKey,next.id).state,'assigned');
  }finally{if(service)await service.close();rmSync(root,{recursive:true,force:true});}
 });
+
+test('creation reconciliation is scoped, durable and prepares a real registry proposal without binding',async()=>{
+ const root=realpathSync(mkdtempSync(join(tmpdir(),'team-creation-service-')));
+ const projectKey='fixture',projectId='g-p-'+'a'.repeat(32),conversationId='11111111-2222-3333-4444-555555555555';
+ let authorized=true,complete=false,visible=true,calls=0,revokedDuringRead=false,service;
+ const denied=async()=>{throw Error('unexpected_execution');};
+ const creationClient={
+  jobByRequest:async(accountId,requestId)=>{calls++;return {job:{id:'job',accountId,requestId,projectId,conversationId,status:complete?'complete':'uncertain',projectVerified:true,submitted:true,completionVerified:complete,userMessageId:'u',assistantMessageId:'v'}};},
+  runtime:async()=>({protocolVersion:13,providerApiVersion:'1.1',ready:true}),
+  accounts:async()=>({accounts:[{id:'a',profileId:'a',authorized:true,state:'ready'}]}),
+  projects:async()=>({projects:[{id:projectId}]}),
+  projectConversations:async()=>{if(revokedDuringRead)authorized=false;return {projectId,conversations:visible?[{id:conversationId,projectId}]:[],cursor:null};}
+ };
+ const options={dataRoot:join(root,'data'),workspaceRoot:join(root,'workspaces'),providers:new Map(),adapters:{
+  creationClient,policy:async p=>({authorized:authorized&&p===projectKey,paused:true}),
+  resolveSession:denied,resolveRepository:denied,resolveBase:denied,acquireLeases:denied,verifyLeases:denied,buildContext:denied,health:async()=>[],verifyTaskEvidence:denied,withSettlementLock:denied,verifyAcceptance:denied,revokeTaskAccess:denied
+ }};
+ try{
+  service=openTeamService(options);
+  await service.registerProjectType(projectKey,'development');
+  await service.registerChatProject(projectKey,{alias:'fixture',providerProjectId:projectId,projectName:'Fixture'});
+  const member=await service.createMember(projectKey,{name:'Developer'});
+  const other=await service.createMember(projectKey,{name:'Other'});
+  const store=service.stores.chatCreations;
+  const bad=store.reserve({projectKey,memberId:other.id,generation:1,accountId:'a',projectId:'wrong',payloadDigest:'a'.repeat(64)});
+  await assert.rejects(service.reconcileEmployeeChatCreation(projectKey,bad.request_id),/creation_scope_not_authorized/);
+  const row=store.reserve({projectKey,memberId:member.id,generation:1,accountId:'a',projectId,payloadDigest:'a'.repeat(64)});
+  const id=row.request_id;
+  store.transition(projectKey,id,{expectedState:'reserved',state:'submitting',verified:true});
+  await assert.rejects(service.reconcileEmployeeChatCreation('other',id),/project_not_authorized/);
+  assert.equal(calls,0);
+  await assert.rejects(service.prepareCreatedEmployeeChat(projectKey,id),/creation_not_verified/);
+  assert.equal((await service.reconcileEmployeeChatCreation(projectKey,id)).state,'submitting');
+  complete=true;visible=false;
+  assert.equal((await service.reconcileEmployeeChatCreation(projectKey,id)).state,'submitting');
+  visible=true;revokedDuringRead=true;
+  await assert.rejects(service.reconcileEmployeeChatCreation(projectKey,id),/creation_scope_not_authorized/);
+  assert.equal(store.get(projectKey,id).state,'submitting');
+  authorized=true;revokedDuringRead=false;
+  const recovered=await service.reconcileEmployeeChatCreation(projectKey,id);
+  assert.equal(recovered.state,'complete');
+  assert.equal(Object.hasOwn(recovered,'account_id'),false);
+  assert.equal(Object.hasOwn(recovered,'conversation_id'),false);
+  await service.close();service=openTeamService(options);
+  assert.equal((await service.reconcileEmployeeChatCreation(projectKey,id)).state,'complete');
+  assert.equal(calls,4);
+  assert.equal((await service.listEmployeeChatCreations(projectKey)).find(r=>r.requestId===id).state,'complete');
+  visible=false;await assert.rejects(service.prepareCreatedEmployeeChat(projectKey,id),/creation_membership_unverified/);
+  visible=true;
+  const proposal=await service.prepareCreatedEmployeeChat(projectKey,id);
+  assert.equal(proposal.url,'https://chatgpt.com/g/'+projectId+'/c/'+conversationId);
+  assert.equal(proposal.state,'pending_verification');
+  assert.equal(proposal.authorizationVerified,false);
+  assert.deepEqual(await service.prepareCreatedEmployeeChat(projectKey,id),proposal);
+  assert.equal((await service.listEmployeeChats(projectKey)).length,1);
+  assert.equal(service.stores.members.get(projectKey,member.id).state,'unbound');
+  assert.equal(service.stores.members.get(projectKey,member.id).session_key,null);
+ }finally{if(service)await service.close();rmSync(root,{recursive:true,force:true});}
+});
