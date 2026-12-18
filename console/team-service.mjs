@@ -1,3 +1,4 @@
+import {openTeamLogicalEnvironment} from './team-logical-environment.mjs';
 import {openTeamSkillRegistry} from './team-skill-registry.mjs';
 import {loadTeamRoleSkills} from './team-skill-loader.mjs';
 import {openTeamRoleProfiles} from './team-role-profile.mjs';
@@ -31,14 +32,19 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const members=open(openTeamMembers,'members',{hasRole:projectTypes.hasRole}),tasks=open(openTeamTaskPlan,'tasks',{hasRole:projectTypes.hasRole}),dispatches=open(openTeamDispatchStore,'dispatches'),events=open(openTeamEvents,'events'),workspaces=open(openTeamWorkspaces,'workspaces',{workspaceRoot}),reviews=open(openTeamReview,'reviews');
   const roleProfiles=open(openTeamRoleProfiles,'role-profiles',{hasRole:projectTypes.hasRole});
   const skills=open(openTeamSkillRegistry,'skills');
-  const stores={skills,roleProfiles,projectTypes,members,tasks,dispatches,events,workspaces,reviews};
+  const logical=open(openTeamLogicalEnvironment,'logical-environments');
+  const stores={logical,skills,roleProfiles,projectTypes,members,tasks,dispatches,events,workspaces,reviews};
   const bridge=createTeamChatBridge({providers,resolveSession:s=>adapters.resolveSession(s,stores)});
   const memberLease=createTeamMemberLease({members,tasks,dispatches});
   mkdirSync(workspaceRoot,{recursive:true,mode:0o700});
   const git=createWorkspaceGit({workspaceRoot,resolveRepository:p=>adapters.resolveRepository(p,stores)});
   const workspaceLease=createTeamWorkspaceLease({workspaces,git,resolveBase:s=>adapters.resolveBase(s,stores),verifyMember:s=>memberLease.verify(s)});
-  const dispatcher=createTeamDispatcher({dispatches,acquireLeases:async s=>{memberLease.acquire(s);const workspace=await workspaceLease.acquire(s);const grants=await adapters.acquireLeases(s,stores,workspace);return {workspace,grants};},verifyLeases:async(s,l)=>memberLease.verify(s)&&await workspaceLease.verify(s,l.workspace)&&await adapters.verifyLeases(s,l.grants,stores,l.workspace)===true,buildContext:async(s,l)=>{const member=members.get(s.projectKey,s.memberId);const profile=roleProfiles.get(s.projectKey,member.role);const roleSkills=profile?await loadTeamRoleSkills({profile,projectKey:s.projectKey,role:member.role,resolveSkill:skills.resolve}):[];if(profile&&roleProfiles.get(s.projectKey,member.role)?.revision!==profile.revision)throw Error('stale_role_profile');return adapters.buildContext(s,l,stores,{projectType:projectTypes.typeOf(s.projectKey),roleProfile:profile,roleSkills});},send:v=>bridge.send(v),verifyAck:(s,r)=>bridge.verifyAck(s,r)});
+  const isLogical=s=>projectTypes.typeOf(s.projectKey)!=='development';
+  const acquireEnvironment=async s=>{if(!isLogical(s))return workspaceLease.acquire(s);if(adapters.supportsLogicalEnvironment!==true)throw Error('logical_environment_disabled');return {...logical.acquire(s),kind:'logical'};};
+  const verifyEnvironment=async(s,p)=>isLogical(s)?adapters.supportsLogicalEnvironment===true&&p?.kind==='logical'&&logical.verify(s,p):workspaceLease.verify(s,p);
+  const dispatcher=createTeamDispatcher({dispatches,acquireLeases:async s=>{memberLease.acquire(s);const workspace=await acquireEnvironment(s);const grants=await adapters.acquireLeases(s,stores,workspace);return {workspace,grants};},verifyLeases:async(s,l)=>memberLease.verify(s)&&await verifyEnvironment(s,l.workspace)&&await adapters.verifyLeases(s,l.grants,stores,l.workspace)===true,buildContext:async(s,l)=>{const member=members.get(s.projectKey,s.memberId);const profile=roleProfiles.get(s.projectKey,member.role);const roleSkills=profile?await loadTeamRoleSkills({profile,projectKey:s.projectKey,role:member.role,resolveSkill:skills.resolve}):[];if(profile&&roleProfiles.get(s.projectKey,member.role)?.revision!==profile.revision)throw Error('stale_role_profile');return adapters.buildContext(s,l,stores,{projectType:projectTypes.typeOf(s.projectKey),roleProfile:profile,roleSkills});},send:v=>bridge.send(v),verifyAck:(s,r)=>bridge.verifyAck(s,r)});
   const settlement=createTeamSettlement({dispatches,tasks,withSettlementLock:(p,id,fn)=>adapters.withSettlementLock(p,id,fn),verifyAcceptance:(s,t)=>adapters.verifyAcceptance(s,t,stores),freezeWorkspace:async s=>{
+   if(isLogical(s))return logical.freeze(s);
    const w=workspaces.list(s.projectKey).find(r=>r.dispatch_id===s.dispatchId);
    if(!w||w.task_id!==s.taskId||w.member_id!==s.memberId||w.generation!==s.generation||!['active','frozen'].includes(w.state))return false;
    const proof=await git.inspect(w);
@@ -64,7 +70,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const consumer=createTeamEventConsumer({events,handlers});
   const snapshot=async projectKey=>{
    const policy=await adapters.policy(projectKey);
-   if(policy?.authorized!==true||projectTypes.typeOf(projectKey)!=='development')return {paused:true};
+   if(policy?.authorized!==true||(projectTypes.typeOf(projectKey)!=='development'&&adapters.supportsLogicalEnvironment!==true))return {paused:true};
    const consumed=await consumer.drain(projectKey);
    if(consumed.blocked!==null||consumed.hasMore===true)return {paused:true};
    // An interrupted send or partially acquired reservation needs explicit reconciliation.
