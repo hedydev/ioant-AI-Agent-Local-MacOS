@@ -3,11 +3,12 @@ const definitions={
  source_list:['expectedCommit','offset','limit'],
  source_read:['path','expectedCommit','offset','limit'],
  source_search:['query','expectedCommit','paths','limit'],
- source_patch:['path','expectedCommit','expectedDigest','before','after']
+ source_patch:['path','expectedCommit','expectedDigest','before','after'],
+ workspace_status:[],git_commit:['expectedCommit','paths','message']
 };
-export function createTeamToolRouter({list,source,patch,authorize}={}){
+export function createTeamToolRouter({list,source,patch,authorize,workspaceStatus,commit}={}){
  if(typeof authorize!=='function')throw Error('team_tool_authorizer_required');
- const handlers={source_list:list,source_read:source?.read,source_search:source?.search,source_patch:patch};
+ const handlers={source_list:list,source_read:source?.read,source_search:source?.search,source_patch:patch,workspace_status:workspaceStatus,git_commit:commit};
  return {
   available(){return Object.keys(definitions).filter(k=>typeof handlers[k]==='function');},
   async execute(principal,name,args){
