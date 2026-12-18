@@ -1,3 +1,4 @@
+import {createTeamMessageScheduler} from './team-message-scheduler.mjs';
 import {createTeamMessageDelivery} from './team-message-delivery.mjs';
 import {openEmployeeExecution} from './team-employee-execution.mjs';
 import {createTeamTaskResponse} from './team-task-response.mjs';
@@ -56,6 +57,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const taskResponse=createTeamTaskResponse({execution,send:v=>bridge.send(v),verifyCompletion:(lane,receipt)=>responseEnabled?adapters.verifyResponseCompletion(lane,receipt,stores):false});
   const messageEnabled=responseEnabled&&['resolveMessageRecipient','sendEmployeeMessage','verifyMessageDelivery'].every(k=>typeof adapters[k]==='function');
   const messageDelivery=messageEnabled?createTeamMessageDelivery({execution,resolveRecipient:(p,m)=>adapters.resolveMessageRecipient(p,m,stores),send:v=>adapters.sendEmployeeMessage(v,stores),verifyDelivery:(...args)=>adapters.verifyMessageDelivery(...args),verifyCompletion:(lane,receipt)=>adapters.verifyResponseCompletion(lane,receipt,stores)}):null;
+  const messageScheduler=messageDelivery?createTeamMessageScheduler({members,mailbox,execution,delivery:messageDelivery,onError:adapters.onError}):null;
   const memberLease=createTeamMemberLease({members,tasks,dispatches});
   mkdirSync(workspaceRoot,{recursive:true,mode:0o700});
   const git=createWorkspaceGit({workspaceRoot,resolveRepository:p=>adapters.resolveRepository(p,stores)});
@@ -96,6 +98,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    if(consumed.blocked!==null||consumed.hasMore===true)return {paused:true};
    // An interrupted send or partially acquired reservation needs explicit reconciliation.
    if(dispatches.unsettled(projectKey).some(d=>['reserved','sending','uncertain'].includes(d.state)))return {paused:true};
+   if(policy.paused!==true&&messageScheduler)await messageScheduler.tick(projectKey,{maxAttempts:4});
    return {tasks:tasks.list(projectKey),members:members.list(projectKey).filter(m=>!execution.active(projectKey,m.id)),health:await adapters.health(projectKey,stores),paused:policy.paused===true,maxParallel:policy.maxParallel??4};
   };
   const runtime=createTeamRuntime({snapshot,bridge,dispatcher,events,intervalMs,onError:adapters.onError});
