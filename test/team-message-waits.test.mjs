@@ -13,3 +13,16 @@ test('wait graph rejects cycles and requires matching reply',()=>{
  assert.equal(w.expire('p',Date.now()+2000),1);
  }finally{w.close();}
 });
+
+test('persisted replies reconcile before timeout without model execution',()=>{
+ const msg={sender:'a',recipient:'b'};
+ const reply={id:'r',sender:'b',recipient:'a',reply_to:'m',created_at:Date.now()};
+ const w=openTeamMessageWaits(':memory:',{members:{get:()=>({generation:1})},mailbox:{get:()=>msg,replies:()=>[reply]}});
+ try{
+ w.begin('p','a',{messageId:'m',generation:1});
+ assert.equal(w.reconcile('p'),1);
+ assert.equal(w.reconcile('p'),0);
+ assert.equal(w.expire('p',Date.now()+999999),0);
+ assert.equal(w.list('p')[0].reply_id,'r');
+ }finally{w.close();}
+});
