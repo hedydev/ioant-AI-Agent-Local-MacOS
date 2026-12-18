@@ -1,0 +1,41 @@
+// Provider v1.1: discovery and evidence only. No submission or browser control.
+export function inspectProviderRuntime(r){
+ const c=r?.capabilities??{};
+ return {compatible:r?.protocolVersion===13&&r?.providerApiVersion==='1.1',ready:r?.ready===true,verifiedCompletion:c.verifiedCompletion===true,persistentRequestIds:c.persistentRequestIds===true,jobReconciliation:c.jobReconciliation===true,unknownGenerationState:c.unknownGenerationState===true,maximumActiveJobsPerProfile:c.maximumActiveJobsPerProfile===1?1:null};
+}
+export function inspectProviderJob(response,scope){
+ const j=response?.job;
+ if(!j||j.accountId!==scope.accountId||j.requestId!==scope.requestId||j.conversationId!==scope.conversationId||j.projectId!==scope.projectId||j.projectVerified!==true||typeof j.id!=='string'||!j.id)return {state:'unverified',completed:false};
+ const complete=j.status==='complete'&&j.completionVerified===true&&j.submitted===true&&typeof j.userMessageId==='string'&&!!j.userMessageId&&typeof j.assistantMessageId==='string'&&!!j.assistantMessageId&&j.userMessageId!==j.assistantMessageId;
+ return {state:complete?'complete':j.status==='uncertain'?'uncertain':['submitting','sent','streaming'].includes(j.status)?'busy':'unverified',completed:complete,jobId:j.id};
+}
+export function inspectProviderActivity(response){
+ if(response?.uncertainJob||response?.runtime?.known!==true)return 'unknown';
+ if(response.job&&['submitting','sent','streaming'].includes(response.job.status))return 'busy';
+ if(response.job&&response.job.status==='uncertain')return 'unknown';
+ return ['busy','idle'].includes(response.runtime.state)?response.runtime.state:'unknown';
+}
+export async function verifyChatDockMembership(client,{accountId,projectId,conversationId},maxPages=20){
+ if(![accountId,projectId,conversationId].every(v=>typeof v==='string'&&v.length>0)||!Number.isInteger(maxPages)||maxPages<1||maxPages>100)throw Error('invalid_chatdock_scope');
+ const runtime=inspectProviderRuntime(await client.runtime());
+ if(!runtime.compatible||!runtime.ready)return {verified:false,reason:'provider_not_ready'};
+ const accounts=await client.accounts();
+ const a=accounts.accounts?.find(a=>a.id===accountId&&a.profileId===accountId);
+ if(a?.authorized!==true||a.state!=='ready')return {verified:false,reason:'profile_not_ready'};
+ const projects=await client.projects(accountId);
+ if(!projects.projects?.some(p=>p.id===projectId))return {verified:false,reason:'project_not_found'};
+ let cursor='0';const visited=new Set();
+ for(let i=0;i<maxPages;i++){
+  if(visited.has(cursor))return {verified:false,reason:'cursor_cycle'};
+  visited.add(cursor);
+  const page=await client.projectConversations(accountId,projectId,cursor);
+  if(page.projectId!==projectId||!Array.isArray(page.conversations))return {verified:false,reason:'invalid_project_page'};
+  if(page.conversations.some(c=>c.id===conversationId&&c.projectId===projectId)){
+   return {verified:true,accountId,projectId,conversationId};
+  }
+  if(page.cursor===null)return {verified:false,reason:'conversation_not_found'};
+  if(typeof page.cursor!=='string'||!page.cursor)return {verified:false,reason:'invalid_cursor'};
+  cursor=page.cursor;
+ }
+ return {verified:false,reason:'page_limit'};
+}
