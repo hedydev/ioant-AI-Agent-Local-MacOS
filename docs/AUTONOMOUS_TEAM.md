@@ -73,3 +73,7 @@ ChatDock discovery uses scoped SessionProfile IDs, exact project and conversatio
 The Alpha Console remains paused and cannot activate employee bindings. The next acceptance milestone is one real Leader and one Developer, with independently verified identities, onboarding acknowledgements, authorized task dispatch, code changes, test evidence and response reconciliation. Do not enable unattended delivery before the supported provider and transport are live-accepted. No automatic resend after ambiguous submission.
 
 The Console reuses employee details, project knowledge and AI Providers views for enrollment blockers, policy and capability status. Visual acceptance remains separate from automated regression tests.
+
+## Shared Instant knowledge onboarding (2026-12-19)
+
+Development policy revision 2 embeds the core Instant developer rules and a pinned Hero Skills reference (`hedydev/hero-skills`, `c60077e8c8f3f502a23ddc35eb8b3c6ba3d64ea1`, `ai-models/INSTANT_DEVELOPMENT.md`). Authenticated onboarding already includes this policy in its digest. Existing revision-1 acknowledgements are stale under the existing receipt gate; employees must obtain and acknowledge current onboarding. A reference is not evidence of reading the full guide. No new network fetch, permission grant or provider enforcement is implied. Source and regression assertions committed; Mac tests and live employee acceptance pending. Keep dispatch paused until provider acceptance.
