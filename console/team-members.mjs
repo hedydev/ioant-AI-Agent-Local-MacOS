@@ -13,10 +13,13 @@ export function openTeamMembers(file,{hasRole=(_p,r)=>['lead','developer','revie
  const get=(project,id)=>{const row=db.prepare('SELECT * FROM team_members WHERE project_key=? AND id=?').get(project,id);if(!row)throw new Error('member_not_found');return row;};
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const value=fn();db.exec('COMMIT');return value;}catch(e){db.exec('ROLLBACK');throw e;}};
  return {
-  create(project,{name,role='developer'}){
+  create(project,{name,role='developer',provisionId=null}){
    if(!valid(project)||typeof name!=='string'||!name.trim()||name.length>100||!hasRole(project,role))throw new Error('invalid_member');
-   const id=randomUUID();
+   if(provisionId!==null&&!valid(provisionId))throw Error('invalid_provision_id');
+   const id=provisionId??randomUUID();
    return tx(()=>{
+    const existing=db.prepare('SELECT * FROM team_members WHERE project_key=? AND id=?').get(project,id);
+    if(existing){if(provisionId===null||existing.role!==role||existing.name!==name.trim())throw Error('member_provision_conflict');return existing;}
     if(role==='lead'&&db.prepare("SELECT id FROM team_members WHERE project_key=? AND role='lead'").get(project))throw new Error('project_lead_exists');
     db.prepare('INSERT INTO team_members(project_key,id,name,role,updated_at) VALUES (?,?,?,?,?)').run(project,id,name.trim(),role,Date.now());
     return get(project,id);
