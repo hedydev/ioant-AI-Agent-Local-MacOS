@@ -10,6 +10,7 @@ export function openTeamProjectTypes(file){
  const hasRole=(p,r)=>validProject(p)&&validRole(r)&&(defaults(p).includes(r)||!!db.prepare('SELECT role FROM team_project_roles WHERE project_key=? AND role=?').get(p,r));
  return {
   typeOf,hasRole,
+  listProjects(){return db.prepare('SELECT project_key AS projectKey,type FROM team_project_types ORDER BY project_key').all();},
   registerProject(p,type='development'){
    if(!validProject(p)||!validRole(type))throw Error('invalid_project_type');
    db.prepare('INSERT OR IGNORE INTO team_project_types VALUES(?,?)').run(p,type);
