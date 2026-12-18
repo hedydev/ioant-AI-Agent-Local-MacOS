@@ -327,6 +327,19 @@ function renderOrganization(b){
   for(const [label,names] of [['直属上级',[direct?byId.get(direct).name:'Product Owner']],['直属下级',members.filter(x=>parent.get(x.id)===m.id).map(x=>x.name)],['其他汇报',edges.filter(e=>e.subordinate===m.id&&!(e.kind==='reporting'&&e.scope==='project')).map(e=>byId.get(e.superior)?.name??e.superior)]]){
    const line=node('div',undefined,'org-relation');line.append(node('small',label),node('span',names.join('、')||'—'));card.append(line);
   }
+  const edit=node('button','调整直属上级');
+  edit.onclick=()=>{
+   const dialog=node('dialog'),select=node('select'),save=node('button','确认修改'),cancel=node('button','取消');
+   const ownerOption=node('option','Product Owner');ownerOption.value='';select.append(ownerOption);
+   for(const other of members.filter(x=>x.id!==m.id)){const option=node('option',other.name+' · '+other.role);option.value=other.id;select.append(option);}
+   select.value=direct??'';
+   const project=boardProject;
+   save.onclick=()=>run(async()=>{if(boardProject!==project||$('#project').value.trim()!==project)throw Error('项目已改变');await api('setDirectSuperior',{subordinate:m.id,superior:select.value||null});dialog.close();await refresh();});
+   cancel.onclick=()=>dialog.close();dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+   dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+   dialog.append(node('h2','调整 '+m.name+' 的直属上级'),select,save,cancel);document.body.append(dialog);dialog.showModal();
+  };
+  card.append(edit);
   group.append(card);
   const children=members.filter(x=>parent.get(x.id)===m.id&&!rendered.has(x.id));
   if(children.length){const grid=node('div',undefined,'org-grid org-children');for(const child of children)if(!rendered.has(child.id))grid.append(branch(child));group.append(grid);}
