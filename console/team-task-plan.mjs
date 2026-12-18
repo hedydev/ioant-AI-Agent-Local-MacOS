@@ -20,6 +20,23 @@ export function openTeamTaskPlan(file,{hasRole=(_p,r)=>['lead','developer','revi
     return task;
    });
   },
+  createApprovedBatch(projectKey,{requestId,approvedRevision,plans}={}){
+   if(!valid(projectKey)||!valid(requestId)||!Number.isSafeInteger(approvedRevision)||approvedRevision<1||!Array.isArray(plans)||!plans.length||plans.length>30)throw Error('invalid_approved_batch');
+   return tx(()=>{
+    const existing=db.prepare('SELECT data FROM team_plan_tasks WHERE project_key=?').all(projectKey).map(r=>JSON.parse(r.data)).filter(t=>t.productRequestId===requestId);
+    if(existing.length){if(existing.length!==plans.length||existing.some(t=>t.approvedRevision!==approvedRevision||JSON.stringify(t.approvedPlan)!==JSON.stringify(plans[t.planIndex])))throw Error('approved_batch_conflict');return existing.sort((a,b)=>a.planIndex-b.planIndex);}
+    const result=[];
+    for(let i=0;i<plans.length;i++){
+     const p=plans[i];
+     if(!p||Object.keys(p).some(k=>!['title','requirements','acceptance','dependsOn','priority','requiredRole'].includes(k)))throw Error('invalid_task_plan');
+     const {title,requirements,acceptance,dependsOn=[],priority=0,requiredRole='developer'}=p;
+     if(!bounded(title,300)||!bounded(requirements,16000)||!Array.isArray(acceptance)||!acceptance.length||acceptance.length>30||acceptance.some(v=>!bounded(v,2000))||!Array.isArray(dependsOn)||dependsOn.some(n=>!Number.isSafeInteger(n)||n<0||n>=i)||!Number.isSafeInteger(priority)||priority<0||priority>100||!hasRole(projectKey,requiredRole))throw Error('invalid_task_plan');
+     const task={projectKey,id:randomUUID(),title,requirements,acceptance,dependencies:[...new Set(dependsOn)].map(n=>result[n].id),priority,requiredRole,state:'ready',revision:1,createdAt:Date.now(),productRequestId:requestId,approvedRevision,planIndex:i,approvedPlan:p};
+     db.prepare('INSERT INTO team_plan_tasks VALUES (?,?,?,?,?)').run(projectKey,task.id,task.revision,task.state,JSON.stringify(task));result.push(task);
+    }
+    return result;
+   });
+  },
   get,
   list(projectKey){return db.prepare('SELECT data FROM team_plan_tasks WHERE project_key=? ORDER BY id').all(projectKey).map(r=>JSON.parse(r.data));},
   transition(projectKey,id,{expectedRevision,state,memberId,evidenceId}={}){
