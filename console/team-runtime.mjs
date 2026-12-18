@@ -3,10 +3,11 @@ import {planTeamDispatch} from './team-scheduler.mjs';
 // against competing processes. No automatic replay of uncertain deliveries.
 export function createTeamRuntime({snapshot,bridge,dispatcher,events,intervalMs=5000,onError=()=>{}}={}){
  if(typeof snapshot!=='function'||!bridge||!dispatcher||!events||!Number.isSafeInteger(intervalMs)||intervalMs<1000)throw new Error('runtime_dependencies_required');
- const running=new Map(),loops=new Map();
+ const running=new Map(),loops=new Map(),status=new Map();
  async function tick(projectKey){
   if(running.has(projectKey))return running.get(projectKey);
   const work=(async()=>{
+   status.set(projectKey,{state:'running',startedAt:Date.now()});
    const data=await snapshot(projectKey);
    const plan=planTeamDispatch({...data,projectKey});
    const results=[];
@@ -28,10 +29,12 @@ export function createTeamRuntime({snapshot,bridge,dispatcher,events,intervalMs=
    return {results,blocked:plan.blocked,reason:plan.reason};
   })();
   running.set(projectKey,work);
-  try{return await work;}finally{running.delete(projectKey);}
+  try{const result=await work;status.set(projectKey,{state:'idle',finishedAt:Date.now(),reason:result.reason??null,results:result.results});return result;}catch(e){status.set(projectKey,{state:'failed',finishedAt:Date.now()});throw e;}finally{running.delete(projectKey);}
  }
  return {
   tick,
+  status(projectKey){return {...(status.get(projectKey)??{state:'idle'}),automatic:loops.has(projectKey)&&!loops.get(projectKey).stopping,inFlight:running.has(projectKey)};},
+  async drain(){await Promise.allSettled([...running.values()]);},
   start(projectKey){
    if(loops.has(projectKey))return false;
    const loop={stopping:false,timer:null};loops.set(projectKey,loop);
