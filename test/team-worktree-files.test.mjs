@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,realpath,writeFile,readFile,symlink,link,rm,stat} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {createTeamWorktreeFiles} from '../console/team-worktree-files.mjs';
+const hash=s=>createHash('sha256').update(s).digest('hex');
+test('guarded worktree replacement checks digest, paths and permissions',async t=>{
+ const root=await realpath(await mkdtemp(join(tmpdir(),'team-files-')));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const lease={path:root};let exclusive=true;
+ const files=createTeamWorktreeFiles({assertExclusive:async()=>exclusive});
+ await writeFile(join(root,'a.ts'),'old',{mode:0o640});
+ assert.equal(await files.readFile(lease,'a.ts'),'old');
+ await assert.rejects(files.compareAndWrite(lease,'a.ts',{expectedDigest:hash('stale'),content:'new'}),/compare_failed/);
+ assert.equal(await readFile(join(root,'a.ts'),'utf8'),'old');
+ assert.deepEqual(await files.compareAndWrite(lease,'a.ts',{expectedDigest:hash('old'),content:'new'}),{verified:true,digest:hash('new')});
+ assert.equal((await stat(join(root,'a.ts'))).mode&0o777,0o640);
+ await symlink('a.ts',join(root,'sym.ts'));
+ await assert.rejects(files.readFile(lease,'sym.ts'),/unsafe/);
+ await link(join(root,'a.ts'),join(root,'hard.ts'));
+ await assert.rejects(files.readFile(lease,'a.ts'),/unsafe/);
+ await assert.rejects(files.readFile(lease,'../a.ts'),/invalid/);
+ exclusive=false;
+ await assert.rejects(files.readFile(lease,'a.ts'),/exclusive_workspace_required/);
+});
