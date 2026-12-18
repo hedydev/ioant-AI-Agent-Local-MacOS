@@ -3,10 +3,30 @@ export function openTeamOrganizationGraph(file,{members}={}){
  if(!members)throw Error('organization_members_required');
  const db=new DatabaseSync(file);
  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS reporting_edges(project TEXT NOT NULL,superior TEXT NOT NULL,subordinate TEXT NOT NULL,kind TEXT NOT NULL,scope TEXT NOT NULL,priority INTEGER NOT NULL,PRIMARY KEY(project,superior,subordinate,kind,scope))');
+ db.exec('CREATE TABLE IF NOT EXISTS reporting_defaults_seen(project TEXT NOT NULL,member TEXT NOT NULL,PRIMARY KEY(project,member))');
  const list=p=>db.prepare('SELECT superior,subordinate,kind,scope,priority FROM reporting_edges WHERE project=? ORDER BY priority DESC,superior,subordinate,kind,scope').all(p);
  const valid=s=>typeof s==='string'&&/^[a-zA-Z0-9_.:-]{1,128}$/.test(s);
  return {
   list,
+  ensureDefaults(p){
+   const roster=members.list(p),leads=roster.filter(m=>m.role==='lead');
+   if(leads.length!==1)return 0;
+   const lead=leads[0];let count=0;
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    const edges=list(p);
+    for(const m of roster){
+     if(m.id===lead.id||db.prepare('SELECT 1 FROM reporting_defaults_seen WHERE project=? AND member=?').get(p,m.id))continue;
+     if(!edges.some(e=>e.subordinate===m.id)){
+      const pending=[m.id],seen=new Set();let cycle=false;
+      while(pending.length){const id=pending.pop();if(id===lead.id){cycle=true;break;}if(seen.has(id))continue;seen.add(id);for(const e of edges)if(e.superior===id)pending.push(e.subordinate);}
+      if(!cycle){db.prepare('INSERT INTO reporting_edges VALUES(?,?,?,?,?,?)').run(p,lead.id,m.id,'reporting','project',0);edges.push({superior:lead.id,subordinate:m.id});count++;}
+     }
+     db.prepare('INSERT INTO reporting_defaults_seen VALUES(?,?)').run(p,m.id);
+    }
+    db.exec('COMMIT');return count;
+   }catch(e){db.exec('ROLLBACK');throw e;}
+  },
   add(p,{superior,subordinate,kind,scope='project',priority=0}={}){
    if(![p,superior,subordinate,kind,scope].every(valid)||superior===subordinate||!Number.isSafeInteger(priority)||priority<0||priority>1000)throw Error('invalid_reporting_edge');
    if(!members.get(p,superior)||!members.get(p,subordinate))throw Error('reporting_member_missing');
