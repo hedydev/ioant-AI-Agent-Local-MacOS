@@ -1,3 +1,4 @@
+import {inspectProviderRuntime,verifyChatDockMembership,inspectProviderActivity} from './team-chatdock-verification.mjs';
 import {createChatDockClient} from './team-chatdock-client.mjs';
 import {readFileSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
@@ -14,7 +15,7 @@ export async function createTeamConfiguration(){
  return {dataRoot:join(root,'team-data'),workspaceRoot:join(root,'team-workspaces'),providers:new Map(),
   authorizeTalent:async principal=>principal?.kind==='local-console',
   authorizeOperator:async(principal,{projectKey,action})=>principal?.kind==='local-console'&&allowed(projectKey)&&!['start','tick','bindMember','reconcile','reconcileResponse','reconcileMessageResponse'].includes(action),
-  adapters:{chatdockStatus:async()=>{if(!chatdock)return {configured:false,reachable:false};try{await chatdock.runtime();return {configured:true,reachable:true};}catch{return {configured:true,reachable:false};}},policy:async p=>({authorized:allowed(p),paused:true,requireV1Readiness:true,requireOnboarding:true}),resolveSession:async()=>null,resolveRepository:denied,resolveBase:denied,acquireLeases:denied,verifyLeases:async()=>false,buildContext:denied,health:async()=>[],verifyTaskEvidence:async()=>false,withSettlementLock:denied,verifyAcceptance:async()=>false,revokeTaskAccess:async()=>false},
+  adapters:{inspectEmployeeChat:async scope=>{if(!chatdock)return {verified:false,reason:'provider_not_configured',activity:'unknown'};try{const result=await verifyChatDockMembership(chatdock,scope);return {...result,activity:result.verified?inspectProviderActivity(await chatdock.activeJob(scope.accountId,scope.conversationId)):'unknown'};}catch{return {verified:false,reason:'provider_read_failed',activity:'unknown'};}},chatdockStatus:async()=>{if(!chatdock)return {configured:false,reachable:false};try{const runtime=inspectProviderRuntime(await chatdock.runtime());return {configured:true,reachable:true,...runtime};}catch{return {configured:true,reachable:false};}},policy:async p=>({authorized:allowed(p),paused:true,requireV1Readiness:true,requireOnboarding:true}),resolveSession:async()=>null,resolveRepository:denied,resolveBase:denied,acquireLeases:denied,verifyLeases:async()=>false,buildContext:denied,health:async()=>[],verifyTaskEvidence:async()=>false,withSettlementLock:denied,verifyAcceptance:async()=>false,revokeTaskAccess:async()=>false},
   initialProjects:[...projects.values()]
  };
 }
