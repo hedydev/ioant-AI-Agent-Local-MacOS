@@ -12,12 +12,13 @@ const [mode,serverModule]=process.argv.slice(2);
 const temp=safeDirectory(realpathSync(tmpdir()));
 const receiptDir=join(temp,'openclaw-ai-team-lab-preflight');
 const prepare=mode==='--prepare-local';
-const inspectLeadJobTab=mode==='--inspect-lead-job-tab';
+const clearJobDraft=mode==='--clear-verified-lead-job-draft';
+const inspectLeadJobTab=mode==='--inspect-lead-job-tab'||clearJobDraft;
 const clearLeadDraft=mode==='--clear-verified-lead-draft';
 const recoverLead=mode==='--recover-lead-onboarding';
 const enroll=mode==='--initialize-existing'||recoverLead,reconcile=mode==='--reconcile-onboarding';
 const live=mode==='--open-isolated'||prepare||enroll||reconcile||clearLeadDraft||inspectLeadJobTab;
-const base={schema:3,project:'AI-Team-Lab',mode,readOnly:!prepare&&!enroll&&!reconcile&&!clearLeadDraft,messagesSent:enroll?null:0,
+const base={schema:3,project:'AI-Team-Lab',mode,readOnly:!prepare&&!enroll&&!reconcile&&!clearLeadDraft&&!clearJobDraft,messagesSent:enroll?null:0,
  chatsCreated:0,automaticDispatchChanged:false,realDispatchReady:false};
 const steps=[];
 let server,started=false,armedConversation=null,result={...base,steps};
@@ -91,7 +92,7 @@ try{
   if(inspectLeadJobTab){
    if(!result.liveMembershipVerified||result.registryVerified?.length!==3||result.code!=='LAB_SESSIONS_VERIFIED')throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
    const {inspectVerifiedLeadJobTab}=await import('./ai-team-lab-lead-draft.mjs');
-   result.leadJobTab=await step('inspect_lead_job_tab',()=>inspectVerifiedLeadJobTab({identity:s,server}));
+   result.leadJobTab=await step('inspect_lead_job_tab',()=>inspectVerifiedLeadJobTab({identity:s,server,clearVerifiedDraft:clearJobDraft}));
    result.code='LAB_LEAD_JOB_TAB_CHECKED';
   }
   if(clearLeadDraft){

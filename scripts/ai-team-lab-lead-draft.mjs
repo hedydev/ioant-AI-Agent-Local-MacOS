@@ -84,7 +84,7 @@ export async function clearVerifiedLeadDraft({identity,selectChat,server,findCom
  });
 }
 
-export async function inspectVerifiedLeadJobTab({identity,server}){
+export async function inspectVerifiedLeadJobTab({identity,server,clearVerifiedDraft=false}){
  const context=verifiedLabLeadContext(identity);
  if(context.state)return context;
  const {scope,digest}=context,runtime=server.browserRuntime,job=randomUUID(),id=scope.accountId;
@@ -102,7 +102,12 @@ export async function inspectVerifiedLeadJobTab({identity,server}){
     const afterModel=await runtime.inspectIsolatedQaJobComposer(id,{...scope,digest});
     await wait(650);
     const settled=await runtime.inspectIsolatedQaJobComposer(id,{...scope,digest});
-    return {state:'inspected',beforeModel,afterModel,settled,modelVerified};
+    const result={state:'inspected',beforeModel,afterModel,settled,modelVerified};
+    if(!clearVerifiedDraft||settled!=='known_unsent_draft')return result;
+    const cleanup=await runtime.inspectIsolatedQaJobComposer(id,{...scope,digest,clearVerifiedDraft:true});
+    await wait(650);
+    const verifiedAfterCleanup=await runtime.inspectIsolatedQaJobComposer(id,{...scope,digest});
+    return {...result,cleanup,verifiedAfterCleanup};
    });
   }finally{await runtime.closeProviderJob(id,job);}
  });
