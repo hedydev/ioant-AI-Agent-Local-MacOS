@@ -18,6 +18,7 @@ import {createTeamSessionBindingVerifier} from './team-session-binding-verifier.
 import {createTeamRecipientVerifier} from './team-recipient-verifier.mjs';
 import {inspectTeamReadiness} from './team-readiness.mjs';
 import {openTeamOnboardingStore} from './team-onboarding-store.mjs';
+import {createTeamEmployeeInitialization} from './team-employee-initialization.mjs';
 import {createTeamOnboarding} from './team-onboarding.mjs';
 import {ensureDefaultTeamRoleProfile} from './team-default-roles.mjs';
 import {createTeamStaffingProvision} from './team-staffing-provision.mjs';
@@ -89,6 +90,16 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const onboardingReceipts=open(openTeamOnboardingStore,'onboarding-receipts');
   const stores={chatCreations,onboardingReceipts,staffing,waits,execution,organization,mailbox,grants,logical,skills,roleProfiles,projectTypes,members,tasks,dispatches,events,workspaces,reviews};
   const sessionBindingVerifier=typeof adapters.resolveSessionEvidence==='function'?createTeamSessionBindingVerifier({members,resolveEvidence:s=>adapters.resolveSessionEvidence(s,stores)}):null;
+  const onboardingTransport=adapters.employeeOnboardingTransport;
+  const employeeInitialization=onboardingTransport&&sessionBindingVerifier?createTeamEmployeeInitialization({
+   members,execution,receipts:onboardingReceipts,verifyBinding:sessionBindingVerifier,transport:onboardingTransport,
+   createPacket:async scope=>{
+    const principal=Object.freeze({});
+    const whoami=createTeamSelfAwareness({members,profiles:roleProfiles,skills,grants,tasks,projectTypes,
+     resolveIdentity:async v=>v===principal&&await sessionBindingVerifier(scope)===true?{...scope,verified:true}:null});
+    return createTeamOnboarding({whoami,organization,resolveProjectBrief:adapters.resolveProjectBrief})(principal);
+   }
+  }):null;
   const bridge=createTeamChatBridge({providers,resolveSession:s=>adapters.resolveSession(s,stores)});
   const responseEnabled=typeof adapters.verifyResponseCompletion==='function';
   const taskResponse=createTeamTaskResponse({execution,send:v=>bridge.send(v),verifyCompletion:(lane,receipt)=>responseEnabled?adapters.verifyResponseCompletion(lane,receipt,stores):false});
@@ -245,6 +256,34 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     ensure();available();
     const {session_key,...retired}=members.retire(projectKey,memberId,{expectedGeneration,oldAccessRevoked:revoked});
     return retired;
+   },
+   async initializeEmployeeChat(projectKey,{memberId,chatId,expectedGeneration}){
+    ensure();const policy=await adapters.policy(projectKey);
+    if(policy?.authorized!==true||policy.requireOnboarding!==true||policy.allowEmployeeInitialization!==true||!employeeInitialization)
+     throw Error('employee_initialization_disabled');
+    if(!Number.isSafeInteger(expectedGeneration)||expectedGeneration<0||expectedGeneration>=Number.MAX_SAFE_INTEGER)
+     throw Error('invalid_employee_initialization');
+    const intended=expectedGeneration+1,registered=chatRegistry.get(projectKey,chatId);
+    if(registered?.member_id!==memberId||registered.generation!==intended||!chatRegistry.verification(projectKey,chatId))
+     throw Error('employee_chat_registration_unverified');
+    let row=members.get(projectKey,memberId);
+    if(row.state==='unbound'&&row.session_key===null&&row.generation===expectedGeneration){
+     if(execution.active(projectKey,memberId))throw Error('employee_response_busy');
+     if(await sessionBindingVerifier({projectKey,memberId,sessionKey:chatId,expectedGeneration})!==true)
+      throw Error('session_binding_unverified');
+     ensure();const current=await adapters.policy(projectKey);ensure();
+     if(current?.authorized!==true||current.requireOnboarding!==true||current.allowEmployeeInitialization!==true||execution.active(projectKey,memberId))
+      throw Error('employee_initialization_disabled');
+     row=members.bind(projectKey,memberId,{sessionKey:chatId,expectedGeneration});
+    }
+    if(row.session_key!==chatId||row.generation!==intended||row.state!=='idle')throw Error('employee_initialization_binding_invalid');
+    return employeeInitialization.start(projectKey,{memberId,generation:intended});
+   },
+   async reconcileEmployeeInitialization(projectKey,{memberId,generation}){
+    ensure();const policy=await adapters.policy(projectKey);ensure();
+    if(policy?.authorized!==true||policy.requireOnboarding!==true||policy.allowEmployeeInitialization!==true||!employeeInitialization)
+     throw Error('employee_initialization_disabled');
+    return employeeInitialization.reconcile(projectKey,{memberId,generation});
    },
    async createTask(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return tasks.create(projectKey,input);},
    async deliverEmployeeMessage(projectKey,messageId,recipient){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(!messageDelivery)throw Error('message_delivery_adapter_unavailable');const message=mailbox.inbox(projectKey,recipient,{limit:100}).find(m=>m.id===messageId);if(!message)throw Error('pending_message_not_found');return messageDelivery.deliver(projectKey,message);},

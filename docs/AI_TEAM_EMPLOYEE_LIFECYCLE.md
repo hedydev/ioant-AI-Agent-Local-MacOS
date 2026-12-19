@@ -26,3 +26,25 @@ identity verification, receipt-based initialization and task dispatch
 require an authorized provider connection. This change does not implement
 that unattended transport, alter Lab running services, delete ChatGPT
 conversations, hire employees on the user's Mac, or enable production.
+
+## Authorized initialization worker
+
+When policy explicitly enables `allowEmployeeInitialization` and still
+requires onboarding, an authorized operator can initialize an employee
+against an existing registered Chat. Binding requires registry verification,
+a current independent session proof, the expected member generation and no
+active response. An interrupted attempt may continue on the exact session
+with the same intended generation; it cannot replace the session.
+
+The adapter implements `employeeOnboardingTransport.send` and a separate
+read-only `inspect`. Both are scoped to project, member, session, generation,
+operation and packet digest. Only a verified completed acknowledgement for
+that exact scope marks the existing onboarding receipt ready. A timed-out
+send keeps its original execution lane. Reconcile the same operation without
+sending again, and stop for a stale or changed packet. The instruction channel
+does not grant permissions or create work.
+
+This implementation is provider-neutral. Its acceptance fixtures verify the
+native service and gate with a simulated authorized provider. No installed
+production transport, automatic new Chat creation, rebinding of an existing
+employee or Mac deployment is implied.
