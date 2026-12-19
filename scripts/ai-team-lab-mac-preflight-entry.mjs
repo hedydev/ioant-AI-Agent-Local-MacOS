@@ -12,10 +12,11 @@ const [mode,serverModule]=process.argv.slice(2);
 const temp=safeDirectory(realpathSync(tmpdir()));
 const receiptDir=join(temp,'openclaw-ai-team-lab-preflight');
 const prepare=mode==='--prepare-local';
+const clearLeadDraft=mode==='--clear-verified-lead-draft';
 const recoverLead=mode==='--recover-lead-onboarding';
 const enroll=mode==='--initialize-existing'||recoverLead,reconcile=mode==='--reconcile-onboarding';
-const live=mode==='--open-isolated'||prepare||enroll||reconcile;
-const base={schema:3,project:'AI-Team-Lab',mode,readOnly:!prepare&&!enroll&&!reconcile,messagesSent:enroll?null:0,
+const live=mode==='--open-isolated'||prepare||enroll||reconcile||clearLeadDraft;
+const base={schema:3,project:'AI-Team-Lab',mode,readOnly:!prepare&&!enroll&&!reconcile&&!clearLeadDraft,messagesSent:enroll?null:0,
  chatsCreated:0,automaticDispatchChanged:false,realDispatchReady:false};
 const steps=[];
 let server,started=false,armedConversation=null,result={...base,steps};
@@ -86,6 +87,15 @@ try{
    result.rolesCreated=await step('prepare_local_roles',()=>prepareLocalLabRoles(after));
    Object.assign(result,await step('check_local_roles',()=>readLocalLabReadiness(after)));
   }
+  if(clearLeadDraft){
+   if(!result.liveMembershipVerified||result.registryVerified?.length!==3||result.code!=='LAB_SESSIONS_VERIFIED')throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
+   const {clearVerifiedLeadDraft}=await import('./ai-team-lab-lead-draft.mjs');
+   const {findProviderComposer,readPlainComposerParagraphs}=await import(new URL('./provider-composer.mjs',pathToFileURL(serverModule)).href);
+   const cleared=await step('verify_exact_lead_draft',()=>clearVerifiedLeadDraft({identity:s,server,selectChat:selectVerifiedChat,
+    findComposer:findProviderComposer,readPlainParagraphs:readPlainComposerParagraphs}));
+   result.leadDraft=cleared.state;
+   result.code=['verified_qa_draft_cleared','empty'].includes(cleared.state)?'LAB_LEAD_DRAFT_CHECKED':'LAB_LEAD_DRAFT_PRESERVED';
+  }
   if(enroll||reconcile){
    if(!result.liveMembershipVerified||result.registryVerified?.length!==3)throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
    if(enroll&&result.code!=='LAB_SESSIONS_VERIFIED')throw Error('LAB_ONBOARDING_TARGET_NOT_IDLE');
@@ -119,4 +129,4 @@ try{
  renameSync(pending,join(dir,'latest.json'));
 }catch{result.receiptSaved=false;}
 console.log(JSON.stringify(result,null,2));
-if(!['LAB_LOCAL_ONLY','LAB_SESSIONS_VERIFIED','LAB_ONBOARDING_VERIFIED','LAB_LEAD_ONBOARDING_VERIFIED'].includes(result.code))process.exitCode=1;
+if(!['LAB_LOCAL_ONLY','LAB_SESSIONS_VERIFIED','LAB_ONBOARDING_VERIFIED','LAB_LEAD_ONBOARDING_VERIFIED','LAB_LEAD_DRAFT_CHECKED','LAB_LEAD_DRAFT_PRESERVED'].includes(result.code))process.exitCode=1;
