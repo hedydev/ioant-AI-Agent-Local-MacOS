@@ -52,7 +52,7 @@ function fixture(t,{invitationTransport,allowPlanInvitations=false}={}){
  const lead=add('lead','lead'),alice=add('alice','developer'),bob=add('bob','developer'),eve=add('eve','developer');
  if(invitationTransport){
   const onboarding=openTeamOnboardingStore(join(dataRoot,'onboarding-receipts.sqlite'));
-  for(const m of [alice,bob]){
+  for(const m of [lead,alice,bob]){
    const identity={projectKey:scope,memberId:m.id,generation:m.generation,profileRevision:0};
    onboarding.issue(identity,'a'.repeat(64));onboarding.acknowledge(identity,'a'.repeat(64));
   }
@@ -224,4 +224,47 @@ test('blocked configuration will not send, and ambiguous stale invite never writ
  const r=await f.service().reconcilePlanInvitation(scope,{...args,invitationId:job.invitationId});
  assert.deepEqual([r.state,r.outcome],['settled','stale_plan']);
  assert.deepEqual((await f.service().readPlanRoom(scope,f.at)).feedback,[]);
+});
+
+test('Lead in a bound provider conversation can create only the initial reviewed draft',async t=>{
+ let sent,receipt,calls=0;
+ const f=fixture(t,{allowPlanInvitations:true,invitationTransport:{
+  ready:async()=>true,send:async scope=>{sent=scope;calls++;},inspect:async()=>receipt
+ }});
+ const args=f.at;
+ await assert.rejects(f.service().sendLeadPlanDraft(scope,args),/approved_request_required/);
+ await f.ownerApprove();
+ const requested=await f.service().sendLeadPlanDraft(scope,args);
+ assert.equal(requested.state,'running');
+ assert.equal(sent.sessionKey,'lead-session');
+ assert.match(sent.text,/Snake game/);assert.match(sent.text,/"role":"developer"/);
+ assert.equal((await f.service().sendLeadPlanDraft(scope,args)).operationId,requested.operationId);
+ assert.equal(calls,1);
+ await f.restart();
+ const job={...args,operationId:requested.operationId};
+ receipt={...sent,verified:true,projectKey:'foreign',reply:'{}'};
+ assert.equal((await f.service().reconcileLeadPlanDraft(scope,job)).state,'running');
+ receipt={...sent,verified:true,reply:JSON.stringify({operationId:sent.operationId,kind:'plan',nodes})};
+ const settled=await f.service().reconcileLeadPlanDraft(scope,job);
+ assert.equal(settled.outcome,'draft_created');
+ assert.equal((await f.service().reconcileLeadPlanDraft(scope,job)).outcome,'draft_created');
+ const board=await f.board();
+ assert.equal(board.leadPlanDrafts[0].outcome,'draft_created');
+ assert.equal(board.taskPlanReviews[0].state,'discussion');
+ assert.equal(board.taskPlanReviews[0].feedback.length,0);
+ assert.deepEqual(board.tasks,[]);assert.deepEqual(board.dispatches,[]);
+});
+test('Lead draft reports missing personnel without materializing tasks or employees',async t=>{
+ let sent;
+ const f=fixture(t,{allowPlanInvitations:true,invitationTransport:{
+  ready:async()=>true,send:async s=>{sent=s;},inspect:async()=>({...sent,verified:true,
+   reply:JSON.stringify({operationId:sent.operationId,kind:'blocked',reason:'缺一名测试'})})
+ }});
+ await f.ownerApprove();
+ const attempt=await f.service().sendLeadPlanDraft(scope,f.at);
+ const out=await f.service().reconcileLeadPlanDraft(scope,{...f.at,operationId:attempt.operationId});
+ assert.equal(out.outcome,'blocked');assert.equal(out.reason,'缺一名测试');
+ const board=await f.board();
+ assert.equal(board.taskPlanReviews.length,0);assert.equal(board.tasks.length,0);
+ assert.equal(board.members.length,4);assert.equal(board.staffingRequests.length,0);
 });

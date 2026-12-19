@@ -1,3 +1,4 @@
+import {renderLeadDraftAction} from './team-lead-draft-ui.js';
 import {createPlanRoomView} from './team-plan-room-ui.js';
 import {renderTaskPlanReviews} from './team-plan-review-ui.js';
 import {createBehaviorView} from './team-behavior-ui.js';
@@ -433,6 +434,7 @@ function renderProductRequests(b,root=$('#productRequests')){
   if(r.proposal)card.append(node('strong','Leader 方案'),node('p',r.proposal));
   const progress=b.productProgress?.find(p=>p.requestId===r.id&&p.revision===r.revision);
   if(progress&&r.state==='approved'){const labels={no_task_plan:'无任务计划',activation_pending:'等待任务创建',tasks_completed:'关联任务已完成（不代表已部署）',attention_required:'需要处理阻塞或取消任务',in_progress:'执行中'};card.append(node('strong',labels[progress.state]??progress.state),node('p','完成 '+progress.counts.completed+' / '+progress.planned+' · 审查 '+progress.counts.review+' · 阻塞 '+progress.counts.blocked));for(const t of progress.tasks)card.append(node('small',t.title+' · '+t.state+(t.evidenceId?' · 验收证据 '+t.evidenceId:'')));}
+  renderLeadDraftAction(card,r,b,{api,run,refresh});
   const report=b.productReports?.find(x=>x.request_id===r.id&&x.approved_revision===r.revision);
   if(report){const labels={submitted:'待最终验收',accepted:'已验收',revision_requested:'要求补充报告'};card.append(node('strong','交付报告 · '+labels[report.state]),node('p',report.summary));if(report.state==='submitted')for(const [label,approve] of [['确认验收',true],['要求补充报告',false]]){const btn=node('button',label);btn.onclick=()=>run(async()=>{await api('decideProductReport',{id:r.id,expectedRevision:report.revision,approve});await refresh();});card.append(btn);}}
   if(r.task_plan){

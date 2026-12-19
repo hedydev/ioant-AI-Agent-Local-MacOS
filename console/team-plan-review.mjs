@@ -88,7 +88,7 @@ export function openTeamPlanReview(file,{requests,members}){
   return {...plan,feedback:member.role==='lead'?feedback:feedback.filter(f=>f.memberId===member.id)};
  };
  return {
-  propose(p,{id,requestRevision,expectedVersion,nodes},actor){
+  propose(p,{id,requestRevision,expectedVersion,nodes,sourceOperationId},actor){
    const clean=validateTeamPlan(nodes);
    return tx(()=>{
     approved(p,id,requestRevision);
@@ -96,7 +96,7 @@ export function openTeamPlanReview(file,{requests,members}){
     const prior=current(p,id,requestRevision);
     if(prior?.state==='finalized'||expectedVersion!==(prior?.version??0))throw Error('plan_version_conflict');
     const assigned=clean.map(n=>n.kind==='task'?{...n,generation:candidate(p,n).generation}:n);
-    const plan={requestId:id,requestRevision,version:expectedVersion+1,state:'discussion',nodes:assigned,leadId:m.id,updatedAt:Date.now()};
+    const plan={requestId:id,requestRevision,version:expectedVersion+1,state:'discussion',nodes:assigned,leadId:m.id,...(sourceOperationId?{sourceOperationId}:{}),updatedAt:Date.now()};
     db.prepare('INSERT INTO team_plan_review VALUES (?,?,?,?,?,?)').run(p,id,requestRevision,plan.version,plan.state,JSON.stringify(plan));
     return plan;
    });

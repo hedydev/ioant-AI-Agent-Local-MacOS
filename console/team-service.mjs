@@ -12,6 +12,8 @@ import {createLeaderScheduler} from './team-leader-scheduler.mjs';
 import {inspectLeaderQueue} from './team-leader-queue.mjs';
 import {createTeamLeaderTools} from './team-leader-tools.mjs';
 import {activateApprovedProductRequest} from './team-product-activation.mjs';
+import {openPlanDraftOperations} from './team-plan-draft-store.mjs';
+import {createLeadProviderDraft} from './team-lead-provider-draft.mjs';
 import {createPlanInvitationService} from './team-plan-invitation.mjs';
 import {openTeamPlanReview} from './team-plan-review.mjs';
 import {withTeamPlanTools} from './team-plan-tools.mjs';
@@ -98,6 +100,11 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const recordBehavior=(projectKey,event)=>{try{behavior.record(projectKey,event);}catch(e){try{adapters.onBehaviorLogError?.(e);}catch{}}};
   const onboardingReceipts=open(openTeamOnboardingStore,'onboarding-receipts');
   const stores={chatCreations,onboardingReceipts,staffing,waits,execution,organization,mailbox,grants,logical,skills,roleProfiles,projectTypes,members,tasks,dispatches,events,workspaces,reviews,chatRegistry};
+  const draftOps=adapters.planReviewTransport?open(openPlanDraftOperations,'plan-draft-operations'):null;
+  const leadDraft=draftOps?createLeadProviderDraft({requests:productRequests,plans:planReview,members,execution,
+   operations:draftOps,transport:adapters.planReviewTransport,stores,
+   isReady:(p,m)=>onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
+   record:(p,e)=>recordBehavior(p,{actorKind:'operator',actorId:'operator',source:'console',...e})}):null;
   const planInvitations=adapters.planReviewTransport?createPlanInvitationService({plans:planReview,members,execution,
    transport:adapters.planReviewTransport,stores,
    isReady:(p,m)=>onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
@@ -396,6 +403,14 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     });
     return {...room,invitationsEnabled,invitations,recovery};
    },
+   async sendLeadPlanDraft(projectKey,args){
+    ensure();if(!await planInvitationAllowed(projectKey))throw Error('plan_invitation_disabled');ensure();
+    return leadDraft.send(projectKey,args);
+   },
+   async reconcileLeadPlanDraft(projectKey,args){
+    ensure();if(!await planInvitationAllowed(projectKey))throw Error('plan_invitation_disabled');ensure();
+    return leadDraft.reconcile(projectKey,args);
+   },
    async sendPlanInvitation(projectKey,args){
     ensure();if(!await planInvitationAllowed(projectKey))throw Error('plan_invitation_disabled');ensure();
     return planInvitations.send(projectKey,args);
@@ -413,7 +428,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     return behavior.list(projectKey,filters);
    },
    recordOperatorBehavior(projectKey,event){ensure();recordBehavior(projectKey,event);},
-   async board(projectKey){ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw new Error('project_not_authorized');ensure();organization.ensureDefaults(projectKey);return {taskPlanReviews:planReview.list(projectKey),recentBehavior:behavior.list(projectKey,{limit:5}).rows,chatCreations:chatCreations.list(projectKey).map(creationSummary),developmentPolicy:employeeDevelopmentPolicy(),scheduler:runtime.status(projectKey),readiness:inspectTeamReadiness({adapters,providers,policy,responseEnabled,messageEnabled}),onboarding:members.list(projectKey).map(m=>({memberId:m.id,generation:m.generation,ready:onboardingReceipts.ready(projectKey,m.id,m.generation,roleProfiles.get(projectKey,m.role)?.revision??0)})),staffingRequests:staffing.list(projectKey),messageWaits:waits.list(projectKey),recentMessages:mailbox.recent(projectKey),productAttention:productAttention({requests:productRequests.list(projectKey),reports:productReports.list(projectKey),tasks:tasks.list(projectKey)}),productReports:productReports.list(projectKey),productRequests:productRequests.list(projectKey),productProgress:productRequests.list(projectKey).map(r=>productProgress(r,tasks.list(projectKey))),leaderDeliveryEnabled:leaderEnabled&&policy.allowLeaderDelivery===true,leaderQueue:inspectLeaderQueue({requests:productRequests,members,execution,projectKey}),responseProtectionEnabled:responseEnabled,messageDeliveryEnabled:messageEnabled,responseLanes:members.list(projectKey).map(m=>execution.active(projectKey,m.id)).filter(Boolean),organization:organization.list(projectKey),capabilityGrants:grants.list(projectKey),skills:skills.list(projectKey),staffingCapacity:{max:policy.maxMembers??12,reserved:staffing.reserved(projectKey)},projectType:projectTypes.typeOf(projectKey),roles:projectTypes.listRoles(projectKey),roleProfiles:roleProfiles.list(projectKey),tasks:tasks.list(projectKey),members:members.list(projectKey),dispatches:dispatches.unsettled(projectKey),workspaces:workspaces.list(projectKey),recoveryRequired:dispatches.unsettled(projectKey).filter(d=>['reserved','sending','uncertain'].includes(d.state)).map(d=>({dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,state:d.state,updatedAt:d.updated_at}))};},
+   async board(projectKey){ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw new Error('project_not_authorized');ensure();organization.ensureDefaults(projectKey);return {leadPlanDraftEnabled:!!leadDraft&&policy.allowPlanInvitations===true,leadPlanDrafts:leadDraft&&policy.allowPlanInvitations===true?productRequests.list(projectKey).filter(r=>r.state==='approved'&&!r.task_plan).flatMap(r=>{const receipt=leadDraft.status(projectKey,{id:r.id,requestRevision:r.revision});return receipt?[{id:r.id,revision:r.revision,...receipt}]:[];}):[],taskPlanReviews:planReview.list(projectKey),recentBehavior:behavior.list(projectKey,{limit:5}).rows,chatCreations:chatCreations.list(projectKey).map(creationSummary),developmentPolicy:employeeDevelopmentPolicy(),scheduler:runtime.status(projectKey),readiness:inspectTeamReadiness({adapters,providers,policy,responseEnabled,messageEnabled}),onboarding:members.list(projectKey).map(m=>({memberId:m.id,generation:m.generation,ready:onboardingReceipts.ready(projectKey,m.id,m.generation,roleProfiles.get(projectKey,m.role)?.revision??0)})),staffingRequests:staffing.list(projectKey),messageWaits:waits.list(projectKey),recentMessages:mailbox.recent(projectKey),productAttention:productAttention({requests:productRequests.list(projectKey),reports:productReports.list(projectKey),tasks:tasks.list(projectKey)}),productReports:productReports.list(projectKey),productRequests:productRequests.list(projectKey),productProgress:productRequests.list(projectKey).map(r=>productProgress(r,tasks.list(projectKey))),leaderDeliveryEnabled:leaderEnabled&&policy.allowLeaderDelivery===true,leaderQueue:inspectLeaderQueue({requests:productRequests,members,execution,projectKey}),responseProtectionEnabled:responseEnabled,messageDeliveryEnabled:messageEnabled,responseLanes:members.list(projectKey).map(m=>execution.active(projectKey,m.id)).filter(Boolean),organization:organization.list(projectKey),capabilityGrants:grants.list(projectKey),skills:skills.list(projectKey),staffingCapacity:{max:policy.maxMembers??12,reserved:staffing.reserved(projectKey)},projectType:projectTypes.typeOf(projectKey),roles:projectTypes.listRoles(projectKey),roleProfiles:roleProfiles.list(projectKey),tasks:tasks.list(projectKey),members:members.list(projectKey),dispatches:dispatches.unsettled(projectKey),workspaces:workspaces.list(projectKey),recoveryRequired:dispatches.unsettled(projectKey).filter(d=>['reserved','sending','uncertain'].includes(d.state)).map(d=>({dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,state:d.state,updatedAt:d.updated_at}))};},
    async close(){if(closed)return;closed=true;await Promise.allSettled([...active].map(p=>runtime.stop(p)));await runtime.drain();for(const s of opened.reverse())s.close();}
   };
  }catch(e){for(const s of opened.reverse())s.close();throw e;}
