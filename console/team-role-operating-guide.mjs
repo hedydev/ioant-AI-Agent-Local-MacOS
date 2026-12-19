@@ -53,6 +53,7 @@ export function employeeRoleOperatingGuide(role){
   operations:[],deliverables:['Outcome, evidence, blockers and next step'],
   boundary:'An unconfigured role does not imply access or approval.'
  };
- return {schemaVersion:1,reference:{...reference},role:typeof role==='string'?role:null,
+ return {schemaVersion:2,reference:{...reference},engineeringStandard:{...reference,path:'skills/structure-modular-code/SKILL.md'},
+  engineeringRules:['Identify the feature owner before editing.','Keep persistence, workflow, adapters and UI in cohesive modules.','Composition roots wire features; do not accumulate unrelated implementations.'],role:typeof role==='string'?role:null,
   builtin:known,start:r.start,operations:[...r.operations],deliverables:[...r.deliverables],boundary:r.boundary};
 }

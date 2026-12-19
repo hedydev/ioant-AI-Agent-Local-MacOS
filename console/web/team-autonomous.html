@@ -7,6 +7,7 @@
  <title>AI 开发团队 · OpenClaw</title>
  <link rel="icon" href="data:,">
  <link rel="stylesheet" href="/team.css">
+ <link rel="stylesheet" href="/team-behavior.css">
  <script type="module" src="/team-autonomous.js"></script>
 </head>
 <body class="autonomous">
@@ -23,6 +24,7 @@
    <a data-view="leader" href="#leader">Leader 沟通</a>
    <a data-view="overview" href="#overview">项目工作台</a>
    <a data-view="people" href="#people">项目团队</a>
+   <a data-view="behavior" href="#behavior">行为日志</a>
    <a data-view="tasks" href="#tasks">任务管理</a>
    <a data-view="knowledge" href="#knowledge">项目知识库</a>
    <h2>系统管理</h2>
@@ -75,6 +77,12 @@
      <section class="lobby-panel"><h3>团队沟通</h3><p class="lobby-hint">仅展示项目内的员工通信，不含 Leader 办公室内容。</p><div id="teamMessageRows"></div><div id="messageWaits"></div></section>
      <section class="lobby-panel"><h3>最近完成</h3><div id="overviewDone"></div><h3 class="lobby-secondary">需要关注</h3><div id="overviewAttention"></div></section>
     </div>
+    <section class="lobby-panel"><div class="lobby-panel-title"><h3>最近行为</h3><a href="#behavior">查看全部 →</a></div><div id="recentBehavior"></div></section>
+   </section>
+   <section data-panel="behavior" hidden>
+    <div class="projects-head"><h2>行为日志</h2><div class="actions"><label>分类 <select id="behaviorFilter"><option value="">全部</option><option value="leader">Leader 与审批</option><option value="onboarding">入职与会话</option><option value="directory">身份与团队查询</option><option value="communication">沟通</option><option value="tools">工具调用</option></select></label><button id="behaviorRefresh" type="button">刷新</button></div></div>
+    <p class="lobby-hint">这里只显示已接入的操作与结果，不包含命令、对话正文或凭据。</p>
+    <div id="behaviorRows"></div><button id="behaviorMore" type="button" hidden>加载更早</button>
    </section>
    <section data-panel="runtime" hidden><div class="actions"><button id="start">启动调度</button><button id="stop">停止调度</button><button id="tick">执行一次调度</button></div></section>
    <p id="notice" hidden></p>

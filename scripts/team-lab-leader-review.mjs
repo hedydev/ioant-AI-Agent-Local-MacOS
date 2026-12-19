@@ -1,3 +1,4 @@
+import {openTeamBehaviorLog} from '../console/team-behavior-log.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 import {writeFileSync} from 'node:fs';
@@ -23,7 +24,7 @@ export function parseLeaderReply(raw,phase='proposal',registered=[]){
 const check=(ok,code)=>{if(!ok)throw Error(code);};
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 export async function reviewLabDemand({baseUrl,token,accountId,projectId,employees,membersDb,requestsDb,
- requestKey,revision,ownerName='项目负责人',phase='proposal',runDir,beforeSend=async()=>{},fetchImpl,wait=pause}){
+ requestKey,revision,ownerName='项目负责人',phase='proposal',runDir,behaviorDb,beforeSend=async()=>{},fetchImpl,wait=pause}){
  check(['proposal','staffing'].includes(phase),'LAB_LEAD_PHASE_INVALID');
  const p='ai-team-lab',lead=employees.find(e=>e.actor==='C');
  check(lead?.role==='lead'&&lead.memberId==='lab-lead'&&lead.bound===true,'LAB_LEADER_BINDING_UNVERIFIED');
@@ -75,6 +76,11 @@ export async function reviewLabDemand({baseUrl,token,accountId,projectId,employe
     const parsed=parseLeaderReply(got.assistantText,phase,registered);
     const changed=parsed.kind==='staffing'?requests.saveStaffingReview(p,requestKey,{expectedRevision:revision,body:JSON.stringify({schema:1,text:parsed.text,roles:parsed.roles})}):parsed.kind==='clarification'?requests.askClarification(p,requestKey,{expectedRevision:revision,body:parsed.text}):
       requests.propose(p,requestKey,{expectedRevision:revision,proposal:parsed.text});
+    if(behaviorDb){let b;try{
+     b=openTeamBehaviorLog(behaviorDb);
+     b.record(p,{eventKey:'lead:'+requestId,actorKind:'employee',actorId:lead.memberId,action:({clarification:'leader.clarify',proposal:'leader.proposal',staffing:'leader.staffing'})[parsed.kind],
+      outcome:'completed',targetId:requestKey,source:'provider'});
+    }catch{}finally{b?.close();}}
     return {passed:true,kind:parsed.kind,revision:changed.revision,model:got.model?.actualModelSlug==='gpt-instant-fallback'?'instant_fallback':got.model?.actualModelSlug?'reported':'not_reported'};
    }
    await wait(650);

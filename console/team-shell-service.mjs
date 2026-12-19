@@ -1,7 +1,7 @@
 import {resolve} from 'node:path';
 import {executeProjectShell} from '../integrations/chatgpt-openclaw/shell-execution.mjs';
 import {createShellQueue} from '../integrations/chatgpt-openclaw/shell-queue.mjs';
-export function createTeamShellService({authorize,guard,resolveEnforcement,receipts,maxRunning=4,authorizeCapability=null,runShell=executeProjectShell}={}){
+export function createTeamShellService({authorize,guard,resolveEnforcement,receipts,maxRunning=4,authorizeCapability=null,runShell=executeProjectShell,onLocalTool}={}){
  if(typeof authorize!=='function'||typeof guard?.withWriteLease!=='function'||typeof resolveEnforcement!=='function'||!receipts)throw Error('team_shell_dependencies_required');
  const check=async(principal,lease,name)=>{if(authorizeCapability&&await authorizeCapability(principal,lease,name)!==true)throw Error('team_capability_denied');};
  const queue=createShellQueue({receipts,maxRunning,run:async(request,{principal,scope,signal})=>{
@@ -11,8 +11,13 @@ export function createTeamShellService({authorize,guard,resolveEnforcement,recei
    const current=await authorize(principal,scope);
    const enforcement=await resolveEnforcement(current);
    await check(principal,current,'shell_submit');
-   const result=await runShell({...request,cwd:resolve(current.path,request.cwd)},{projectRoot:current.path,enforcement,signal});
-   if(result.processGroupAbsent!==true)throw Error('shell_execution_unsettled');
+   const start=Date.now();
+   const notify=(outcome,exitCode=null)=>{try{onLocalTool?.(current,{toolName:'project_shell',outcome,durationMs:Date.now()-start,exitCode});}catch{}};
+   let result;
+   try{result=await runShell({...request,cwd:resolve(current.path,request.cwd)},{projectRoot:current.path,enforcement,signal});}
+   catch(e){notify('failed');throw e;}
+   if(result.processGroupAbsent!==true){notify('uncertain');throw Error('shell_execution_unsettled');}
+   notify(result.ok===true?'completed':'failed',Number.isInteger(result.exitCode)&&result.exitCode>=0&&result.exitCode<=255?result.exitCode:null);
    return result;
   });
  }});

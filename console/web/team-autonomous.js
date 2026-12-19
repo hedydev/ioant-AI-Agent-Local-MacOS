@@ -1,3 +1,4 @@
+import {createBehaviorView} from './team-behavior-ui.js';
 const $=s=>document.querySelector(s);
 let busy=false,board=null,boardProject=null;
 const lines=s=>s.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
@@ -351,6 +352,7 @@ function renderOrganization(b){
  root.append(grid);
  if(!members.some(m=>m.role==='lead'))root.append(node('p','尚未招聘 Leader'));
 }
+const behaviorUI=createBehaviorView({api,getBoard:()=>board,isActive:()=>view()==='behavior'&&!!boardProject&&boardProject===picker.value});
 function renderOverview(b){
  const root=$('#overviewMetrics');root.replaceChildren();
  for(const [label,n] of [['项目员工',b.members.length],['工作中',b.members.filter(m=>m.state==='working').length],['待验收',b.tasks.filter(t=>t.state==='review').length],['已完成',b.tasks.filter(t=>t.state==='completed').length]]){
@@ -362,6 +364,8 @@ function renderOverview(b){
  render('#overviewActive',b.tasks.filter(t=>['ready','assigned','running','review'].includes(t.state)),title);
  render('#overviewDone',[...b.tasks.filter(t=>t.state==='completed').sort((a,b)=>(b.updated_at??0)-(a.updated_at??0)).slice(0,8)],title);
  renderTeamActivity(b);
+ behaviorUI.renderRecent(b.recentBehavior);
+ if(view()==='behavior')void behaviorUI.load();
  const attention=[...b.tasks.filter(t=>t.state==='blocked').map(t=>'任务阻塞：'+t.title),...(b.recoveryRequired??[]).map(d=>'执行待核对：'+d.taskId),...(b.staffingRequests??[]).filter(r=>r.state==='pending').map(r=>'待审批招聘：'+r.role+' ×'+r.count)];
  render('#overviewAttention',attention,s=>s);
 }
@@ -749,6 +753,7 @@ function navigate(){
  showView()
  if(imEnabled()&&location.hash==='#leader'){chatMember=board?.members.find(m=>m.role==='lead')?.id??'lab-lead';chatSignature='';}
  if(view()==='work-chat')void refreshWorkChat();
+ if(view()==='behavior')void behaviorUI.load();
  if(!ready||busy)return
  if(view()==='talent')run(refreshTalent,true)
  else if(globalView())renderProjects()

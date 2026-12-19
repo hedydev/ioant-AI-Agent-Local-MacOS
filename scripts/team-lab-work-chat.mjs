@@ -1,3 +1,4 @@
+import {openTeamBehaviorLog} from '../console/team-behavior-log.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {createChatDockClient} from '../console/team-chatdock-client.mjs';
 import {inspectProviderJob,verifyChatDockMemberships} from '../console/team-chatdock-verification.mjs';
@@ -5,11 +6,12 @@ import {formatWorkChatMessage,openTeamWorkChat} from '../console/team-work-chat.
 const verify=(v,c)=>{if(!v)throw Error(c);};
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 export async function sendLabWorkChat({baseUrl,token,accountId,projectId,employees,membersDb,chatDb,
- messageId,beforeSend=async()=>{},fetchImpl,wait=pause}){
+ messageId,behaviorDb,beforeSend=async()=>{},fetchImpl,wait=pause}){
  const project='ai-team-lab',store=openTeamWorkChat(chatDb);
  const db=new DatabaseSync(membersDb,{readOnly:true});
  const q=db.prepare('SELECT id,name,role,state,session_key,generation FROM team_members WHERE project_key=? AND id=?');
  let reserved=false;
+ const log=event=>{if(!behaviorDb)return;let b;try{b=openTeamBehaviorLog(behaviorDb);b.record(project,event);}catch{}finally{b?.close();}};
  try{
   const message=store.get(project,messageId);
   verify(message?.state==='queued','WORK_CHAT_NOT_QUEUED');
@@ -39,6 +41,7 @@ export async function sendLabWorkChat({baseUrl,token,accountId,projectId,employe
    if(j.status==='complete'){
     verify(inspectProviderJob({job:j},scope).completed&&matched()&&typeof j.assistantText==='string'&&j.assistantText.trim(),'WORK_CHAT_COMPLETION_UNVERIFIED');
     store.transition(project,messageId,'sending','complete',j.assistantText.trim().slice(0,16000));
+    log({eventKey:'reply:'+messageId,actorKind:'employee',actorId:message.member,action:'workchat.reply',outcome:'completed',source:'provider'});
     return {passed:true,role:message.role,model:j.model?.actualModelSlug==='gpt-instant-fallback'?'instant_fallback':j.model?.actualModelSlug?'reported':'not_reported'};
    }
    await wait(650);
@@ -46,7 +49,8 @@ export async function sendLabWorkChat({baseUrl,token,accountId,projectId,employe
   throw Error('WORK_CHAT_TIMEOUT');
  }catch(e){
   const row=store.get(project,messageId),expected=reserved?'sending':'queued';
-  if(row?.state===expected)store.transition(project,messageId,expected,reserved?'uncertain':'not_sent');
+  if(row?.state===expected){store.transition(project,messageId,expected,reserved?'uncertain':'not_sent');
+   log({eventKey:'stopped:'+messageId,actorKind:'operator',actorId:'operator',targetId:row.member,action:'workchat.submit',outcome:reserved?'uncertain':'blocked',source:'provider'});}
   throw e;
  }finally{db.close();store.close();}
 }

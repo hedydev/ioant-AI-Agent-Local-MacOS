@@ -1,0 +1,4 @@
+.behavior-record{margin:.4rem 0;padding:.7rem;border:1px solid var(--line,#364153);border-radius:10px}
+.behavior-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:.6rem;align-items:center}
+.behavior-record p{font-size:.9rem;overflow-wrap:anywhere}
+@media(max-width:700px){.behavior-row{grid-template-columns:minmax(0,1fr) auto}.behavior-row small{grid-column:1/-1}}

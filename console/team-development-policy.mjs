@@ -1,5 +1,5 @@
 // Shared employee operating policy; not a provider capability or execution grant.
-export const DEVELOPMENT_POLICY_REVISION=4;
+export const DEVELOPMENT_POLICY_REVISION=5;
 export function employeeDevelopmentPolicy(){
  return {revision:DEVELOPMENT_POLICY_REVISION,knowledgeReference:{repository:'hedydev/hero-skills',revision:'481d2160c7c9e45b1b9fc8232bcf0a467c82b684',path:'ai-models/INSTANT_DEVELOPMENT.md'},preferredModelMode:'instant',automaticModelEscalation:false,escalationRequires:'product_owner_approval',taskStrategy:'bounded_incremental',verificationRequired:true,documentationRequired:true,rules:[
  'Use Instant for routine development; never request a higher reasoning mode automatically.',

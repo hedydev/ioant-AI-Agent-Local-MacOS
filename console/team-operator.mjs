@@ -1,8 +1,9 @@
+import {withOperatorBehavior} from './team-behavior-instrumentation.mjs';
 import {groupRecruitmentPlan,recruitGroup} from './team-group-recruitment.mjs';
 // Transport must authenticate the operator independently of request content.
 export function createTeamOperator({service,authorize,projectLabels=new Map(),talentCatalog,authorizeTalent}={}){
  if(!service||typeof authorize!=='function')throw new Error('operator_dependencies_required');
- return async function execute(principal,request){
+ async function executeAction(principal,request){
   if(!request||typeof request!=='object'||Array.isArray(request))throw new Error('invalid_operator_request');
   const {projectKey,action}=request;
   if(['talentCatalog','saveTalent','teamTemplates','saveTeamTemplate'].includes(action)){
@@ -21,9 +22,10 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
    return {projects:rows,observedAt:Date.now()};
   }
   if(typeof projectKey!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(projectKey))throw new Error('invalid_project');
-  const fields={decideProductReport:['id','expectedRevision','approve'],reconcileLeaderResponse:['id','receipt'],activateProductRequest:['id','expectedRevision'],submitProductRequest:['body'],decideProductRequest:['id','expectedRevision','approve'],chatdockStatus:[],listChatDockProfiles:[],inspectEmployeeChat:['chatId','accountId'],getChatProject:[],registerChatProject:['project'],prepareEmployeeChat:['memberId','url','expectedGeneration'],listEmployeeChats:[],listEmployeeChatCreations:[],reconcileEmployeeChatCreation:['requestId'],prepareCreatedEmployeeChat:['requestId'],provisionApprovedStaffing:['id'],decideStaffing:['id','approve'],reconcileResponse:['id','receipt'],reconcileMessageResponse:['id','receipt'],setDirectSuperior:['subordinate','superior'],addReportingRelationship:['relationship'],removeReportingRelationship:['relationship'],saveCapabilityGrant:['grant'],registerSkill:['id','version','content'],approveSkill:['id','version'],saveRoleProfile:['role','profile'],registerProjectType:['type'],registerRole:['role','label'],board:[],start:[],stop:[],tick:[],reconcile:['dispatchId','receipt'],recruitTeam:['templateId','revision','operationId','talentRevisions'],previewTeamRecruitment:['templateId','revision'],recruitTalent:['role','revision','name','provisionId'],advanceEmployeeChatEnrollment:['requestId'],createEmployeeChat:['memberId','expectedGeneration'],prepareEmployeeChatReplacement:['memberId','expectedGeneration'],initializeEmployeeChat:['memberId','chatId','expectedGeneration'],reconcileEmployeeInitialization:['memberId','generation'],retireMember:['memberId','expectedGeneration'],createMember:['name','role'],createTask:['task'],bindMember:['memberId','sessionKey','expectedGeneration']};
+  const fields={decideProductReport:['id','expectedRevision','approve'],reconcileLeaderResponse:['id','receipt'],activateProductRequest:['id','expectedRevision'],submitProductRequest:['body'],decideProductRequest:['id','expectedRevision','approve'],chatdockStatus:[],listChatDockProfiles:[],inspectEmployeeChat:['chatId','accountId'],getChatProject:[],registerChatProject:['project'],prepareEmployeeChat:['memberId','url','expectedGeneration'],listEmployeeChats:[],listEmployeeChatCreations:[],reconcileEmployeeChatCreation:['requestId'],prepareCreatedEmployeeChat:['requestId'],provisionApprovedStaffing:['id'],decideStaffing:['id','approve'],reconcileResponse:['id','receipt'],reconcileMessageResponse:['id','receipt'],setDirectSuperior:['subordinate','superior'],addReportingRelationship:['relationship'],removeReportingRelationship:['relationship'],saveCapabilityGrant:['grant'],registerSkill:['id','version','content'],approveSkill:['id','version'],saveRoleProfile:['role','profile'],registerProjectType:['type'],registerRole:['role','label'],listBehavior:['before','category'],board:[],start:[],stop:[],tick:[],reconcile:['dispatchId','receipt'],recruitTeam:['templateId','revision','operationId','talentRevisions'],previewTeamRecruitment:['templateId','revision'],recruitTalent:['role','revision','name','provisionId'],advanceEmployeeChatEnrollment:['requestId'],createEmployeeChat:['memberId','expectedGeneration'],prepareEmployeeChatReplacement:['memberId','expectedGeneration'],initializeEmployeeChat:['memberId','chatId','expectedGeneration'],reconcileEmployeeInitialization:['memberId','generation'],retireMember:['memberId','expectedGeneration'],createMember:['name','role'],createTask:['task'],bindMember:['memberId','sessionKey','expectedGeneration']};
   if(!Object.hasOwn(fields,action)||Object.keys(request).some(k=>!['projectKey','action',...fields[action]].includes(k)))throw new Error('invalid_operator_action');
   if(await authorize(principal,{projectKey,action})!==true)throw new Error('operator_access_denied');
+  if(action==='listBehavior')return service.listBehavior(projectKey,{before:request.before,category:request.category});
   if(action==='board'){
    const b=await service.board(projectKey);
    const chats=typeof service.listEmployeeChats==='function'?await service.listEmployeeChats(projectKey):[];
@@ -116,6 +118,6 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
    return service.reconcileAcknowledgment(projectKey,request.dispatchId,request.receipt);
   }
   return await service[action](projectKey)??{ok:true};
- };
+ }
+ return withOperatorBehavior(service,executeAction);
 }
-
