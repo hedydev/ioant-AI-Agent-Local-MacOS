@@ -1,4 +1,5 @@
 import {DatabaseSync} from 'node:sqlite';
+import {parsePlanReviewReply} from './team-plan-reply.mjs';
 import {createTeamPlanRoom} from './team-plan-room.mjs';
 import {planKey,validateTeamPlan} from './team-plan-tree.mjs';
 
@@ -62,9 +63,24 @@ export function openTeamPlanReview(file,{requests,members}){
     participants.set(m.id,{id:m.id,name:m.name,role:m.role,generation:m.generation});
   }
   const titles=new Map(plan.nodes.map(n=>[n.id,n.title]));
-  const feedback=decisions.map(({note,...entry})=>({...entry,title:titles.get(entry.nodeId)}));
+  const feedback=decisions.map(({note,invitationId,...entry})=>({...entry,title:titles.get(entry.nodeId)}));
   return {requestId:plan.requestId,requestRevision:plan.requestRevision,version:plan.version,state:plan.state,
-   participants:[...participants.values()],messages:rooms.read(p,plan),feedback};
+   participants:[...participants.values()],assignedMemberIds:[...new Set(plan.nodes.filter(n=>n.kind==='task').map(n=>n.memberId))],messages:rooms.read(p,plan),feedback};
+ };
+ const inviteScope=(p,{id,requestRevision,version,memberId})=>{
+  const plan=currentRoom(p,id,requestRevision);
+  if(plan.version!==version||plan.state!=='discussion')throw Error('plan_version_conflict');
+  const assignee=projectMember(p,memberId);
+  if(!active(assignee))throw Error('plan_assignee_unavailable');
+  const lead=members.list(p).find(m=>m.role==='lead'&&active(m));
+  if(!lead||lead.id!==plan.leadId)throw Error('plan_lead_changed');
+  const nodes=plan.nodes.filter(n=>n.kind==='task'&&n.memberId===memberId&&
+   n.generation===assignee.generation&&n.requiredRole===assignee.role);
+  if(!nodes.length)throw Error('plan_feedback_not_assigned');
+  const titles=new Map(plan.nodes.map(n=>[n.id,n.title]));
+  return {lead:{name:lead.name,id:lead.id},member:assignee,entries:nodes.map(n=>({
+   nodeId:n.id,title:n.title,requirements:n.requirements,acceptance:n.acceptance,dependsOn:n.dependsOn.map(d=>titles.get(d))
+  }))};
  };
  const read=(p,plan,member)=>{
   if(!plan)return null;
@@ -104,6 +120,24 @@ export function openTeamPlanReview(file,{requests,members}){
     const value={nodeId,memberId:m.id,generation:m.generation,decision,note:note.trim(),updatedAt:Date.now()};
     db.prepare('INSERT INTO team_plan_feedback VALUES (?,?,?,?,?,?) ON CONFLICT DO UPDATE SET data=excluded.data').run(p,id,requestRevision,version,nodeId,JSON.stringify(value));
     return value;
+   });
+  },
+  inviteScope,
+  applyInvite(p,args,{generation,invitationId,reply}){
+   return tx(()=>{
+    const scope=inviteScope(p,args);
+    if(scope.member.generation!==generation)throw Error('plan_assignee_changed');
+    const feedback=parsePlanReviewReply(reply,{invitationId,nodeIds:scope.entries.map(n=>n.nodeId)});
+    const previous=new Map(reviews(p,args.id,args.requestRevision,args.version).map(row=>[row.nodeId,row]));
+    // Do not clobber a separately submitted decision, and apply all or none.
+    if(feedback.some(row=>previous.has(row.nodeId)&&previous.get(row.nodeId).invitationId!==invitationId))
+     throw Error('plan_feedback_already_recorded');
+    for(const row of feedback){
+     if(previous.has(row.nodeId))continue;
+     const value={...row,memberId:scope.member.id,generation,invitationId,updatedAt:Date.now()};
+     db.prepare('INSERT INTO team_plan_feedback VALUES (?,?,?,?,?,?)').run(p,args.id,args.requestRevision,args.version,row.nodeId,JSON.stringify(value));
+    }
+    return feedback.length;
    });
   },
   roomRead(p,{id,requestRevision},actor){
@@ -151,7 +185,7 @@ export function openTeamPlanReview(file,{requests,members}){
   list(p){
    return requests.list(p).filter(r=>r.state==='approved'&&!r.task_plan).map(r=>current(p,r.id,r.revision)).filter(Boolean).map(plan=>{
     const feedback=reviews(p,plan.requestId,plan.requestRevision,plan.version);
-    return {...plan,feedback:feedback.map(({note,...value})=>value)};
+    return {...plan,feedback:feedback.map(({note,invitationId,...value})=>value)};
    });
   },
   close(){db.close();}

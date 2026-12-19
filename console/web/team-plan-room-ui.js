@@ -1,3 +1,4 @@
+import {renderPlanInvitationActions} from './team-plan-invitation-ui.js';
 const labels={accept:'已接受',split:'建议拆分',blocked:'有阻塞',unavailable:'暂无档期'};
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{
@@ -9,12 +10,12 @@ const el=(tag,text,cls)=>{
 
 export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel}){
  const contacts=$('planRoomContacts'),panel=$('planRoomThread'),directPanel=$('workDirectThread'),
-  log=$('planRoomTimeline'),form=$('planRoomForm'),box=$('planRoomDraft'),send=$('planRoomSend'),status=$('planRoomStatus');
+  log=$('planRoomTimeline'),form=$('planRoomForm'),box=$('planRoomDraft'),send=$('planRoomSend'),status=$('planRoomStatus'),invitePanel=$('planRoomInvitations');
  let current=null, timer, cycle=0, signature='', roster='', pending=null, inFlight=false, visible=null;
  const key=r=>r.requestId+':'+r.requestRevision;
  const mode=()=>{panel.hidden=!current&&directEnabled();directPanel.hidden=!!current||!directEnabled();};
  function select(id){
-  if(current!==id){current=id;visible=null;signature='';box.value='';status.textContent='';pending=null;send.disabled=true;}
+  if(current!==id){current=id;visible=null;signature='';invitePanel?.replaceChildren();box.value='';status.textContent='';pending=null;send.disabled=true;}
   mode();tick();
  }
  async function tick(){
@@ -40,7 +41,7 @@ export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel}
    if(!card){
     visible=null;$('planRoomTitle').textContent='分工群';
     $('planRoomMembers').textContent='暂无讨论。Lead 对已确认需求提出分工后，群会出现在这里。';
-    form.hidden=true;log.replaceChildren();signature='';return;
+    form.hidden=true;invitePanel?.replaceChildren();log.replaceChildren();signature='';return;
    }
    const room=await api('readPlanRoom',{id:card.requestId,requestRevision:card.requestRevision});
    if(seq!==cycle||!active()||current!==key(card))return;
@@ -52,6 +53,7 @@ export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel}
    if(signature!==text){
     const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<40;
     const previous=signature;signature=text;log.replaceChildren();
+    if(invitePanel)renderPlanInvitationActions(invitePanel,room,{api,refresh:tick,status,active:()=>active()&&current===key(card)&&visible?.version===room.version});
     const b=getBoard();
     const names=new Map((b?.members??[]).map(m=>[m.id,m.name]));
     const records=[...room.messages.map(m=>({...m,kind:'chat'})),...room.feedback.map(f=>({...f,at:f.updatedAt,kind:'feedback'}))];

@@ -8,6 +8,7 @@ import {openTeamService} from '../console/team-service.mjs';
 import {openTeamProductRequests} from '../console/team-product-requests.mjs';
 import {createConsoleServer} from '../console/http-server.mjs';
 import {createTeamOperator} from '../console/team-operator.mjs';
+import {openTeamOnboardingStore} from '../console/team-onboarding-store.mjs';
 import {openTeamMembers} from '../console/team-members.mjs';
 
 const scope='snake';
@@ -32,12 +33,12 @@ test('rejects structural cycles, executable containers, and cyclic or container 
  assert.throws(()=>validateTeamPlan(nodes.map(n=>n.id==='logic'?{...n,dependsOn:['merge']}:n)),/plan_dependency_cycle/);
  assert.throws(()=>validateTeamPlan([...nodes,nodes[1]]),/duplicate_plan_node/);
 });
-function fixture(t){
+function fixture(t,{invitationTransport,allowPlanInvitations=false}={}){
  const root=mkdtempSync(join(tmpdir(),'team-plan-'));
  const dataRoot=join(root,'data'), workspaceRoot=join(root,'workspaces');
  const denied=async()=>{throw Error('provider_disabled');};
  const open=()=>openTeamService({dataRoot,workspaceRoot,providers:new Map(),
-  adapters:{policy:async p=>({authorized:p===scope,paused:true}),resolveSession:denied,resolveRepository:denied,
+  adapters:{planReviewTransport:invitationTransport,policy:async p=>({authorized:p===scope,paused:true,allowPlanInvitations}),resolveSession:denied,resolveRepository:denied,
    resolveBase:denied,acquireLeases:denied,verifyLeases:denied,buildContext:denied,health:async()=>[],
    verifyTaskEvidence:denied,withSettlementLock:denied,verifyAcceptance:denied,revokeTaskAccess:denied}});
  let service=open();
@@ -49,6 +50,14 @@ function fixture(t){
   return members.bind(scope,id,{sessionKey:id+'-session',expectedGeneration:0});
  };
  const lead=add('lead','lead'),alice=add('alice','developer'),bob=add('bob','developer'),eve=add('eve','developer');
+ if(invitationTransport){
+  const onboarding=openTeamOnboardingStore(join(dataRoot,'onboarding-receipts.sqlite'));
+  for(const m of [alice,bob]){
+   const identity={projectKey:scope,memberId:m.id,generation:m.generation,profileRevision:0};
+   onboarding.issue(identity,'a'.repeat(64));onboarding.acknowledge(identity,'a'.repeat(64));
+  }
+  onboarding.close();
+ }
  const request=requests.create(scope,'Snake game');
  const at={id:request.id,requestRevision:3};
  const ownerApprove=async()=>{
@@ -164,4 +173,55 @@ test('project IM owner endpoint and employee tools share a real durable group wi
  assert.notEqual((await http('postPlanRoom',{...sent,version:2})).status,200);
  const board=await f.board();
  assert.equal(board.tasks.length,0);assert.equal(board.dispatches.length,0);
+});
+
+test('verified invitation is sent once, scoped to one employee, and ingests only exact task feedback',async t=>{
+ let attempt=0,sent,receipt;
+ const transport={ready:async()=>true,send:async s=>{attempt++;sent=s;},inspect:async()=>receipt};
+ const f=fixture(t,{invitationTransport:transport,allowPlanInvitations:true});
+ const args={...f.at,memberId:'alice',version:1};
+ await assert.rejects(f.service().sendPlanInvitation(scope,args),/approved_request_required/);
+ await f.ownerApprove();await f.propose();
+ await assert.rejects(f.service().sendPlanInvitation(scope,{...args,memberId:'eve'}),/plan_feedback_not_assigned/);
+ const job=await f.service().sendPlanInvitation(scope,args);
+ assert.equal(job.state,'running');assert.equal(sent.sessionKey,'alice-session');
+ assert.match(sent.text,/邀请发起：项目负责人/);assert.doesNotMatch(sent.text,/"nodeId":"ui"/);
+ await f.restart();
+ assert.equal((await f.service().sendPlanInvitation(scope,args)).invitationId,job.invitationId);
+ assert.equal(attempt,1);
+ const packet={...args,invitationId:job.invitationId};
+ receipt={...sent,verified:true,sessionKey:'bob-session',reply:'{}'};
+ assert.equal((await f.service().reconcilePlanInvitation(scope,packet)).state,'running');
+ const reply={invitationId:job.invitationId,feedback:[
+  {nodeId:'logic',decision:'accept',note:''},{nodeId:'merge',decision:'blocked',note:'等合并窗口'}
+ ]};
+ receipt={...sent,verified:true,reply:JSON.stringify(reply)};
+ const verified=await f.service().reconcilePlanInvitation(scope,packet);
+ assert.deepEqual([verified.state,verified.outcome,verified.count],['settled','imported',2]);
+ const room=await f.service().readPlanRoom(scope,f.at);
+ assert.deepEqual(room.feedback.map(r=>r.decision),['accept','blocked']);
+ assert.equal(room.feedback[1].note,undefined);
+ assert.equal((await f.board()).tasks.length,0);
+ assert.equal((await f.board()).dispatches.length,0);
+});
+test('blocked configuration will not send, and ambiguous stale invite never writes into new plan',async t=>{
+ const locked=fixture(t);await locked.ownerApprove();await locked.propose();
+ await assert.rejects(locked.service().sendPlanInvitation(scope,{...locked.at,memberId:'alice',version:1}),/plan_invitation_disabled/);
+ let attempt=0,receipt,sent;
+ const f=fixture(t,{allowPlanInvitations:true,invitationTransport:{ready:async()=>true,send:async s=>{
+  attempt++;sent=s;throw Error('ambiguous');
+ },inspect:async()=>receipt}});
+ await f.ownerApprove();await f.propose();
+ const args={...f.at,memberId:'bob',version:1};
+ const job=await f.service().sendPlanInvitation(scope,args);
+ assert.equal(job.state,'uncertain');
+ assert.equal((await f.service().sendPlanInvitation(scope,args)).state,'uncertain');
+ assert.equal(attempt,1);
+ await f.propose(1);
+ const room=await f.service().readPlanRoom(scope,f.at);
+ assert.equal(room.recovery[0].invitationId,job.invitationId);
+ receipt={...sent,verified:true,reply:JSON.stringify({invitationId:job.invitationId,feedback:[{nodeId:'ui',decision:'accept',note:''}]})};
+ const r=await f.service().reconcilePlanInvitation(scope,{...args,invitationId:job.invitationId});
+ assert.deepEqual([r.state,r.outcome],['settled','stale_plan']);
+ assert.deepEqual((await f.service().readPlanRoom(scope,f.at)).feedback,[]);
 });

@@ -12,6 +12,7 @@ import {createLeaderScheduler} from './team-leader-scheduler.mjs';
 import {inspectLeaderQueue} from './team-leader-queue.mjs';
 import {createTeamLeaderTools} from './team-leader-tools.mjs';
 import {activateApprovedProductRequest} from './team-product-activation.mjs';
+import {createPlanInvitationService} from './team-plan-invitation.mjs';
 import {openTeamPlanReview} from './team-plan-review.mjs';
 import {withTeamPlanTools} from './team-plan-tools.mjs';
 import {openTeamProductRequests} from './team-product-requests.mjs';
@@ -97,6 +98,11 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const recordBehavior=(projectKey,event)=>{try{behavior.record(projectKey,event);}catch(e){try{adapters.onBehaviorLogError?.(e);}catch{}}};
   const onboardingReceipts=open(openTeamOnboardingStore,'onboarding-receipts');
   const stores={chatCreations,onboardingReceipts,staffing,waits,execution,organization,mailbox,grants,logical,skills,roleProfiles,projectTypes,members,tasks,dispatches,events,workspaces,reviews,chatRegistry};
+  const planInvitations=adapters.planReviewTransport?createPlanInvitationService({plans:planReview,members,execution,
+   transport:adapters.planReviewTransport,stores,
+   isReady:(p,m)=>onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
+   record:(p,e)=>recordBehavior(p,{actorKind:'operator',actorId:'operator',source:'console',...e})}):null;
+  const planInvitationAllowed=async p=>{const policy=await adapters.policy(p);return !!planInvitations&&policy?.authorized===true&&policy.allowPlanInvitations===true;};
   const sessionBindingVerifier=typeof adapters.resolveSessionEvidence==='function'?createTeamSessionBindingVerifier({members,resolveEvidence:s=>adapters.resolveSessionEvidence(s,stores)}):null;
   const observeEmployee=createEmployeeBehaviorObserver(recordBehavior);
   const onboardingTransport=adapters.employeeOnboardingTransport;
@@ -375,7 +381,28 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    },
    async readPlanRoom(projectKey,args){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
-    return planReview.ownerRoomRead(projectKey,args);
+    const room=planReview.ownerRoomRead(projectKey,args);
+    const invitationsEnabled=await planInvitationAllowed(projectKey);ensure();
+    const invitations=room.participants.flatMap(m=>{
+     const lane=execution.find(projectKey,m.id,m.generation,
+      'plan-review:'+room.requestId+':'+room.requestRevision+':'+room.version);
+     return lane?[{memberId:m.id,invitationId:lane.id,state:lane.state}]:[];
+    });
+    const recovery=members.list(projectKey).flatMap(m=>{
+     const lane=execution.active(projectKey,m.id),parts=lane?.work_key.split(':');
+     if(lane?.kind!=='instruction'||parts?.[0]!=='plan-review'||parts[1]!==room.requestId||
+        +parts[2]!==room.requestRevision||+parts[3]===room.version||!['running','uncertain'].includes(lane.state))return [];
+     return [{memberId:m.id,name:m.name,invitationId:lane.id,state:lane.state,version:+parts[3]}];
+    });
+    return {...room,invitationsEnabled,invitations,recovery};
+   },
+   async sendPlanInvitation(projectKey,args){
+    ensure();if(!await planInvitationAllowed(projectKey))throw Error('plan_invitation_disabled');ensure();
+    return planInvitations.send(projectKey,args);
+   },
+   async reconcilePlanInvitation(projectKey,args){
+    ensure();if(!await planInvitationAllowed(projectKey))throw Error('plan_invitation_disabled');ensure();
+    return planInvitations.reconcile(projectKey,args);
    },
    async postPlanRoom(projectKey,args){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
