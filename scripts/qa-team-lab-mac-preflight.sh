@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-case "${1:---local}" in --local|--open-isolated|--prepare-local|--initialize-existing|--reconcile-onboarding|--recover-lead-onboarding|--clear-verified-lead-draft|--inspect-lead-job-tab|--clear-verified-lead-job-draft|--submit-clean-lead-onboarding|--benchmark-enrollment-reads|--initialize-lab-developers|--result|--self-test) ;; *) echo 'Usage: bash ai-team-lab-mac-preflight.sh [--local|--open-isolated|--prepare-local|--initialize-existing|--reconcile-onboarding|--recover-lead-onboarding|--clear-verified-lead-draft|--inspect-lead-job-tab|--clear-verified-lead-job-draft|--submit-clean-lead-onboarding|--benchmark-enrollment-reads|--initialize-lab-developers|--result|--self-test]' >&2; exit 2;; esac
+case "${1:---local}" in --local|--open-isolated|--prepare-local|--initialize-existing|--reconcile-onboarding|--recover-lead-onboarding|--clear-verified-lead-draft|--inspect-lead-job-tab|--clear-verified-lead-job-draft|--submit-clean-lead-onboarding|--benchmark-enrollment-reads|--initialize-lab-developers|--snake-plan-meeting|--result|--self-test) ;; *) echo 'Usage: bash ai-team-lab-mac-preflight.sh [--local|--open-isolated|--prepare-local|--initialize-existing|--reconcile-onboarding|--recover-lead-onboarding|--clear-verified-lead-draft|--inspect-lead-job-tab|--clear-verified-lead-job-draft|--submit-clean-lead-onboarding|--benchmark-enrollment-reads|--initialize-lab-developers|--snake-plan-meeting|--result|--self-test]' >&2; exit 2;; esac
 [[ "$#" -le 1 ]] || exit 2
 mode="${1:---local}"
 node_bin="$HOME/.openclaw/tools/node/bin/node"
@@ -9,7 +9,7 @@ if ! test -x "$node_bin" || ! "$node_bin" -e 'require("node:sqlite")' >/dev/null
 test -n "$node_bin" && "$node_bin" -e 'require("node:sqlite")' >/dev/null 2>&1 || { echo 'STOP: Node with node:sqlite is required.' >&2; exit 1; }
 code="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 launch=''
-if [[ "$mode" == --open-isolated || "$mode" == --prepare-local || "$mode" == --initialize-existing || "$mode" == --reconcile-onboarding || "$mode" == --recover-lead-onboarding || "$mode" == --clear-verified-lead-draft || "$mode" == --inspect-lead-job-tab || "$mode" == --clear-verified-lead-job-draft || "$mode" == --submit-clean-lead-onboarding || "$mode" == --benchmark-enrollment-reads || "$mode" == --initialize-lab-developers ]]; then
+if [[ "$mode" == --open-isolated || "$mode" == --prepare-local || "$mode" == --initialize-existing || "$mode" == --reconcile-onboarding || "$mode" == --recover-lead-onboarding || "$mode" == --clear-verified-lead-draft || "$mode" == --inspect-lead-job-tab || "$mode" == --clear-verified-lead-job-draft || "$mode" == --submit-clean-lead-onboarding || "$mode" == --benchmark-enrollment-reads || "$mode" == --initialize-lab-developers || "$mode" == --snake-plan-meeting ]]; then
  if lsof -nP -tiTCP:38479 -sTCP:LISTEN >/dev/null 2>&1; then
   echo 'STOP: QA port 38479 is already in use. This script will not attach to or stop that process.' >&2; exit 1
  fi

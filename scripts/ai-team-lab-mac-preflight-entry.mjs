@@ -15,13 +15,14 @@ const prepare=mode==='--prepare-local';
 const clearJobDraft=mode==='--clear-verified-lead-job-draft';
 const inspectLeadJobTab=mode==='--inspect-lead-job-tab'||clearJobDraft;
 const clearLeadDraft=mode==='--clear-verified-lead-draft';
+const snakeMeeting=mode==='--snake-plan-meeting';
 const developersOnly=mode==='--initialize-lab-developers';
 const benchmarkLead=mode==='--benchmark-enrollment-reads';
 const finalLeadRecovery=mode==='--submit-clean-lead-onboarding';
 const recoverLead=mode==='--recover-lead-onboarding'||finalLeadRecovery;
 const enroll=mode==='--initialize-existing'||recoverLead||developersOnly,reconcile=mode==='--reconcile-onboarding'||benchmarkLead;
-const live=mode==='--open-isolated'||prepare||enroll||reconcile||clearLeadDraft||inspectLeadJobTab;
-const base={schema:3,project:'AI-Team-Lab',mode,readOnly:!prepare&&!enroll&&(!reconcile||benchmarkLead)&&!clearLeadDraft&&!clearJobDraft,messagesSent:enroll?null:0,
+const live=mode==='--open-isolated'||prepare||enroll||reconcile||clearLeadDraft||inspectLeadJobTab||snakeMeeting;
+const base={schema:3,project:'AI-Team-Lab',mode,readOnly:!snakeMeeting&&!prepare&&!enroll&&(!reconcile||benchmarkLead)&&!clearLeadDraft&&!clearJobDraft,messagesSent:enroll||snakeMeeting?null:0,
  chatsCreated:0,automaticDispatchChanged:false,realDispatchReady:false};
 const steps=[];
 let server,started=false,armedConversation=null,result={...base,steps};
@@ -55,9 +56,9 @@ try{
   server.server.removeAllListeners('request');
   server.server.on('request',(req,res)=>{
    const path=String(req.url??'').split('?')[0];
-   if(enroll&&armedConversation&&req.method==='POST'&&path==='/v1/provider/conversations/'+armedConversation+'/messages'&&
+   if((enroll||snakeMeeting)&&armedConversation&&req.method==='POST'&&path==='/v1/provider/conversations/'+armedConversation+'/messages'&&
       new URL(req.url,'http://127.0.0.1').searchParams.get('accountId')===s.accountId)return handler(req,res);
-   if((enroll||reconcile)&&req.method==='GET'&&path==='/v1/provider/jobs'&&
+   if((enroll||reconcile||snakeMeeting)&&req.method==='GET'&&path==='/v1/provider/jobs'&&
       new URL(req.url,'http://127.0.0.1').searchParams.get('accountId')===s.accountId)return handler(req,res);
    if(req.method==='GET'&&(/^\/v1\/provider\/(?:runtime|accounts|projects|project-conversations)$/.test(path)||
       /^\/v1\/provider\/conversations\/[a-f0-9-]{36}\/active-job$/.test(path)))return handler(req,res);
@@ -65,7 +66,7 @@ try{
   });
   await step('isolated_provider_start',()=>server.listen());started=true;
   console.error('Checking only the existing isolated QA Chrome profile. Sign in there if prompted.');
-  const client=createChatDockClient({baseUrl:'http://127.0.0.1:'+s.runtime.port,token:s.runtime.token,timeoutMs:35000,...(enroll?{enrollmentWriteScopes:[{accountId:s.accountId,projectId:s.providerProjectId}]}:{})});
+  const client=createChatDockClient({baseUrl:'http://127.0.0.1:'+s.runtime.port,token:s.runtime.token,timeoutMs:35000,...(snakeMeeting?{planReviewWriteScopes:[{accountId:s.accountId,projectId:s.providerProjectId}]}:{}),...(enroll?{enrollmentWriteScopes:[{accountId:s.accountId,projectId:s.providerProjectId}]}:{})});
 
   const knownAccounts=await step('isolated_account_ready',async()=>{
    const started=Date.now();
@@ -91,6 +92,18 @@ try{
       readLocalLabReadiness(after).registryVerified.length!==3)throw Error('LAB_REGISTRY_SCOPE_CHANGED');
    result.rolesCreated=await step('prepare_local_roles',()=>prepareLocalLabRoles(after));
    Object.assign(result,await step('check_local_roles',()=>readLocalLabReadiness(after)));
+  }
+  if(snakeMeeting){
+   if(!result.liveMembershipVerified||result.code!=='LAB_SESSIONS_VERIFIED'||result.onboardingCurrent?.length!==3)throw Error('LAB_MEETING_SCOPE_UNVERIFIED');
+   const {runBoundSnakeMeeting}=await import('./ai-team-lab-snake-meeting.mjs');
+   result.meetingAttempts=[];
+   result.meeting=await step('snake_plan_meeting',()=>runBoundSnakeMeeting({identity:s,client,
+    selectChat:async e=>await selectVerifiedChat(e)&&inspectProviderActivity(await client.activeJob(s.accountId,e.conversationId))==='idle',
+    authorizePost:async(id,send)=>{if(armedConversation)throw Error('LAB_MEETING_POST_ALREADY_ARMED');armedConversation=id;
+     try{return await send();}finally{armedConversation=null;}},
+    markAttempt:actor=>{result.meetingAttempts.push(actor);console.error('Planning message: '+actor);},
+    onProgress:progress=>{result.meeting=progress;}}));
+   result.code=result.meeting.stage==='reviewed'?'LAB_SNAKE_PLAN_REVIEWED':'LAB_SNAKE_PLAN_PENDING';
   }
   if(inspectLeadJobTab){
    if(!result.liveMembershipVerified||result.registryVerified?.length!==3||result.code!=='LAB_SESSIONS_VERIFIED')throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
@@ -147,4 +160,4 @@ try{
  renameSync(pending,join(dir,'latest.json'));
 }catch{result.receiptSaved=false;}
 console.log(JSON.stringify(result,null,2));
-if(!['LAB_LOCAL_ONLY','LAB_SESSIONS_VERIFIED','LAB_ONBOARDING_VERIFIED','LAB_LEAD_ONBOARDING_VERIFIED','LAB_LEAD_DRAFT_CHECKED','LAB_LEAD_DRAFT_PRESERVED','LAB_LEAD_JOB_TAB_CHECKED','LAB_ENROLLMENT_READS_BENCHMARKED'].includes(result.code))process.exitCode=1;
+if(!['LAB_LOCAL_ONLY','LAB_SESSIONS_VERIFIED','LAB_ONBOARDING_VERIFIED','LAB_LEAD_ONBOARDING_VERIFIED','LAB_LEAD_DRAFT_CHECKED','LAB_LEAD_DRAFT_PRESERVED','LAB_LEAD_JOB_TAB_CHECKED','LAB_ENROLLMENT_READS_BENCHMARKED','LAB_SNAKE_PLAN_REVIEWED'].includes(result.code))process.exitCode=1;
