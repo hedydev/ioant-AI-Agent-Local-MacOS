@@ -7,16 +7,28 @@ import {openTeamService} from '../console/team-service.mjs';
 import {openTeamChatRegistry} from '../console/team-chat-registry.mjs';
 import {createTeamOperator} from '../console/team-operator.mjs';
 
-const project='lab',pinned='g-p-'+'a'.repeat(32),chat='aabbccdd-1111-2222-8333-000000000001';
-async function fixture(t,{ambiguous=false}={}){
+const project='lab',pinned='g-p-'+'a'.repeat(32),chat='aabbccdd-1111-2222-8333-000000000001',next='aabbccdd-1111-2222-8333-000000000002',account='aabbccdd-1111-2222-8333-000000000099';
+async function fixture(t,{ambiguous=false,creatorFails=false}={}){
  const root=mkdtempSync(join(tmpdir(),'team-init-'));
  const dataRoot=join(root,'data'),denied=async()=>{throw Error('not_supported');};
- let attempts=0,last=null,wrong=false,scopeOK=true;
+ let attempts=0,last=null,wrong=false,scopeOK=true,revoked=false,created=0,payload=null;
  const service=openTeamService({dataRoot,workspaceRoot:join(root,'work'),providers:new Map(),adapters:{
-  policy:async p=>({authorized:p===project,paused:true,allowEmployeeInitialization:true,requireOnboarding:true}),
+  policy:async p=>({authorized:p===project,paused:true,allowEmployeeInitialization:true,requireOnboarding:true,allowEmployeeChatCreation:true,allowEmployeeChatReplacement:true,employeeChatAccountId:account}),
   resolveSession:denied,resolveRepository:denied,resolveBase:denied,acquireLeases:denied,verifyLeases:denied,
   buildContext:denied,health:async()=>[],verifyTaskEvidence:denied,withSettlementLock:denied,verifyAcceptance:denied,revokeTaskAccess:denied,
   resolveSessionEvidence:async s=>scopeOK?{...s,verified:true,authorized:true,shared:false}:null,
+  verifyEmployeeAccessRevoked:async()=>revoked,
+  employeeChatCreator:{authorize:async s=>s.project_id===pinned&&s.account_id===account,createConversation:async s=>{
+   created++;payload=s;if(creatorFails)throw Error('ambiguous creation');
+  }},
+  creationClient:{
+   runtime:async()=>({protocolVersion:13,providerApiVersion:'1.1',ready:true}),
+   accounts:async()=>({accounts:[{id:account,profileId:account,authorized:true,state:'ready'}]}),
+   projects:async()=>({projects:[{id:pinned}]}),
+   projectConversations:async()=>({projectId:pinned,cursor:null,conversations:[{id:next,projectId:pinned}]}),
+   jobByRequest:async(a,r)=>({job:{id:'job-1',accountId:a,projectId:pinned,requestId:r,conversationId:next,
+    projectVerified:true,completionVerified:true,submitted:true,status:'complete',userMessageId:'u',assistantMessageId:'a'}})
+  },
   employeeOnboardingTransport:{
    send:async s=>{attempts++;last=s;if(ambiguous)throw Error('socket disconnected after submit');},
    inspect:async s=>({...s,sessionKey:wrong?'foreign-chat':s.sessionKey,verified:true,completed:true,acknowledged:true})
@@ -32,7 +44,7 @@ async function fixture(t,{ambiguous=false}={}){
  const mark=()=>registry.recordVerification(project,chat,{generation:1,verifiedAt:Date.now(),accountId:'fixture'});
  const input={memberId:m.id,chatId:chat,expectedGeneration:0};
  const readiness=async()=>(await service.board(project)).onboarding.find(r=>r.memberId===m.id);
- return {service,input,mark,readiness,attempts:()=>attempts,last:()=>last,wrongScope:v=>{wrong=v;},bindingLost:()=>{scopeOK=false;}};
+ return {service,input,mark,readiness,registry,created:()=>created,payload:()=>payload,revoke:()=>{revoked=true;},attempts:()=>attempts,last:()=>last,wrongScope:v=>{wrong=v;},bindingLost:()=>{scopeOK=false;}};
 }
 test('owner-selected verified chat binds, receives the QA guide, and only then becomes ready',async t=>{
  const f=await fixture(t);
@@ -65,4 +77,38 @@ test('untrusted operator or stale binding cannot initialize',async t=>{
  f.bindingLost();
  await assert.rejects(f.service.initializeEmployeeChat(project,f.input),/session_binding_unverified/);
  assert.equal(f.attempts(),0);
+});
+
+test('supported provider creates only once and reconciles the original request before enrollment',async t=>{
+ const f=await fixture(t,{creatorFails:true});
+ const m=await f.service.createMember(project,{name:'Dev',role:'developer'});
+ const c=await f.service.createEmployeeChat(project,{memberId:m.id,expectedGeneration:0});
+ assert.equal(c.state,'uncertain');
+ const again=await f.service.createEmployeeChat(project,{memberId:m.id,expectedGeneration:0});
+ assert.equal(again.state,'complete');assert.equal(again.requestId,c.requestId);
+ assert.equal(f.created(),1);assert.equal(f.payload().requestId,c.requestId);
+ const e=await f.service.prepareCreatedEmployeeChat(project,c.requestId);
+ assert.equal(e.chatId,next);assert.equal(e.authorizationVerified,false);
+ await assert.rejects(f.service.initializeEmployeeChat(project,{memberId:m.id,chatId:next,expectedGeneration:0}),/registration_unverified/);
+ assert.equal((await f.service.advanceEmployeeChatEnrollment(project,c.requestId)).ready,true);
+ assert.equal((await f.service.advanceEmployeeChatEnrollment(project,c.requestId)).ready,true);
+ assert.equal(f.attempts(),1);assert.equal(f.created(),1);
+});
+test('safe rebind requires verified old-access revocation and a fresh acknowledgement',async t=>{
+ const f=await fixture(t);f.mark();
+ await f.service.initializeEmployeeChat(project,f.input);
+ const memberId=f.input.memberId;
+ await assert.rejects(f.service.prepareEmployeeChatReplacement(project,{memberId,expectedGeneration:1}),/old_access_unverified/);
+ f.revoke();
+ const pending=await f.service.prepareEmployeeChatReplacement(project,{memberId,expectedGeneration:1});
+ assert.equal(pending.state,'replacement_pending');assert.equal(pending.generation,2);
+ assert.equal((await f.readiness()).ready,false);
+ await assert.rejects(f.service.initializeEmployeeChat(project,f.input),/binding_invalid/);
+ const incoming=await f.service.createEmployeeChat(project,{memberId,expectedGeneration:2});
+ const e=await f.service.prepareCreatedEmployeeChat(project,incoming.requestId);
+ assert.equal(e.generation,3);
+ f.registry.recordVerification(project,next,{accountId:account,generation:3,verifiedAt:Date.now()});
+ assert.equal((await f.service.initializeEmployeeChat(project,{memberId,chatId:next,expectedGeneration:2})).ready,true);
+ assert.equal((await f.readiness()).generation,3);
+ assert.equal(f.attempts(),2);assert.equal(f.created(),1);
 });

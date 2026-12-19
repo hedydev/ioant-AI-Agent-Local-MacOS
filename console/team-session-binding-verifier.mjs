@@ -11,7 +11,7 @@ export function createTeamSessionBindingVerifier({members,resolveEvidence}={}){
   try{before=members.get(projectKey,memberId);}catch{return false;}
   if(!before)return false;
   const enrolling=expectedGeneration!==undefined;
-  if(enrolling?(before.generation!==expectedGeneration||before.task_id!==null||!['unbound','idle'].includes(before.state)):(before.generation!==generation||before.session_key!==sessionKey||!['idle','working','waiting'].includes(before.state)))return false;
+  if(enrolling?(before.generation!==expectedGeneration||before.task_id!==null||(!['unbound','idle'].includes(before.state)&&!(before.state==='replacement_pending'&&members.hasIdleReplacement?.(projectKey,memberId,expectedGeneration)===true))):(before.generation!==generation||before.session_key!==sessionKey||!['idle','working','waiting'].includes(before.state)))return false;
   const targetGeneration=enrolling?expectedGeneration+1:generation;
   const evidence=await resolveEvidence({projectKey,memberId,sessionKey,generation:targetGeneration});
   if(evidence?.verified!==true||evidence.authorized!==true||evidence.projectKey!==projectKey||evidence.memberId!==memberId||evidence.sessionKey!==sessionKey||evidence.generation!==targetGeneration||evidence.shared!==false)return false;

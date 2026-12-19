@@ -9,6 +9,8 @@ export function openTeamMembers(file,{hasRole=(_p,r)=>['lead','developer','revie
  db.exec('BEGIN IMMEDIATE');
  try{if(!db.prepare('PRAGMA table_info(team_members)').all().some(c=>c.name==='dispatch_id'))db.exec('ALTER TABLE team_members ADD COLUMN dispatch_id TEXT');db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');db.close();throw e;}
  db.exec('CREATE TABLE IF NOT EXISTS team_member_releases(project_key TEXT NOT NULL,dispatch_id TEXT NOT NULL,member_id TEXT NOT NULL,task_id TEXT NOT NULL,generation INTEGER NOT NULL,PRIMARY KEY(project_key,dispatch_id))');
+ db.exec('CREATE TABLE IF NOT EXISTS team_idle_replacements(project_key TEXT NOT NULL,member_id TEXT NOT NULL,generation INTEGER NOT NULL,PRIMARY KEY(project_key,member_id,generation))');
+ const hasIdleReplacement=(p,id,g)=>!!db.prepare('SELECT 1 FROM team_idle_replacements WHERE project_key=? AND member_id=? AND generation=?').get(p,id,g);
  const valid=s=>typeof s==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(s);
  const get=(project,id)=>{const row=db.prepare('SELECT * FROM team_members WHERE project_key=? AND id=?').get(project,id);if(!row)throw new Error('member_not_found');return row;};
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const value=fn();db.exec('COMMIT');return value;}catch(e){db.exec('ROLLBACK');throw e;}};
@@ -76,6 +78,28 @@ export function openTeamMembers(file,{hasRole=(_p,r)=>['lead','developer','revie
      throw Error('retirement_handoff_required');
     if(row.session_key!==null&&oldAccessRevoked!==true)throw Error('retirement_access_revocation_required');
     db.prepare("UPDATE team_members SET session_key=NULL,generation=generation+1,state='retired',updated_at=? WHERE project_key=? AND id=?").run(Date.now(),project,id);
+    return get(project,id);
+   });
+  },
+  hasIdleReplacement,
+  prepareIdleReplacement(project,id,{expectedGeneration,oldAccessRevoked}){
+   return tx(()=>{
+    const row=get(project,id);
+    if(row.generation!==expectedGeneration)throw Error('stale_generation');
+    if(row.state!=='idle'||!row.session_key||row.task_id!==null||row.dispatch_id!==null||
+     oldAccessRevoked!==true||row.generation>Number.MAX_SAFE_INTEGER-2)throw Error('handoff_required');
+    db.prepare('INSERT INTO team_idle_replacements VALUES (?,?,?)').run(project,id,row.generation+1);
+    db.prepare("UPDATE team_members SET session_key=NULL,generation=generation+1,state='replacement_pending',updated_at=? WHERE project_key=? AND id=?").run(Date.now(),project,id);
+    return get(project,id);
+   });
+  },
+  finishIdleReplacement(project,id,{sessionKey,expectedGeneration}){
+   if(!valid(sessionKey))throw Error('invalid_binding');
+   return tx(()=>{
+    const row=get(project,id);
+    if(row.generation!==expectedGeneration||row.state!=='replacement_pending'||row.session_key!==null||row.task_id!==null||
+     !hasIdleReplacement(project,id,expectedGeneration))throw Error('handoff_required');
+    db.prepare("UPDATE team_members SET session_key=?,generation=generation+1,state='idle',updated_at=? WHERE project_key=? AND id=?").run(sessionKey,Date.now(),project,id);
     return get(project,id);
    });
   },

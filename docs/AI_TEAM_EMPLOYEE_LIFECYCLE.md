@@ -48,3 +48,29 @@ This implementation is provider-neutral. Its acceptance fixtures verify the
 native service and gate with a simulated authorized provider. No installed
 production transport, automatic new Chat creation, rebinding of an existing
 employee or Mac deployment is implied.
+
+## New and replacement session entry points
+
+`createEmployeeChat` is opt-in and requires an explicitly authorized
+creator adapter, configured project/account mapping, and a currently
+eligible employee (unbound or marked idle replacement). A durable request
+is reserved before calling the creator. The POST response is not treated
+as proof: read the same Provider request and verify completion and Project
+membership. Repeated calls recover the same request, not a second Chat.
+
+`advanceEmployeeChatEnrollment` continues an existing request. It confirms
+creation, prepares registration with a fresh Project membership check,
+and delegates to the independent session verifier and receipt-gated
+initializer. It is safe to repeat after a confirmed stage. A pending or
+uncertain creation returns its state without resending or binding.
+
+`prepareEmployeeChatReplacement` requires an idle employee, no active task,
+dispatch or response lane, versioned authorization and independently verified
+revocation of the old access. It preserves the original conversation and
+invalidates its generation. A new Chat records a distinct generation and
+needs new onboarding before dispatch; the old acknowledgement is useless.
+
+These entry points default to disabled. The included tests exercise a
+simulated authorized connector. An installed, approved creator, session
+verifier, and onboarding transport must be configured before Mac or
+production end-to-end use. Do not infer provider support from these tests.

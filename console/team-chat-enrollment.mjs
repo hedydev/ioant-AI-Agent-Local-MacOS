@@ -5,7 +5,7 @@ export function createTeamChatEnrollment({registry,members,execution,authorizePr
   async prepare(projectKey,{memberId,url,expectedGeneration}={}){
    if(await authorizeProject(projectKey)!==true)throw Error('project_not_authorized');
    const m=members.get(projectKey,memberId);
-   if(!m||m.generation!==expectedGeneration||m.state!=='unbound'||m.task_id!==null||m.session_key||execution.active(projectKey,memberId))throw Error('employee_not_ready_for_enrollment');
+   if(!m||m.generation!==expectedGeneration||(m.state!=='unbound'&&!(m.state==='replacement_pending'&&members.hasIdleReplacement?.(projectKey,memberId,expectedGeneration)===true))||m.task_id!==null||m.session_key||execution.active(projectKey,memberId))throw Error('employee_not_ready_for_enrollment');
    const chat=registry.registerChat({projectKey,memberId,memberLabel:m.role,generation:m.generation+1,url,createdAt:clock()});
    return {chatId:chat.chat_id,memberId,generation:chat.generation,desiredTitle:chat.desired_title,url:chat.url,state:'pending_verification',authorizationVerified:false};
   },
