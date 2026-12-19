@@ -31,7 +31,13 @@ test('dashboard exposes only a scoped enrollment count and the board shows the o
  await unauthorized.text();
  const page=await fetch(origin+'/autonomous');
  assert.equal(page.status,200);
+ assert.match(page.headers.get('content-security-policy'),/; frame-src https:\/\/drive\.google\.com$/);
+ assert.match(page.headers.get('content-security-policy'),/frame-ancestors 'none'/);
  assert.match(await page.text(),/id="leadEnrollmentInbox"/);
+ const legacy=await fetch(origin+'/');
+ assert.equal(legacy.status,200);
+ assert.doesNotMatch(legacy.headers.get('content-security-policy'),/frame-src/);
+ await legacy.text();
  for(const path of ['/team-work-chat-files.js','/team-drive-references.js']){
   const asset=await fetch(origin+path);
   assert.equal(asset.status,200);

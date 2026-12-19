@@ -32,7 +32,8 @@ export function createConsoleServer(service,{port=18489,token=randomBytes(32).to
    if(req.method==='GET'&&Object.hasOwn(assets,path)){
     let body=await readFile(fileURLToPath(new URL('./web/'+assets[path],import.meta.url)),'utf8');
     if(path==='/'||path==='/servers'||path==='/team'||path==='/autonomous')body=body.replace('{{CONSOLE_TOKEN}}',token);
-    return reply(200,body,{'content-type':TYPES[assets[path].split('.').at(-1)]});
+    const preview=team&&path==='/autonomous'?{'content-security-policy':common['content-security-policy']+'; frame-src https://drive.google.com'}:{};
+    return reply(200,body,{'content-type':TYPES[assets[path].split('.').at(-1)],...preview});
    }
    if(!path.startsWith('/api/'))return reply(404,{state:'not_found'});
    if(!equal(req.headers['x-console-token'],token)||req.headers.origin&&req.headers.origin!==origin)return reply(403,{state:'blocked',reason:'local_session_required'});

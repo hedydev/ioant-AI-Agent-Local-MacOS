@@ -6,7 +6,11 @@ import {formatEmployeeMessage} from '../console/team-employee-message-format.mjs
 
 const screenshot='https://drive.google.com/file/d/Test_Screenshot_ID/view';
 const report='https://docs.google.com/document/d/Test_Report_ID/edit';
-const node=(tag,text)=>({tag,text,children:[],append(...children){this.children.push(...children);}});
+function node(tag,text){
+ return {tag,text,textContent:text,attributes:{},children:[],setAttribute(k,v){this.attributes[k]=v;},
+  append(...children){for(const child of children){child.parent=this;this.children.push(child);}},
+  remove(){this.parent.children=this.parent.children.filter(child=>child!==this);}};
+}
 
 test('QA handoff renders source links in chat, never fetching their contents or claiming access',()=>{
  const bubble=node('article');
@@ -21,6 +25,31 @@ test('QA handoff renders source links in chat, never fetching their contents or 
   assert.equal(c.children[2].target,'_blank');
   assert.equal(c.children[2].rel,'noopener noreferrer');
  }
+});
+
+test('only the Drive file card previews on click; collapsing removes the external frame',()=>{
+ const bubble=node('article');
+ renderWorkChatMessageBody(bubble,screenshot+'?resourcekey=0-example'+'\n'+report,node);
+ const [file,doc]=bubble.children;
+ const trigger=file.children.find(child=>child.tag==='button');
+ assert.equal(trigger.type,'button');
+ assert.equal(trigger.attributes['aria-expanded'],'false');
+ assert.equal(doc.children.some(child=>child.tag==='button'),false);
+ assert.equal(file.children.some(child=>child.children.some(n=>n.tag==='iframe')),false);
+ trigger.onclick();
+ assert.equal(trigger.attributes['aria-expanded'],'true');
+ assert.equal(trigger.textContent,'收起预览');
+ const preview=file.children.at(-1);
+ const frame=preview.children.find(child=>child.tag==='iframe');
+ assert.equal(frame.src,screenshot.replace(/\/view$/u,'/preview')+'?resourcekey=0-example');
+ assert.equal(frame.attributes.sandbox,'allow-scripts allow-same-origin');
+ assert.equal(frame.referrerPolicy,'no-referrer');
+ assert.match(file.children[1].text,/未核验访问/);
+ assert.match(preview.children[0].text,/检查登录或访问权限/);
+ trigger.onclick();
+ assert.equal(trigger.attributes['aria-expanded'],'false');
+ assert.equal(file.children.includes(preview),false);
+ assert.equal(file.children[2].href,screenshot+'?resourcekey=0-example');
 });
 
 test('only canonical HTTPS Google file references become cards, with bounded dedupe',()=>{

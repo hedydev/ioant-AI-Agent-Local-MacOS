@@ -2,8 +2,12 @@
 
 Paste a supported Google Drive file or folder link, or a Google Docs, Sheets or
 Slides link, into a direct or group work chat. The timeline shows a file card
-alongside the message. Cards open the original Google item and do not fetch,
-upload, embed, proxy, or share files. Opening a card is not a verified read.
+alongside the message. Cards can always open the original Google item. Drive
+file cards can also show Google's viewer on demand. The viewer starts only on
+click and unloads on collapse. It uses the viewer's browser and existing Drive
+permissions; if embedding or sign-in is blocked, use the original link. The
+console does not download, proxy, upload, or share a file. Opening a card or
+preview does not establish a verified read.
 
 Recommended root: one private folder per project, with separate folders for
 requirements, task handoffs by task ID, and QA evidence by task ID and build.
