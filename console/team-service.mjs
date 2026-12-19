@@ -11,6 +11,8 @@ import {createLeaderDelivery} from './team-leader-delivery.mjs';
 import {createLeaderScheduler} from './team-leader-scheduler.mjs';
 import {inspectLeaderQueue} from './team-leader-queue.mjs';
 import {createLeadRoundWake} from './team-lead-round-wake.mjs';
+import {createInitialTaskPoller} from './team-initial-task-poller.mjs';
+import {initialTaskProviderKey} from './team-chatdock-initial-task.mjs';
 import {createMessageResponsePoller} from './team-message-response-poller.mjs';
 import {createTeamTaskContinuation} from './team-task-continuation.mjs';
 import {createTeamTaskCheckpoint} from './team-task-checkpoint.mjs';
@@ -134,10 +136,22 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     return createTeamOnboarding({whoami,organization,resolveProjectBrief:adapters.resolveProjectBrief})(principal);
    }
   }):null;
-  const bridge=createTeamChatBridge({providers,resolveSession:s=>adapters.resolveSession(s,stores)});
-  const responseEnabled=typeof adapters.verifyResponseCompletion==='function';
-  const taskResponse=createTeamTaskResponse({execution,send:v=>bridge.send(v),verifyCompletion:(lane,receipt)=>responseEnabled?adapters.verifyResponseCompletion(lane,receipt,stores):false});
-  const messageEnabled=responseEnabled&&['resolveMessageRecipient','sendEmployeeMessage','verifyMessageDelivery'].every(k=>typeof adapters[k]==='function');
+  const initial=adapters.initialTaskDelivery;
+  const teamProviders=initial?new Map(providers):providers;
+  if(initial)teamProviders.set(initialTaskProviderKey,initial.provider(stores,p=>adapters.policy(p)));
+  const initialRoute=s=>!!initial?.covered(s.projectKey)&&!!tasks.get(s.projectKey,s.taskId).hierarchicalPlan;
+  const bridge=createTeamChatBridge({providers:teamProviders,
+   resolveSession:s=>initialRoute(s)?initial.resolve(s,stores):adapters.resolveSession(s,stores)});
+  const responseEnabled=!!initial||typeof adapters.verifyResponseCompletion==='function';
+  const verifyTaskResponse=(lane,receipt)=>{
+   if(initial?.covered(lane.project)&&lane.kind==='task'&&lane.work_key?.startsWith('task:')){
+    const d=dispatches.get(lane.project,lane.work_key.slice(5));
+    if(initialRoute({projectKey:lane.project,taskId:d.task_id}))return initial.verifyResponse(lane,receipt,stores);
+   }
+   return typeof adapters.verifyResponseCompletion==='function'?adapters.verifyResponseCompletion(lane,receipt,stores):false;
+  };
+  const taskResponse=createTeamTaskResponse({execution,send:v=>bridge.send(v),verifyCompletion:verifyTaskResponse});
+  const messageEnabled=typeof adapters.verifyResponseCompletion==='function'&&['resolveMessageRecipient','sendEmployeeMessage','verifyMessageDelivery'].every(k=>typeof adapters[k]==='function');
   const continuations=createTeamTaskContinuation({tasks,dispatches,members,mailbox,execution,getPolicy:p=>adapters.policy(p),
    available:messageEnabled});
   let leadRoundWake;
@@ -168,6 +182,9 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const dispatcher=createTeamDispatcher({dispatches,acquireLeases:async s=>{
    if(!await hierarchicalDispatchAllowed(s))throw Error('hierarchical_execution_disabled');
    memberLease.acquire(s);const workspace=await acquireEnvironment(s);const grants=await adapters.acquireLeases(s,stores,workspace);return {workspace,grants};},verifyLeases:async(s,l)=>await hierarchicalDispatchAllowed(s)&&memberLease.verify(s)&&await verifyEnvironment(s,l.workspace)&&await adapters.verifyLeases(s,l.grants,stores,l.workspace)===true,buildContext:async(s,l)=>{const member=members.get(s.projectKey,s.memberId);const profile=roleProfiles.get(s.projectKey,member.role);const roleSkills=profile?await loadTeamRoleSkills({profile,projectKey:s.projectKey,role:member.role,resolveSkill:skills.resolve}):[];if(profile&&roleProfiles.get(s.projectKey,member.role)?.revision!==profile.revision)throw Error('stale_role_profile');return adapters.buildContext(s,l,stores,{projectType:projectTypes.typeOf(s.projectKey),roleProfile:profile,roleSkills});},send:async v=>{if(!await hierarchicalDispatchAllowed(v.scope))throw Error('hierarchical_execution_disabled');return responseEnabled?taskResponse.send(v):bridge.send(v);},verifyAck:(s,r)=>bridge.verifyAck(s,r)});
+  const pollInitialTasks=initial?createInitialTaskPoller({initial,stores,dispatcher,taskResponse,onError:adapters.onError,
+   recordAck:(p,d)=>events.publish({projectKey:p,eventKey:'dispatch:'+d.id+':'+d.state,type:'dispatch.'+d.state,
+    payload:{dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,generation:d.generation}})}):null;
   const settlement=createTeamSettlement({dispatches,tasks,withSettlementLock:(p,id,fn)=>adapters.withSettlementLock(p,id,fn),verifyAcceptance:(s,t)=>adapters.verifyAcceptance(s,t,stores),freezeWorkspace:async s=>{
    if(isLogical(s))return logical.freeze(s);
    const w=workspaces.list(s.projectKey).find(r=>r.dispatch_id===s.dispatchId);
@@ -204,6 +221,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    if(policy.requireV1Readiness===true&&!inspectTeamReadiness({adapters,providers,policy,responseEnabled,messageEnabled}).configurationReady)return {paused:true};
    const consumed=await consumer.drain(projectKey);
    if(consumed.blocked!==null||consumed.hasMore===true)return {paused:true};
+   if(policy.paused!==true&&pollInitialTasks)await pollInitialTasks(projectKey,policy);
    // An interrupted send or partially acquired reservation needs explicit reconciliation.
    if(dispatches.unsettled(projectKey).some(d=>['reserved','sending','uncertain'].includes(d.state)))return {paused:true};
    if(policy.paused!==true){staffingProvision.run(projectKey);for(const m of members.list(projectKey))ensureDefaultTeamRoleProfile({profiles:roleProfiles,projectTypes,projectKey,role:m.role});}

@@ -1,5 +1,5 @@
 // ChatDock discovery is read-only unless an isolated write scope is supplied.
-export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fetchImpl=globalThis.fetch,timeoutMs=10000,qaWriteScope,enrollmentWriteScopes,planReviewWriteScopes,employeeDialogueWriteScopes}={}){
+export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fetchImpl=globalThis.fetch,timeoutMs=10000,qaWriteScope,enrollmentWriteScopes,planReviewWriteScopes,employeeDialogueWriteScopes,initialTaskWriteScopes}={}){
  const base=new URL(baseUrl);
  if(base.protocol!=='http:'||!['127.0.0.1','[::1]'].includes(base.hostname)||base.username||base.password||base.pathname!=='/'||base.search||base.hash)throw Error('chatdock_loopback_required');
  if(typeof token!=='string'||!token.trim()||/[\r\n]/.test(token))throw Error('chatdock_provider_token_required');
@@ -49,6 +49,16 @@ export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fet
    dialoguePairs.add(key);
   }
  }
+ const initialTaskPairs=new Set();
+ if(initialTaskWriteScopes!==undefined){
+  if(qa||!Array.isArray(initialTaskWriteScopes)||!initialTaskWriteScopes.length||initialTaskWriteScopes.length>20)
+   throw Error('chatdock_invalid_initial_task_scope');
+  for(const p of initialTaskWriteScopes){
+   const key=p?.accountId+'|'+p?.projectId;
+   if(!uuid(p?.accountId)||!/^g-p-[a-f0-9]{32}$/.test(p.projectId??'')||initialTaskPairs.has(key))throw Error('chatdock_invalid_initial_task_scope');
+   initialTaskPairs.add(key);
+  }
+ }
  async function read(path,query={},body){
   const url=new URL('/v1/provider/'+path,base);
   for(const [key,value] of Object.entries(query)){if(typeof value!=='string'||!value||value.length>1024)throw Error('chatdock_invalid_query');url.searchParams.set(key,value);}
@@ -93,6 +103,12 @@ export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fet
   ...(dialoguePairs.size?{postEmployeeDialogue:({accountId,projectId,conversationId,requestId,text})=>{
    if(!dialoguePairs.has(accountId+'|'+projectId)||!uuid(conversationId)||!uuid(requestId)||
       typeof text!=='string'||!text.trim()||text.length>22000)throw Error('chatdock_employee_dialogue_scope_mismatch');
+   return read('conversations/'+segment(conversationId)+'/messages',{accountId},
+    {projectId,requestId,text,modelMode:'instant',modelFamily:'gpt-6.2-sol'});
+  }}:{}),
+  ...(initialTaskPairs.size?{postInitialTask:({accountId,projectId,conversationId,requestId,text})=>{
+   if(!initialTaskPairs.has(accountId+'|'+projectId)||!uuid(conversationId)||!uuid(requestId)||
+      typeof text!=='string'||!text.trim()||text.length>22000)throw Error('chatdock_initial_task_scope_mismatch');
    return read('conversations/'+segment(conversationId)+'/messages',{accountId},
     {projectId,requestId,text,modelMode:'instant',modelFamily:'gpt-6.2-sol'});
   }}:{}),
