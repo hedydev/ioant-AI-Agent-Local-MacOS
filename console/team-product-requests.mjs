@@ -8,6 +8,7 @@ export function openTeamProductRequests(file){
  if(!columns.some(c=>c.name==='task_plan'))db.exec('ALTER TABLE product_requests ADD COLUMN task_plan TEXT');
  db.exec("CREATE TABLE IF NOT EXISTS product_request_dialogue(project TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,kind TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(project,id,revision))");
  db.exec("CREATE TABLE IF NOT EXISTS product_staffing_reviews(project TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(project,id,revision))");
+ db.exec("CREATE TABLE IF NOT EXISTS product_chat_promotions(project TEXT NOT NULL,message_id TEXT NOT NULL,request_id TEXT NOT NULL,PRIMARY KEY(project,message_id))");
  const valid=p=>typeof p==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(p);
  const bounded=s=>typeof s==='string'&&s.trim()&&Buffer.byteLength(s)<=16000;
  const get=(p,id)=>db.prepare('SELECT * FROM product_requests WHERE project=? AND id=?').get(p,id)??null;
@@ -29,6 +30,19 @@ export function openTeamProductRequests(file){
  };
  return {
   create(p,body){if(!valid(p)||!bounded(body))throw Error('invalid_product_request');const id=randomUUID(),now=Date.now();db.prepare("INSERT INTO product_requests(project,id,revision,state,body,proposal,created_at,updated_at) VALUES(?,?,1,'submitted',?,NULL,?,?)").run(p,id,body,now,now);return get(p,id);},
+  promoteChat(p,messageId,body){
+   if(!valid(p)||!valid(messageId)||!bounded(body))throw Error('invalid_product_request');
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    let r=db.prepare('SELECT request_id FROM product_chat_promotions WHERE project=? AND message_id=?').get(p,messageId);
+    if(!r){
+     const id=randomUUID(),now=Date.now();
+     db.prepare("INSERT INTO product_requests(project,id,revision,state,body,proposal,created_at,updated_at) VALUES(?,?,1,'submitted',?,NULL,?,?)").run(p,id,body,now,now);
+     db.prepare('INSERT INTO product_chat_promotions VALUES (?,?,?)').run(p,messageId,id);r={request_id:id};
+    }
+    const result=get(p,r.request_id);db.exec('COMMIT');return result;
+   }catch(e){db.exec('ROLLBACK');throw e;}
+  },
   list(p){if(!valid(p))throw Error('invalid_project');return db.prepare('SELECT * FROM product_requests WHERE project=? ORDER BY created_at DESC,id DESC LIMIT 100').all(p);},
   propose(p,id,{expectedRevision,proposal,plans}={}){if(!bounded(proposal)||!Number.isSafeInteger(expectedRevision))throw Error('invalid_proposal');const plan=plans===undefined?null:JSON.stringify(plans);if(plan!==null&&(!Array.isArray(plans)||!plans.length||plans.length>30||Buffer.byteLength(plan)>262144))throw Error('invalid_proposal_plan');const r=db.prepare("UPDATE product_requests SET proposal=?,task_plan=?,state='proposed',revision=revision+1,updated_at=? WHERE project=? AND id=? AND revision=? AND state IN ('submitted','revision_requested')").run(proposal,plan,Date.now(),p,id,expectedRevision);if(r.changes!==1)throw Error('product_request_conflict');return get(p,id);},
   decide(p,id,{expectedRevision,approve}={}){if(typeof approve!=='boolean'||!Number.isSafeInteger(expectedRevision))throw Error('invalid_product_decision');const r=db.prepare("UPDATE product_requests SET state=?,revision=revision+1,updated_at=? WHERE project=? AND id=? AND revision=? AND state='proposed'").run(approve?'approved':'revision_requested',Date.now(),p,id,expectedRevision);if(r.changes!==1)throw Error('product_request_conflict');return get(p,id);},

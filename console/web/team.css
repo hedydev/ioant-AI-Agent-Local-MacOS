@@ -174,3 +174,10 @@ progress::-webkit-progress-value{background:var(--accent)}
 @media(max-width:700px){.work-chat{grid-template-columns:minmax(0,1fr)}}
 
 .autonomous nav [hidden]{display:none}
+.lab-unified-im .legacy-leader-link{display:none}
+.im-contact{display:flex;align-items:center;gap:.6rem}
+.im-contact>span:last-child{display:grid;min-width:0}
+.im-contact small,.im-approval-card small{opacity:.75}
+.im-approval-card{display:grid;grid-template-columns:1fr auto;gap:.35rem .7rem;width:100%;margin:.45rem 0;padding:.65rem;text-align:left}
+.im-approval-card>span{grid-column:1/-1;font-size:.84rem;opacity:.8}
+#approvalDetails{max-width:min(42rem,calc(100vw - 2rem));max-height:85vh}

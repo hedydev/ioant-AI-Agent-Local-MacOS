@@ -28,3 +28,32 @@ export function assessDeliveryStaffing(members){
  });
  return {coverage,workflow,staffingReady:coverage.every(r=>!r.absent&&!r.unavailable)};
 }
+
+// Product requirements are supplied by a verified Lead review, not the
+// demonstration template above. Registered role names are server-owned.
+export function validateRoleNeeds(rows,registered){
+ if(!Array.isArray(rows)||rows.length>7||!Array.isArray(registered))throw Error('invalid_role_needs');
+ const seen=new Set(),allowed=new Set(registered);
+ return rows.map(r=>{
+  if(!r||Object.keys(r).sort().join(',')!=='count,reason,role'||!allowed.has(r.role)||r.role==='lead'||
+   seen.has(r.role)||!Number.isInteger(r.count)||r.count<1||r.count>8||
+   typeof r.reason!=='string'||!r.reason.trim()||r.reason.length>320)throw Error('invalid_role_needs');
+  seen.add(r.role);return {role:r.role,count:r.count,reason:r.reason.trim()};
+ });
+}
+export function assessDynamicStaffing(needs,members){
+ const roster=[...new Map((members??[]).map(m=>[m.id,m])).values()];
+ return needs.map(n=>{
+  const all=roster.filter(m=>m.role===n.role);
+  const available=all.filter(m=>m.bound===true&&m.state==='idle');
+  return {...n,headcount:all.length,available:available.length,absent:Math.max(0,n.count-all.length),
+   unavailable:Math.max(0,Math.min(n.count,all.length)-available.length),candidates:available.slice(0,n.count).map(m=>({id:m.id,name:m.name}))};
+ });
+}
+export function readDynamicStaffing(raw,roles){
+ try{
+  const value=JSON.parse(raw);
+  if(value?.schema!==1||typeof value.text!=='string')return null;
+  return {text:value.text,roles:validateRoleNeeds(value.roles,roles)};
+ }catch{return null;}
+}

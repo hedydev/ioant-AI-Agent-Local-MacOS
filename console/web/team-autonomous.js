@@ -36,7 +36,7 @@ async function refresh(){
  renderOrganization(b);renderKnowledge(b);
  render('#staffingRequests',b.staffingRequests,r=>[memberName(r.requester),r.role,'×'+r.count,r.state,r.reason].join(' · '));
  fillRoles('#staffingId',(b.staffingRequests??[]).filter(r=>r.state==='pending').map(r=>({role:r.id,label:r.role+' ×'+r.count})));
- renderTaskBoard(b);renderLeader(b);renderOverview(b);
+ renderTaskBoard(b);renderLeader(b);renderOverview(b);populateApprovals(b);
  render('#recovery',b.recoveryRequired,d=>[d.taskId,d.memberId,d.state,d.dispatchId].join(' · '));
  render('#workspaces',b.workspaces,w=>[w.branch,w.state,w.task_id].join(' · '));
 }
@@ -370,8 +370,8 @@ $('#submitProductRequest').onclick=()=>run(async()=>{
  const saved=await api('submitProductRequest',{body});$('#leaderDraft').value='';await refresh();
  if(saved?.id)$('#status').textContent='';
 });
-function renderProductRequests(b){
- const root=$('#productRequests');root.replaceChildren();
+function renderProductRequests(b,root=$('#productRequests')){
+ root.replaceChildren();
  const a=b.productAttention;if(a)root.append(node('p','待审批 '+a.proposals.length+' · 待验收 '+a.acceptance.length+' · 待 Leader 汇报 '+a.reportWork.length+' · 异常 '+a.blocked.length));
  const q=b.leaderQueue;if(q){const labels={empty:'暂无待处理需求',waiting_binding:'等待 Leader 绑定',waiting_employee:'等待 Leader 空闲',ready_for_delivery:'等待 Provider 投递（尚未发送）'};root.append(node('p',labels[q.state]+' · 本批待处理 '+q.pending.length+' 项','muted'));}
  const labels={submitted:b.leaderDeliveryEnabled?'待 Leader 处理':'已保存 · 未投递',proposed:'待审批',approved:b.manualLeadReview?'已确认方案 · 待评估人手':'已批准',revision_requested:'待修改',clarification_requested:'等待你补充'};
@@ -385,7 +385,7 @@ function renderProductRequests(b){
     const input=node('textarea');input.maxLength=4000;input.setAttribute('aria-label','回答 Leader 的追问');
     const reply=node('button','保存补充');reply.onclick=()=>run(async()=>{
      const body=input.value.trim();if(!body)throw Error('请先补充内容');
-     await api('labLeadAnswer',{id:r.id,expectedRevision:r.revision,body});await refresh();
+     await api('labLeadAnswer',{id:r.id,expectedRevision:r.revision,body});if(imEnabled())$('#approvalDetails').close();await refresh();
     });card.append(input,reply);
    }
    if(r.leadReview){
@@ -393,7 +393,7 @@ function renderProductRequests(b){
     const label={ready:'送给 Leader',running:'等待 Leader 回复',needs_review:'结果待核对，不要重发',preflight_failed:'发送前检查失败，见终端；重试检查'}[state]??'状态未知';
     const deliver=node('button',label);
     deliver.disabled=!['ready','preflight_failed'].includes(state);
-    deliver.onclick=()=>run(async()=>{await api('labLeadSend',{id:r.id,expectedRevision:r.revision});await refresh();});
+    deliver.onclick=()=>run(async()=>{await api('labLeadSend',{id:r.id,expectedRevision:r.revision});if(imEnabled())$('#approvalDetails').close();await refresh();});
     card.append(deliver);
    }
   }
@@ -402,23 +402,26 @@ function renderProductRequests(b){
    const st=r.staffing;
    card.append(node('h3','交付人手盘点'),node('p','以下名单来自真实绑定。候选不是派单。'));
    const staff=node('ul');
-   for(const v of st.coverage)staff.append(node('li',labels[v.role]+'：需要 '+v.required+'，可安排 '+v.available+
+   for(const v of st.coverage)staff.append(node('li',(labels[v.role]??v.role)+'：需要 '+(v.count??v.required)+'，可安排 '+v.available+
     (v.absent?' · 缺 '+v.absent+' 人':'')+(v.unavailable?' · 有 '+v.unavailable+' 人未绑定或不空闲':'')+
     (v.candidates.length?' · '+v.candidates.map(x=>x.name).join('、'):'')));
    card.append(staff);
-   const flow=node('ol');
-   for(const step of st.workflow)flow.append(node('li',step.title+' · '+(step.candidate?.name??'待补齐 '+(labels[step.role]??step.role))+
-    (step.dependsOn.length?' · 等待前序：'+step.dependsOn.map(k=>st.workflow.find(x=>x.id===k)?.title??k).join('、'):'')));
-   card.append(node('strong','候选分工与依赖'),flow);
+   for(const gap of st.coverage.filter(g=>g.absent>0)){
+    const req=(b.staffingRequests??[]).find(x=>x.request_key==='im-'+r.id+'-'+r.revision+'-'+gap.role);
+    if(req){card.append(node('small',labels[gap.role]+'招聘审批：'+({pending:'待审批',approved:'已批准名额，未入职',rejected:'已拒绝'})[req.state]));continue;}
+    const recruit=node('button','提交'+(labels[gap.role]??gap.role)+'招聘审批（'+gap.absent+' 名）');
+    recruit.onclick=()=>run(async()=>{await api('labImRecruit',{id:r.id,expectedRevision:r.revision,role:gap.role});$('#approvalDetails').close();await refresh();});
+    card.append(recruit);
+   }
    if(st.leaderReport)card.append(node('strong','Leader 人手评估'),node('p',st.leaderReport));
    else{
     const state=st.reviewStatus?.state;
     const assess=node('button',({ready:'请 Leader 评估分工',running:'等待 Leader 评估',needs_review:'评估结果待核对，不要重发',
      preflight_failed:'检查失败，见终端；重试检查'})[state]??'尚未就绪');
     assess.disabled=!['ready','preflight_failed'].includes(state);
-    assess.onclick=()=>run(async()=>{await api('labAssessStaffing',{id:r.id,expectedRevision:r.revision});await refresh();});card.append(assess);
+    assess.onclick=()=>run(async()=>{await api('labAssessStaffing',{id:r.id,expectedRevision:r.revision});if(imEnabled())$('#approvalDetails').close();await refresh();});card.append(assess);
    }
-   card.append(node('p',st.staffingReady?'岗位可覆盖；仍未派单，仓库及发布审批须独立确认。':'缺岗或不可用的步骤仍阻塞；未创建执行任务。'));
+   if(st.coverage.length)card.append(node('p',st.coverage.every(x=>!x.absent&&!x.unavailable)?'岗位可覆盖；仍未派单。':'缺岗或不可用的步骤仍阻塞；未创建执行任务。'));
   }
   if(r.proposal)card.append(node('strong','Leader 方案'),node('p',r.proposal));
   const progress=b.productProgress?.find(p=>p.requestId===r.id&&p.revision===r.revision);
@@ -434,7 +437,7 @@ function renderProductRequests(b){
     if(created.length!==plans.length){const retry=node('button','恢复任务创建');retry.onclick=()=>run(async()=>{await api('activateProductRequest',{id:r.id,expectedRevision:r.revision});await refresh();});card.append(retry);}
    }
   }
-  if(r.state==='proposed')for(const [label,approve] of [[b.manualLeadReview?'确认方案（暂不派单）':'批准方案',true],['要求修改',false]]){const btn=node('button',label);btn.onclick=()=>run(async()=>{await api('decideProductRequest',{id:r.id,expectedRevision:r.revision,approve});await refresh();});card.append(btn);}
+  if(r.state==='proposed')for(const [label,approve] of [[b.manualLeadReview?'确认方案（暂不派单）':'批准方案',true],['要求修改',false]]){const btn=node('button',label);btn.onclick=()=>run(async()=>{await api('decideProductRequest',{id:r.id,expectedRevision:r.revision,approve});if(imEnabled())$('#approvalDetails').close();await refresh();});card.append(btn);}
   root.append(card);
  }
  if(!(b.productRequests??[]).length)root.append(node('p','暂无产品需求'));
@@ -451,6 +454,41 @@ function renderLeader(b){
 }
 let chatMember=null,chatTimer,chatCycle=0,chatSending=false,chatSignature='',chatRosterSignature='',pendingDraft=null;
 const workEnabled=()=>document.body.classList.contains('lab-work-chat');
+const imEnabled=()=>document.body.classList.contains('lab-unified-im');
+const approvalLabel=s=>({submitted:'待送给 Leader',revision_requested:'待修改',clarification_requested:'等你补充',proposed:'待审批',approved:'已确认',pending:'待审批',rejected:'已拒绝'})[s]??s;
+function approvalCard(row,kind,source){
+ const button=node('button',undefined,'im-approval-card');
+ button.type='button';
+ const title=kind==='hire'?'招聘审批 · '+memberRole(row.role):'方案 · '+String(row.body??'').split('\n')[0].slice(0,65);
+ button.append(node('strong',title),node('small',approvalLabel(row.state)),node('span','查看详情 →'));
+ button.onclick=()=>{
+  $('#approvalTitle').textContent=title;
+  const root=$('#approvalBody');root.replaceChildren();
+  if(kind==='proposal')renderProductRequests({...source,productRequests:[row]},root);
+  else{
+   root.append(node('p','申请 '+row.count+' 名 · '+memberRole(row.role)),node('p',row.reason));
+   if(row.state==='pending')for(const [label,approve] of [['批准招聘名额',true],['拒绝申请',false]]){
+    const decision=node('button',label);decision.onclick=()=>run(async()=>{
+     await api('decideStaffing',{id:row.id,approve});$('#approvalDetails').close();await refresh();
+    });root.append(decision);
+   }else root.append(node('p',row.state==='approved'?'名额已批准；尚未创建员工或绑定 Chat。':'已拒绝'));
+  }
+  $('#approvalDetails').showModal();
+ };
+ return button;
+}
+function populateApprovals(b){
+ if(!imEnabled())return;
+ const rows=[...(b.productRequests??[]).filter(r=>['proposed','approved','revision_requested'].includes(r.state)).map(r=>[r,'proposal']),
+  ...(b.staffingRequests??[]).map(r=>[r,'hire'])];
+ for(const [id,set] of [['#approvalPending',rows.filter(([r])=>['proposed','pending'].includes(r.state))],['#approvalHistory',rows]]){
+  const root=$(id);root.replaceChildren();
+  for(const [r,kind] of set)root.append(approvalCard(r,kind,b));
+  if(!set.length)root.append(node('p','暂无审批'));
+ }
+}
+$('#closeApproval').onclick=()=>$('#approvalDetails').close();
+$('#refreshApprovals').onclick=()=>run(refresh);
 const workMessages=$('#workChatMessages');
 function chooseWorkMember(id){chatMember=id;chatSignature='';$('#workChatDraft').value='';void refreshWorkChat();}
 async function refreshWorkChat(){
@@ -468,7 +506,8 @@ async function refreshWorkChat(){
   chatRosterSignature=rosterSignature;
   const list=$('#workChatPeople');list.replaceChildren();
   for(const m of state.members){
-   const button=node('button',m.name+' · '+memberRole(m.role));
+   const button=node('button',undefined,'im-contact');
+   const title=node('span');title.append(node('strong',m.name),node('small',memberRole(m.role)));button.append(employeeAvatar(m.role),title);
    button.type='button';button.setAttribute('aria-pressed',String(m.id===chatMember));
    button.onclick=()=>{if(m.id!==chatMember)chooseWorkMember(m.id);};list.append(button);
   }
@@ -484,6 +523,23 @@ async function refreshWorkChat(){
    }
    workMessages.scrollTop=workMessages.scrollHeight;
   }
+  const cards=$('#workChatCards');
+  if(imEnabled()&&selected?.role==='lead'){
+   const signature=JSON.stringify(state.approvals??{});
+   if(cards.dataset.key!==signature){
+    cards.dataset.key=signature;cards.replaceChildren();
+    const sources={manualLeadReview:true,...(state.approvals??{})};
+    for(const row of sources.productRequests??[])cards.append(approvalCard(row,'proposal',sources));
+    for(const row of sources.staffingRequests??[])cards.append(approvalCard(row,'hire',sources));
+   }
+   const last=state.messages.filter(m=>m.state==='complete').at(-1);
+   const old=cards.querySelector('[data-promotion]');if(old)old.remove();
+   if(last&&!state.busy){
+    const plan=node('button','请 Lead 将上条消息整理为方案');plan.dataset.promotion='true';
+    plan.onclick=async()=>{plan.disabled=true;try{await api('labImPlan',{messageId:last.id});await refreshWorkChat();}
+     catch(e){$('#workChatStatus').textContent=e.message;}};cards.prepend(plan);
+   }
+  }else{cards.replaceChildren();cards.dataset.key='';}
   $('#workChatSend').disabled=!selected||state.busy||chatSending;
   $('#workChatStatus').textContent=state.busy?'有一条消息正在处理…':'';
  }catch(e){if(cycle===chatCycle){$('#workChatSend').disabled=true;$('#workChatStatus').textContent='读取工作聊天失败：'+e.message;}}
@@ -621,7 +677,7 @@ $('#hireBatch').onclick=()=>run(async()=>{
 const picker=$('#project'), links=[...document.querySelectorAll('[data-view]')]
 const panels=[...document.querySelectorAll('[data-panel]')]
 let projects=[],ready=false
-const view=()=>['#messages','#history'].includes(location.hash)?'overview':['#organization','#roles'].includes(location.hash)?'people':links.find(a=>a.hash===location.hash)?.dataset.view||'dashboard'
+const view=()=>imEnabled()&&location.hash==='#leader'?'work-chat':['#messages','#history'].includes(location.hash)?'overview':['#organization','#roles'].includes(location.hash)?'people':links.find(a=>a.hash===location.hash)?.dataset.view||'dashboard'
 const globalView=()=>['dashboard','projects','talent'].includes(view())
 function menu(open){
  document.body.classList.toggle('drawer',open)
@@ -649,6 +705,8 @@ function reflectPreview(){
 }
 function showView(){
  const chatLink=$('[data-view="work-chat"]');if(chatLink)chatLink.hidden=!workEnabled();
+ const leaderLink=$('[data-view="leader"]');if(leaderLink)leaderLink.hidden=imEnabled();
+ const approvalsLink=$('[data-view="approvals"]');if(approvalsLink)approvalsLink.hidden=!imEnabled();
  reflectPreview();
  const key=view(), home=key==='dashboard'
  for(const a of links){
@@ -689,6 +747,7 @@ function choose(key,target){
 }
 function navigate(){
  showView()
+ if(imEnabled()&&location.hash==='#leader'){chatMember=board?.members.find(m=>m.role==='lead')?.id??'lab-lead';chatSignature='';}
  if(view()==='work-chat')void refreshWorkChat();
  if(!ready||busy)return
  if(view()==='talent')run(refreshTalent,true)

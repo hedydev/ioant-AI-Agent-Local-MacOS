@@ -17,6 +17,7 @@ function setup(t){
  db.exec('CREATE TABLE team_members(project_key TEXT,id TEXT,name TEXT,role TEXT,state TEXT,session_key TEXT,generation INTEGER)');
  for(const e of employees)db.prepare('INSERT INTO team_members VALUES (?,?,?,?,?,?,?)').run(p,e.memberId,e.actor,e.role,'idle',e.chatId,1);
  db.close();
+ const roles=new DatabaseSync(join(root,'project-types.sqlite'));roles.exec('CREATE TABLE team_project_roles(project_key TEXT,role TEXT,label TEXT)');roles.close();
  const store=openTeamProductRequests(requestsDb);t.after(()=>store.close());
  const req=store.create(p,'做网页版贪吃蛇');
  const posts=[];
@@ -67,9 +68,9 @@ test('staffing checks only after confirmed proposal, and adds no executable task
  assert.equal(f.posts.length,0);
  f.store.propose(p,f.req.id,{expectedRevision:1,proposal:'方案'});
  const a=f.store.decide(p,f.req.id,{expectedRevision:2,approve:true});
- const r=await f.run(a.revision,'{"kind":"staffing","text":"缺 QA 和运维"}',{phase:'staffing'});
+ const r=await f.run(a.revision,'{"kind":"staffing","text":"缺 QA 和运维","roles":[{"role":"qa","count":1,"reason":"独立验收"},{"role":"devops","count":1,"reason":"预览发布"}]}',{phase:'staffing'});
  assert.equal(r.kind,'staffing');
- assert.equal(f.store.staffingReview(p,f.req.id,a.revision),'缺 QA 和运维');
+ assert.equal(JSON.parse(f.store.staffingReview(p,f.req.id,a.revision)).text,'缺 QA 和运维');
  assert.equal(f.store.get(p,f.req.id).task_plan,null);
- assert.match(f.posts[0].text,/"role":"qa","required":1,"headcount":0/);
+ assert.match(f.posts[0].text,/"registeredRoles":/);assert.match(f.posts[0].text,/do not|not from a standard team template/i);
 });
