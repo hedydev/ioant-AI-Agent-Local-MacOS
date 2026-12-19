@@ -1,4 +1,5 @@
 import {join} from 'node:path';
+import {realpathSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {DatabaseSync} from 'node:sqlite';
 import {pathToFileURL} from 'node:url';
@@ -36,15 +37,18 @@ function verifiedPlan(data){
  }finally{db.close();}
 }
 
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+export function reserveCurrentLabQa(){
  try{
-  if(process.argv.length!==2)throw Error('LAB_QA_RESERVATION_ARGS_UNEXPECTED');
-  const identity=readMacLabIdentity(join(homedir(),'Documents','workspace','openclaw-ai-team-lab'));
+   const identity=readMacLabIdentity(join(homedir(),'Documents','workspace','openclaw-ai-team-lab'));
   const current=readLocalLabReadiness(identity);
   if(current.onboardingCurrent.length!==3||current.registryVerified.length!==3)throw Error('LAB_QA_ROSTER_UNVERIFIED');
   const plan=verifiedPlan(identity.data);
   const store=openTeamWorkforceRequests(join(identity.data,'staffing.sqlite'));
-  try{console.log(JSON.stringify(reserveOneQa(store,{members:identity.employees,plan}),null,2));}
+  try{return reserveOneQa(store,{members:identity.employees,plan});}
   finally{store.close();}
- }catch(e){console.error(/^[A-Z_]{1,80}$/.test(e.message)?e.message:'LAB_QA_RESERVATION_BLOCKED');process.exitCode=1;}
+ }catch(e){throw Error(/^[A-Z_]{1,80}$/.test(e.message)?e.message:'LAB_QA_RESERVATION_BLOCKED');}
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(realpathSync(process.argv[1])).href){
+ try{if(process.argv.length!==2)throw Error('LAB_QA_RESERVATION_ARGS_UNEXPECTED');console.log(JSON.stringify(reserveCurrentLabQa(),null,2));}
+ catch(e){console.error(e.message);process.exitCode=1;}
 }
