@@ -1,3 +1,5 @@
+import {randomUUID} from 'node:crypto';
+import {setTimeout as wait} from 'node:timers/promises';
 import {lstatSync,readFileSync,realpathSync} from 'node:fs';
 import {join} from 'node:path';
 import {originalLeadRequestId,retryLeadRequestId,verifiedLeadNoSubmit} from './ai-team-lab-recover-lead.mjs';
@@ -51,7 +53,7 @@ export async function checkLeadDraftInPage(projectId,conversationId,digest,findC
  return {state:route()&&after.input&&!after.ambiguous&&read(after.input).every(v=>!v)?'verified_qa_draft_cleared':'clear_unconfirmed'};
 }
 
-export async function clearVerifiedLeadDraft({identity,selectChat,server,findComposer,readPlainParagraphs}){
+function verifiedLabLeadContext(identity){
  const e=identity.employees.find(x=>x.actor==='C');
  if(e?.id!=='lab-lead'||e.generation!==1||identity.runtime.port!==38479)return {state:'scope_unverified'};
  const file=join(identity.runtime.dir,'provider-jobs.json'),s=lstatSync(file);
@@ -60,6 +62,13 @@ export async function clearVerifiedLeadDraft({identity,selectChat,server,findCom
  const ledger=JSON.parse(readFileSync(file,'utf8'));
  const digest=verifiedLeadDraftDigest(ledger.jobs,scope);
  if(!digest)return {state:'original_draft_unverified'};
+ return {e,scope,digest};
+}
+
+export async function clearVerifiedLeadDraft({identity,selectChat,server,findComposer,readPlainParagraphs}){
+ const context=verifiedLabLeadContext(identity);
+ if(context.state)return context;
+ const {e,scope,digest}=context;
  if(!await selectChat(e))return {state:'target_not_idle'};
  return server.browserRuntime.runExclusive(scope.accountId,'lab-exact-draft-clear',async()=>{
   const busy=await server.browserRuntime.generationState(scope.accountId,scope.conversationId);
@@ -72,5 +81,29 @@ export async function clearVerifiedLeadDraft({identity,selectChat,server,findCom
   const result=await page.cdp.evaluate(script);
   const valid=['target_not_idle','editor_unverified','empty','different_draft_preserved','editor_changed','clear_unconfirmed','verified_qa_draft_cleared'];
   return {state:valid.includes(result?.state)?result.state:'clear_unconfirmed'};
+ });
+}
+
+export async function inspectVerifiedLeadJobTab({identity,server}){
+ const context=verifiedLabLeadContext(identity);
+ if(context.state)return context;
+ const {scope,digest}=context,runtime=server.browserRuntime,job=randomUUID(),id=scope.accountId;
+ return runtime.runExclusive(id,'lab-read-isolated-send-tab',async()=>{
+  await runtime.assertIdleBeforeMutation(id);
+  if(!await runtime.openProviderJob(id,job))return {state:'job_tab_unavailable'};
+  try{
+   return await runtime.onProviderJob(id,job,async()=>{
+    await runtime.navigateConversation(id,'https://chatgpt.com/g/'+scope.projectId+'/c/'+scope.conversationId);
+    await runtime.assertIdleBeforeMutation(id);
+    const beforeModel=await runtime.inspectIsolatedQaJobComposer(id,{...scope,digest});
+    const model=await runtime.modelMode(id,'instant','gpt-6.2-sol');
+    const modelVerified=model?.verified===true&&model.selectedMode==='instant'&&model.familyVerified===true&&model.selectedFamily==='gpt-6.2-sol';
+    if(!modelVerified)return {state:'model_unverified',beforeModel};
+    const afterModel=await runtime.inspectIsolatedQaJobComposer(id,{...scope,digest});
+    await wait(650);
+    const settled=await runtime.inspectIsolatedQaJobComposer(id,{...scope,digest});
+    return {state:'inspected',beforeModel,afterModel,settled,modelVerified};
+   });
+  }finally{await runtime.closeProviderJob(id,job);}
  });
 }

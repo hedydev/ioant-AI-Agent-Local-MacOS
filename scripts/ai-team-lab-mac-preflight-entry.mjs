@@ -12,10 +12,11 @@ const [mode,serverModule]=process.argv.slice(2);
 const temp=safeDirectory(realpathSync(tmpdir()));
 const receiptDir=join(temp,'openclaw-ai-team-lab-preflight');
 const prepare=mode==='--prepare-local';
+const inspectLeadJobTab=mode==='--inspect-lead-job-tab';
 const clearLeadDraft=mode==='--clear-verified-lead-draft';
 const recoverLead=mode==='--recover-lead-onboarding';
 const enroll=mode==='--initialize-existing'||recoverLead,reconcile=mode==='--reconcile-onboarding';
-const live=mode==='--open-isolated'||prepare||enroll||reconcile||clearLeadDraft;
+const live=mode==='--open-isolated'||prepare||enroll||reconcile||clearLeadDraft||inspectLeadJobTab;
 const base={schema:3,project:'AI-Team-Lab',mode,readOnly:!prepare&&!enroll&&!reconcile&&!clearLeadDraft,messagesSent:enroll?null:0,
  chatsCreated:0,automaticDispatchChanged:false,realDispatchReady:false};
 const steps=[];
@@ -87,6 +88,12 @@ try{
    result.rolesCreated=await step('prepare_local_roles',()=>prepareLocalLabRoles(after));
    Object.assign(result,await step('check_local_roles',()=>readLocalLabReadiness(after)));
   }
+  if(inspectLeadJobTab){
+   if(!result.liveMembershipVerified||result.registryVerified?.length!==3||result.code!=='LAB_SESSIONS_VERIFIED')throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
+   const {inspectVerifiedLeadJobTab}=await import('./ai-team-lab-lead-draft.mjs');
+   result.leadJobTab=await step('inspect_lead_job_tab',()=>inspectVerifiedLeadJobTab({identity:s,server}));
+   result.code='LAB_LEAD_JOB_TAB_CHECKED';
+  }
   if(clearLeadDraft){
    if(!result.liveMembershipVerified||result.registryVerified?.length!==3||result.code!=='LAB_SESSIONS_VERIFIED')throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
    const {clearVerifiedLeadDraft}=await import('./ai-team-lab-lead-draft.mjs');
@@ -129,4 +136,4 @@ try{
  renameSync(pending,join(dir,'latest.json'));
 }catch{result.receiptSaved=false;}
 console.log(JSON.stringify(result,null,2));
-if(!['LAB_LOCAL_ONLY','LAB_SESSIONS_VERIFIED','LAB_ONBOARDING_VERIFIED','LAB_LEAD_ONBOARDING_VERIFIED','LAB_LEAD_DRAFT_CHECKED','LAB_LEAD_DRAFT_PRESERVED'].includes(result.code))process.exitCode=1;
+if(!['LAB_LOCAL_ONLY','LAB_SESSIONS_VERIFIED','LAB_ONBOARDING_VERIFIED','LAB_LEAD_ONBOARDING_VERIFIED','LAB_LEAD_DRAFT_CHECKED','LAB_LEAD_DRAFT_PRESERVED','LAB_LEAD_JOB_TAB_CHECKED'].includes(result.code))process.exitCode=1;
