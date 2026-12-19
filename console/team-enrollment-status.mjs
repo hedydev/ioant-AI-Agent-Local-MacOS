@@ -43,3 +43,17 @@ export function projectEnrollmentStatus({member,binding,creation,candidate,onboa
  if(currentOp&&['acknowledged','complete'].includes(currentOp.state))return result('provider_ack',currentOp.requestId);
  return result(projectRegistered?'waiting_for_chat':'registration_required');
 }
+
+export function projectMemberEnrollment({member,providerId,chats=[],creations=[],onboarding=[],lanes=[],leadOwnerId}){
+ const {session_key,...m}=member;
+ const bound=session_key&&chats.find(c=>c.chatId===session_key&&c.memberId===m.id&&c.generation===m.generation&&Number.isSafeInteger(c.verifiedAt));
+ const pending=!session_key&&chats.find(c=>c.memberId===m.id&&c.generation===m.generation+1);
+ const canLink=!!bound&&/^g-p-[0-9a-f]{32}$/.test(providerId??'')&&!!operationId(bound.chatId);
+ const chatBinding=canLink?{state:'bound',title:bound.desiredTitle,url:'https://chatgpt.com/g/'+providerId+'/c/'+bound.chatId}:
+  pending?{state:'pending',title:pending.desiredTitle}:{state:session_key?'unknown':'unbound'};
+ const enrollmentStatus=projectEnrollmentStatus({member:m,binding:chatBinding,candidate:pending,
+  creation:creations.find(c=>c.memberId===m.id&&c.generation===m.generation+1),
+  onboarding:onboarding.find(x=>x.memberId===m.id),lane:lanes.find(x=>x.member===m.id),
+  projectRegistered:typeof providerId==='string'&&!!providerId,leadOwnerId});
+ return {...m,chatBinding,enrollmentStatus};
+}

@@ -1,5 +1,5 @@
 import {withOperatorBehavior} from './team-behavior-instrumentation.mjs';
-import {projectEnrollmentStatus} from './team-enrollment-status.mjs';
+import {projectMemberEnrollment} from './team-enrollment-status.mjs';
 import {groupRecruitmentPlan,recruitGroup} from './team-group-recruitment.mjs';
 // Transport must authenticate the operator independently of request content.
 export function createTeamOperator({service,authorize,projectLabels=new Map(),talentCatalog,authorizeTalent}={}){
@@ -23,7 +23,7 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
    return {projects:rows,observedAt:Date.now()};
   }
   if(typeof projectKey!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(projectKey))throw new Error('invalid_project');
-  const fields={stageFinalizedTaskPlan:['id','requestRevision','version'],releaseFinalizedTaskPlan:['id','requestRevision','version','confirm'],inspectTaskCheckpoint:['id','expectedRevision','reason','priorCommit'],sendLeadPlanFinalization:['id','requestRevision','version'],reconcileLeadPlanFinalization:['id','requestRevision','version','operationId'],sendLeadPlanDraft:['id','requestRevision'],reconcileLeadPlanDraft:['id','requestRevision','operationId'],sendPlanInvitation:['id','requestRevision','version','memberId'],reconcilePlanInvitation:['id','requestRevision','version','memberId','invitationId'],listPlanRooms:[],readPlanRoom:['id','requestRevision'],postPlanRoom:['id','requestRevision','version','messageId','body'],decideProductReport:['id','expectedRevision','approve'],reconcileLeaderResponse:['id','receipt'],activateProductRequest:['id','expectedRevision'],submitProductRequest:['body'],decideProductRequest:['id','expectedRevision','approve'],chatdockStatus:[],listChatDockProfiles:[],inspectEmployeeChat:['chatId','accountId'],getChatProject:[],registerChatProject:['project'],prepareEmployeeChat:['memberId','url','expectedGeneration'],listEmployeeChats:[],listEmployeeChatCreations:[],reconcileEmployeeChatCreation:['requestId'],prepareCreatedEmployeeChat:['requestId'],provisionApprovedStaffing:['id'],decideStaffing:['id','approve'],reconcileResponse:['id','receipt'],reconcileMessageResponse:['id','receipt'],setDirectSuperior:['subordinate','superior'],addReportingRelationship:['relationship'],removeReportingRelationship:['relationship'],saveCapabilityGrant:['grant'],registerSkill:['id','version','content'],approveSkill:['id','version'],saveRoleProfile:['role','profile'],registerProjectType:['type'],registerRole:['role','label'],listBehavior:['before','category'],board:[],start:[],stop:[],tick:[],reconcile:['dispatchId','receipt'],recruitTeam:['templateId','revision','operationId','talentRevisions'],previewTeamRecruitment:['templateId','revision'],recruitTalent:['role','revision','name','provisionId'],advanceEmployeeChatEnrollment:['requestId'],createEmployeeChat:['memberId','expectedGeneration'],prepareEmployeeChatReplacement:['memberId','expectedGeneration'],initializeEmployeeChat:['memberId','chatId','expectedGeneration'],reconcileEmployeeInitialization:['memberId','generation'],retireMember:['memberId','expectedGeneration'],createMember:['name','role'],createTask:['task'],bindMember:['memberId','sessionKey','expectedGeneration']};
+  const fields={stageFinalizedTaskPlan:['id','requestRevision','version'],releaseFinalizedTaskPlan:['id','requestRevision','version','confirm'],inspectTaskCheckpoint:['id','expectedRevision','reason','priorCommit'],sendLeadPlanFinalization:['id','requestRevision','version'],reconcileLeadPlanFinalization:['id','requestRevision','version','operationId'],sendLeadPlanDraft:['id','requestRevision'],reconcileLeadPlanDraft:['id','requestRevision','operationId'],sendPlanInvitation:['id','requestRevision','version','memberId'],reconcilePlanInvitation:['id','requestRevision','version','memberId','invitationId'],listPlanRooms:[],readPlanRoom:['id','requestRevision'],postPlanRoom:['id','requestRevision','version','messageId','body'],decideProductReport:['id','expectedRevision','approve'],reconcileLeaderResponse:['id','receipt'],activateProductRequest:['id','expectedRevision'],submitProductRequest:['body'],decideProductRequest:['id','expectedRevision','approve'],chatdockStatus:[],listChatDockProfiles:[],inspectEmployeeChat:['chatId','accountId'],getChatProject:[],registerChatProject:['project'],prepareEmployeeChat:['memberId','url','expectedGeneration'],listEmployeeChats:[],listEmployeeChatCreations:[],reconcileEmployeeChatCreation:['requestId'],prepareCreatedEmployeeChat:['requestId'],provisionApprovedStaffing:['id'],decideStaffing:['id','approve'],reconcileResponse:['id','receipt'],reconcileMessageResponse:['id','receipt'],setDirectSuperior:['subordinate','superior'],addReportingRelationship:['relationship'],removeReportingRelationship:['relationship'],saveCapabilityGrant:['grant'],registerSkill:['id','version','content'],approveSkill:['id','version'],saveRoleProfile:['role','profile'],registerProjectType:['type'],registerRole:['role','label'],listBehavior:['before','category'],refreshEnrollmentIncidents:[],board:[],start:[],stop:[],tick:[],reconcile:['dispatchId','receipt'],recruitTeam:['templateId','revision','operationId','talentRevisions'],previewTeamRecruitment:['templateId','revision'],recruitTalent:['role','revision','name','provisionId'],advanceEmployeeChatEnrollment:['requestId'],createEmployeeChat:['memberId','expectedGeneration'],prepareEmployeeChatReplacement:['memberId','expectedGeneration'],initializeEmployeeChat:['memberId','chatId','expectedGeneration'],reconcileEmployeeInitialization:['memberId','generation'],retireMember:['memberId','expectedGeneration'],createMember:['name','role'],createTask:['task'],bindMember:['memberId','sessionKey','expectedGeneration']};
   if(!Object.hasOwn(fields,action)||Object.keys(request).some(k=>!['projectKey','action',...fields[action]].includes(k)))throw new Error('invalid_operator_action');
   if(await authorize(principal,{projectKey,action})!==true)throw new Error('operator_access_denied');
   if(action==='sendLeadPlanFinalization'||action==='reconcileLeadPlanFinalization')
@@ -41,25 +41,15 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
   if(action==='postPlanRoom')return service.postPlanRoom(projectKey,{id:request.id,requestRevision:request.requestRevision,
    version:request.version,messageId:request.messageId,body:request.body});
   if(action==='listBehavior')return service.listBehavior(projectKey,{before:request.before,category:request.category});
+  if(action==='refreshEnrollmentIncidents')return service.refreshEnrollmentIncidents(projectKey);
   if(action==='board'){
    const b=await service.board(projectKey);
    const chats=typeof service.listEmployeeChats==='function'?await service.listEmployeeChats(projectKey):[];
    const mapping=typeof service.getChatProject==='function'?await service.getChatProject(projectKey):null;
    const providerId=mapping?.providerProjectId;
    const lead=b.members.find(m=>m.role==='lead'&&m.state!=='retired');
-   return {...b,members:b.members.map(({session_key,...m})=>{
-    const bound=session_key&&chats.find(c=>c.chatId===session_key&&c.memberId===m.id&&c.generation===m.generation&&Number.isSafeInteger(c.verifiedAt));
-    const pending=!session_key&&chats.find(c=>c.memberId===m.id&&c.generation===m.generation+1);
-    const canLink=!!bound&&/^g-p-[0-9a-f]{32}$/.test(providerId??'')&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(bound.chatId);
-    const chatBinding=canLink?{state:'bound',title:bound.desiredTitle,url:'https://chatgpt.com/g/'+providerId+'/c/'+bound.chatId}:
-     pending?{state:'pending',title:pending.desiredTitle}:{state:session_key?'unknown':'unbound'};
-    const enrollmentStatus=projectEnrollmentStatus({member:m,binding:chatBinding,candidate:pending,
-     creation:(b.chatCreations??[]).find(c=>c.memberId===m.id&&c.generation===m.generation+1),
-     onboarding:(b.onboarding??[]).find(x=>x.memberId===m.id),
-     lane:(b.responseLanes??[]).find(x=>x.member===m.id),projectRegistered:typeof providerId==='string'&&!!providerId,
-     leadOwnerId:lead?.id});
-    return {...m,chatBinding,enrollmentStatus};
-   }),workspaces:b.workspaces.map(({path,...w})=>w)};
+   return {...b,members:b.members.map(member=>projectMemberEnrollment({member,chats,providerId,creations:b.chatCreations,
+    onboarding:b.onboarding,lanes:b.responseLanes,leadOwnerId:lead?.id})),workspaces:b.workspaces.map(({path,...w})=>w)};
   }
   if(action==='decideProductReport')return service.decideProductReport(projectKey,request.id,{expectedRevision:request.expectedRevision,approve:request.approve});
   if(action==='activateProductRequest')return service.activateProductRequest(projectKey,request.id,request.expectedRevision);

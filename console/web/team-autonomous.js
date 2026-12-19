@@ -469,6 +469,7 @@ function renderLeader(b){
  button.textContent=b.leaderDeliveryEnabled?'提交需求':'保存正式需求';
 
  renderProductRequests(b);
+ renderLeadEnrollmentInbox(b);
  const root=$('#leaderIdentity'),lead=b.members.find(m=>m.role==='lead');root.replaceChildren(employeeAvatar('lead'),node('strong',lead?.name??'尚未招聘 Leader'),node('small',lead?(memberState[lead.state]??lead.state):'请先组建项目团队'));
 }
 let chatMember=null,chatTimer,chatCycle=0,chatSending=false,chatSignature='',chatRosterSignature='',pendingDraft=null;
@@ -851,3 +852,25 @@ run(refreshDashboard).then(navigate)
 setInterval(()=>{
  if(!document.hidden&&view()==='dashboard'&&!busy&&!document.activeElement.closest('#dashboardProjects,#dashboardAttention,#project'))run(refreshDashboard,true).then(navigate)
 },15000)
+
+function renderLeadEnrollmentInbox(b){
+ const root=$('#leadEnrollmentInbox'),refreshButton=$('#refreshEnrollmentIncidents');
+ if(!root||!refreshButton)return;
+ refreshButton.disabled=busy||!b.enrollmentIncidentTracking;
+ refreshButton.onclick=async()=>{
+  const status=$('#enrollmentIncidentSyncStatus');refreshButton.disabled=true;
+  try{const result=await api('refreshEnrollmentIncidents');status.textContent='已核对：'+result.changed+' 条变动。未发送聊天或派单。';await refresh();}
+  catch{status.textContent='核对失败，未重试会话创建。';}
+  finally{refreshButton.disabled=busy||!board?.enrollmentIncidentTracking;}
+ };
+ root.replaceChildren();
+ for(const item of b.leaderEnrollmentInbox??[]){
+  const card=node('article',undefined,'lobby-row'),m=b.members.find(m=>m.id===item.memberId);
+  card.append(node('strong',(m?.name??'员工')+' · '+item.status.label),node('p',item.status.reason),
+   node('small','跟进：'+(b.members.find(m=>m.id===item.leadOwnerId)?.name??'Lead')+' · 下一步：'+item.status.nextAction),
+   node('small','事件 '+item.incidentId+' · 版本 '+item.revision));
+  if(item.status.operationId)card.append(node('code','原操作 '+item.status.operationId));
+  root.append(card);
+ }
+ if(!root.childElementCount)root.append(node('p','暂无已入箱的入职异常。','lobby-hint'));
+}

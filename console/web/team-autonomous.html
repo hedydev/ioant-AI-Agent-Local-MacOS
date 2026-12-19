@@ -77,7 +77,7 @@
     <h3>待我审批</h3><div id="approvalPending"></div><h3>全部记录</h3><div id="approvalHistory"></div>
    </section>
    <dialog id="approvalDetails"><div class="projects-head"><h2 id="approvalTitle">查看审批</h2><button id="closeApproval" type="button">关闭</button></div><div id="approvalBody"></div></dialog>
-   <section data-panel="leader" hidden><div id="leaderIdentity"></div><div class="leader-thread"><p>这里仅用于你与项目负责人的需求、决策和汇报，不属于团队公开动态。</p><div id="productRequests"></div></div><label>产品需求或工作指令<textarea id="leaderDraft" placeholder="输入产品需求…" maxlength="4000"></textarea></label><button id="submitProductRequest">提交需求</button><p id="requestDeliveryStatus" role="status"></p></section>
+   <section data-panel="leader" hidden><div id="leaderIdentity"></div><section class="lobby-panel"><div class="lobby-panel-title"><h3>Lead 异常收件箱</h3><button id="refreshEnrollmentIncidents" type="button">核对入职状态</button></div><p id="enrollmentIncidentSyncStatus" class="lobby-hint" role="status"></p><div id="leadEnrollmentInbox"></div></section><div class="leader-thread"><p>这里仅用于你与项目负责人的需求、决策和汇报，不属于团队公开动态。</p><div id="productRequests"></div></div><label>产品需求或工作指令<textarea id="leaderDraft" placeholder="输入产品需求…" maxlength="4000"></textarea></label><button id="submitProductRequest">提交需求</button><p id="requestDeliveryStatus" role="status"></p></section>
    <section data-panel="overview" hidden class="project-lobby"><div class="lobby-heading"><div><p class="lobby-kicker">项目大厅</p><h2 id="currentName"></h2><p id="summary"></p><p id="schedulerState"></p></div><a href="#leader">进入 Leader 办公室 →</a></div>
     <div id="overviewMetrics" class="team-task-metrics"></div>
     <div class="lobby-grid">

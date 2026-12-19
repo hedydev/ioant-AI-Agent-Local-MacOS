@@ -1,7 +1,8 @@
 import {productProgress} from './team-product-progress.mjs';
 // Identity is derived from authenticated transport, never tool arguments.
-export function createTeamLeaderTools({members,requests,reports,tasks,inspectCheckpoint,continuations,resolveIdentity,authorizeProject}){
+export function createTeamLeaderTools({members,incidents,requests,reports,tasks,inspectCheckpoint,continuations,resolveIdentity,authorizeProject}){
  const catalog=()=>[
+ ...(typeof incidents==='function'?[{name:'openclaw_team_enrollment_inbox',description:'Read your project enrollment exceptions; no retry, message or dispatch.',inputSchema:{type:'object',additionalProperties:false,properties:{}}}]:[]),
  ...(continuations?[
   {name:'openclaw_team_task_round_status',description:'Read the current task conversation round and whether it is time for a formal checkpoint. This does not inspect Git.',inputSchema:{type:'object',additionalProperties:false,required:['id'],properties:{id:{type:'string'}}}},
   {name:'openclaw_team_continue_task',description:'Propose one small follow-up only in the active task after the previous reply, using its current version and last round.',inputSchema:{type:'object',additionalProperties:false,required:['id','expectedRevision','expectedRound','nextStep','reportBack'],properties:{
@@ -27,6 +28,7 @@ export function createTeamLeaderTools({members,requests,reports,tasks,inspectChe
    return continuations.queue(identity.projectKey,args,identity);
   if(name==='openclaw_team_task_checkpoint'&&inspectCheckpoint&&Object.keys(args).every(k=>['id','expectedRevision','reason','priorCommit'].includes(k)))
    return inspectCheckpoint(identity.projectKey,args);
+  if(name==='openclaw_team_enrollment_inbox'&&typeof incidents==='function'&&Object.keys(args).length===0)return incidents(identity.projectKey,m.id);
   if(name==='openclaw_team_product_requests'&&Object.keys(args).length===0)return requests.list(identity.projectKey);
   if(name==='openclaw_team_propose_plan'&&Object.keys(args).length===4&&Object.keys(args).every(k=>['id','expectedRevision','proposal','plans'].includes(k))&&typeof args.id==='string'&&Array.isArray(args.plans)&&args.plans.length)return requests.propose(identity.projectKey,args.id,args);
   if(name==='openclaw_team_product_delivery_status'&&reports&&tasks&&Object.keys(args).length===1&&typeof args.id==='string'){
