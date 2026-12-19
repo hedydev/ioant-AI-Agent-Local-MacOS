@@ -26,11 +26,20 @@ export async function runExistingOnboarding(employees,{start,reconcile,onStep=()
  return rows;
 }
 
-export async function initializeBoundLab({identity,client,allowSend,selectChat,authorizePost,markAttempt,onStep,onInspection=()=>{},recoverLead=false,afterDraftCleanup=false,onRecovery=()=>{},onProofMetrics=()=>{},benchmarkLead=false}){
+export function selectLabDevelopers(employees,readiness){
+ if(!readiness.onboardingCurrent?.includes('C'))throw Error('LAB_LEAD_RECEIPT_REQUIRED');
+ const selected=employees.filter(e=>e.actor==='A'||e.actor==='B');
+ if(selected.length!==2||new Set(selected.map(e=>e.actor)).size!==2||selected.some(e=>e.id!=='lab-developer-'+e.actor.toLowerCase()||e.role!=='developer'))
+  throw Error('LAB_DEVELOPER_SCOPE_UNVERIFIED');
+ return selected;
+}
+
+export async function initializeBoundLab({identity,client,allowSend,selectChat,authorizePost,markAttempt,onStep,onInspection=()=>{},recoverLead=false,afterDraftCleanup=false,onRecovery=()=>{},onProofMetrics=()=>{},benchmarkLead=false,developersOnly=false}){
  const pins=new Map(identity.employees.map(e=>[e.id,e]));
  const local=readLocalLabReadiness(identity);
  if(benchmarkLead&&(!local.onboardingCurrent.includes('C')||allowSend))throw Error('LAB_BENCHMARK_REQUIRES_EXISTING_C_RECEIPT');
  if(local.registryVerified.length!==3||local.onboardingIssues.some(e=>e.reason==='role_profile_missing'))throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
+ const targets=developersOnly?selectLabDevelopers(identity.employees,local):identity.employees;
  const recovery=recoverLead?scopedLeadRecovery({identity,client,afterDraftCleanup,report:onRecovery}):null;
  const proofs=createLabProjectProofWindow(recovery?.client??client,{accountId:identity.accountId,
   projectId:identity.providerProjectId,conversationIds:identity.employees.map(e=>e.conversationId)});
@@ -58,7 +67,7 @@ export async function initializeBoundLab({identity,client,allowSend,selectChat,a
    employeeOnboardingTransport:{
     async send(s,stores){
      const e=check(s);
-     if(!allowSend||!await selectChat(e))throw Error('LAB_ONBOARDING_TARGET_NOT_IDLE');
+     if(!targets.includes(e)||!allowSend||!await selectChat(e))throw Error('LAB_ONBOARDING_TARGET_NOT_IDLE');
      const m=stores.members.get(labKey,e.id);
      if(m.generation!==e.generation||m.session_key!==e.conversationId||m.state!=='idle'||m.task_id!==null)throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
      return sendVerified(e,s,stores);
@@ -85,7 +94,7 @@ export async function initializeBoundLab({identity,client,allowSend,selectChat,a
    }
    return [{actor:lead.actor,state:result.phase,ready:result.ready===true}];
   }
-  return await runExistingOnboarding(benchmarkLead?identity.employees.filter(e=>e.actor==='C'):identity.employees,{allowSend,onStep,
+  return await runExistingOnboarding(benchmarkLead?targets.filter(e=>e.actor==='C'):targets,{allowSend,onStep,
    start:e=>service.initializeEmployeeChat(labKey,{memberId:e.id,chatId:e.conversationId,expectedGeneration:e.generation-1}),
    reconcile:e=>service.reconcileEmployeeInitialization(labKey,{memberId:e.id,generation:e.generation})});
  }finally{onProofMetrics(proofs.metrics());await service.close();}

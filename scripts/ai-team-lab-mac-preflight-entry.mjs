@@ -15,10 +15,11 @@ const prepare=mode==='--prepare-local';
 const clearJobDraft=mode==='--clear-verified-lead-job-draft';
 const inspectLeadJobTab=mode==='--inspect-lead-job-tab'||clearJobDraft;
 const clearLeadDraft=mode==='--clear-verified-lead-draft';
+const developersOnly=mode==='--initialize-lab-developers';
 const benchmarkLead=mode==='--benchmark-enrollment-reads';
 const finalLeadRecovery=mode==='--submit-clean-lead-onboarding';
 const recoverLead=mode==='--recover-lead-onboarding'||finalLeadRecovery;
-const enroll=mode==='--initialize-existing'||recoverLead,reconcile=mode==='--reconcile-onboarding'||benchmarkLead;
+const enroll=mode==='--initialize-existing'||recoverLead||developersOnly,reconcile=mode==='--reconcile-onboarding'||benchmarkLead;
 const live=mode==='--open-isolated'||prepare||enroll||reconcile||clearLeadDraft||inspectLeadJobTab;
 const base={schema:3,project:'AI-Team-Lab',mode,readOnly:!prepare&&!enroll&&(!reconcile||benchmarkLead)&&!clearLeadDraft&&!clearJobDraft,messagesSent:enroll?null:0,
  chatsCreated:0,automaticDispatchChanged:false,realDispatchReady:false};
@@ -118,7 +119,7 @@ try{
    }
    result.messagesAttempted=0;
    result.onboardingInspection={};
-   const rows=await step('employee_onboarding',()=>initializeBoundLab({identity:s,client,allowSend:enroll,recoverLead,benchmarkLead,afterDraftCleanup:finalLeadRecovery,
+   const rows=await step('employee_onboarding',()=>initializeBoundLab({identity:s,client,allowSend:enroll,recoverLead,benchmarkLead,developersOnly,afterDraftCleanup:finalLeadRecovery,
     onRecovery:state=>{result.recoveryState=state;},
     onProofMetrics:metrics=>{result.projectProofMetrics=metrics;},
     selectChat:async e=>await selectVerifiedChat(e)&&inspectProviderActivity(await client.activeJob(s.accountId,e.conversationId))==='idle',

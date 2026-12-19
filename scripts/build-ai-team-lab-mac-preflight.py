@@ -52,7 +52,7 @@ digest = hashlib.sha256(bundle).hexdigest()
 header = r'''#!/bin/bash
 set -euo pipefail
 umask 077
-case "${1:---local}" in --local|--open-isolated|--prepare-local|--initialize-existing|--reconcile-onboarding|--recover-lead-onboarding|--clear-verified-lead-draft|--inspect-lead-job-tab|--clear-verified-lead-job-draft|--submit-clean-lead-onboarding|--benchmark-enrollment-reads|--result|--self-test) ;; *) echo 'Usage: bash ai-team-lab-mac-preflight.sh [--local|--open-isolated|--prepare-local|--initialize-existing|--reconcile-onboarding|--recover-lead-onboarding|--clear-verified-lead-draft|--inspect-lead-job-tab|--clear-verified-lead-job-draft|--submit-clean-lead-onboarding|--benchmark-enrollment-reads|--result|--self-test]' >&2; exit 2;; esac
+case "${1:---local}" in --local|--open-isolated|--prepare-local|--initialize-existing|--reconcile-onboarding|--recover-lead-onboarding|--clear-verified-lead-draft|--inspect-lead-job-tab|--clear-verified-lead-job-draft|--submit-clean-lead-onboarding|--benchmark-enrollment-reads|--initialize-lab-developers|--result|--self-test) ;; *) echo 'Usage: bash ai-team-lab-mac-preflight.sh [--local|--open-isolated|--prepare-local|--initialize-existing|--reconcile-onboarding|--recover-lead-onboarding|--clear-verified-lead-draft|--inspect-lead-job-tab|--clear-verified-lead-job-draft|--submit-clean-lead-onboarding|--benchmark-enrollment-reads|--initialize-lab-developers|--result|--self-test]' >&2; exit 2;; esac
 [[ "$#" -le 1 ]] || exit 2
 node_bin="$HOME/.openclaw/tools/node/bin/node"
 if ! test -x "$node_bin" || ! "$node_bin" -e 'require("node:sqlite")' >/dev/null 2>&1; then node_bin="$(command -v node || true)"; fi
