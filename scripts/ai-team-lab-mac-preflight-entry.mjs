@@ -20,7 +20,7 @@ const finalLeadRecovery=mode==='--submit-clean-lead-onboarding';
 const recoverLead=mode==='--recover-lead-onboarding'||finalLeadRecovery;
 const enroll=mode==='--initialize-existing'||recoverLead,reconcile=mode==='--reconcile-onboarding'||benchmarkLead;
 const live=mode==='--open-isolated'||prepare||enroll||reconcile||clearLeadDraft||inspectLeadJobTab;
-const base={schema:3,project:'AI-Team-Lab',mode,readOnly:!prepare&&!enroll&&!reconcile&&!clearLeadDraft&&!clearJobDraft,messagesSent:enroll?null:0,
+const base={schema:3,project:'AI-Team-Lab',mode,readOnly:!prepare&&!enroll&&(!reconcile||benchmarkLead)&&!clearLeadDraft&&!clearJobDraft,messagesSent:enroll?null:0,
  chatsCreated:0,automaticDispatchChanged:false,realDispatchReady:false};
 const steps=[];
 let server,started=false,armedConversation=null,result={...base,steps};

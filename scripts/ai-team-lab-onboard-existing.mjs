@@ -32,7 +32,9 @@ export async function initializeBoundLab({identity,client,allowSend,selectChat,a
  if(benchmarkLead&&(!local.onboardingCurrent.includes('C')||allowSend))throw Error('LAB_BENCHMARK_REQUIRES_EXISTING_C_RECEIPT');
  if(local.registryVerified.length!==3||local.onboardingIssues.some(e=>e.reason==='role_profile_missing'))throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
  const recovery=recoverLead?scopedLeadRecovery({identity,client,afterDraftCleanup,report:onRecovery}):null;
- const transport=createChatDockEnrollmentTransport({client:recovery?.client??client,inspectionOnly:!allowSend,...(recovery?{receiptRequestId:recovery.receiptRequestId}:{}),onInspection:({memberId,state})=>onInspection(pins.get(memberId).actor,state),scopes:[{projectKey:labKey,projectId:identity.providerProjectId,accountId:identity.accountId}]});
+ const proofs=createLabProjectProofWindow(recovery?.client??client,{accountId:identity.accountId,
+  projectId:identity.providerProjectId,conversationIds:identity.employees.map(e=>e.conversationId)});
+ const transport=createChatDockEnrollmentTransport({client:proofs.client,inspectionOnly:!allowSend,...(recovery?{receiptRequestId:recovery.receiptRequestId}:{}),onInspection:({memberId,state})=>onInspection(pins.get(memberId).actor,state),scopes:[{projectKey:labKey,projectId:identity.providerProjectId,accountId:identity.accountId}]});
  const check=s=>{
   const e=pins.get(s.memberId);
   if(!e||s.projectKey!==labKey||e.generation!==s.generation||e.conversationId!==s.sessionKey)throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
