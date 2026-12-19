@@ -397,6 +397,29 @@ function renderProductRequests(b){
     card.append(deliver);
    }
   }
+  if(r.staffing){
+   const labels={lead:'负责人',developer:'开发',qa:'QA',devops:'运维'};
+   const st=r.staffing;
+   card.append(node('h3','交付人手盘点'),node('p','以下名单来自真实绑定。候选不是派单。'));
+   const staff=node('ul');
+   for(const v of st.coverage)staff.append(node('li',labels[v.role]+'：需要 '+v.required+'，可安排 '+v.available+
+    (v.absent?' · 缺 '+v.absent+' 人':'')+(v.unavailable?' · 有 '+v.unavailable+' 人未绑定或不空闲':'')+
+    (v.candidates.length?' · '+v.candidates.map(x=>x.name).join('、'):'')));
+   card.append(staff);
+   const flow=node('ol');
+   for(const step of st.workflow)flow.append(node('li',step.title+' · '+(step.candidate?.name??'待补齐 '+(labels[step.role]??step.role))+
+    (step.dependsOn.length?' · 等待前序：'+step.dependsOn.map(k=>st.workflow.find(x=>x.id===k)?.title??k).join('、'):'')));
+   card.append(node('strong','候选分工与依赖'),flow);
+   if(st.leaderReport)card.append(node('strong','Leader 人手评估'),node('p',st.leaderReport));
+   else{
+    const state=st.reviewStatus?.state;
+    const assess=node('button',({ready:'请 Leader 评估分工',running:'等待 Leader 评估',needs_review:'评估结果待核对，不要重发',
+     preflight_failed:'检查失败，见终端；重试检查'})[state]??'尚未就绪');
+    assess.disabled=!['ready','preflight_failed'].includes(state);
+    assess.onclick=()=>run(async()=>{await api('labAssessStaffing',{id:r.id,expectedRevision:r.revision});await refresh();});card.append(assess);
+   }
+   card.append(node('p',st.staffingReady?'岗位可覆盖；仍未派单，仓库及发布审批须独立确认。':'缺岗或不可用的步骤仍阻塞；未创建执行任务。'));
+  }
   if(r.proposal)card.append(node('strong','Leader 方案'),node('p',r.proposal));
   const progress=b.productProgress?.find(p=>p.requestId===r.id&&p.revision===r.revision);
   if(progress&&r.state==='approved'){const labels={no_task_plan:'无任务计划',activation_pending:'等待任务创建',tasks_completed:'关联任务已完成（不代表已部署）',attention_required:'需要处理阻塞或取消任务',in_progress:'执行中'};card.append(node('strong',labels[progress.state]??progress.state),node('p','完成 '+progress.counts.completed+' / '+progress.planned+' · 审查 '+progress.counts.review+' · 阻塞 '+progress.counts.blocked));for(const t of progress.tasks)card.append(node('small',t.title+' · '+t.state+(t.evidenceId?' · 验收证据 '+t.evidenceId:'')));}

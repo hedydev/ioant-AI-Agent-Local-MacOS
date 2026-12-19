@@ -20,7 +20,7 @@ function setup(t){
  const store=openTeamProductRequests(requestsDb);t.after(()=>store.close());
  const req=store.create(p,'做网页版贪吃蛇');
  const posts=[];
- function run(revision,assistantText,{wrong=false}={}){
+ function run(revision,assistantText,{wrong=false,phase}={}){
   const runDir=join(root,'run-'+revision);mkdirSync(runDir);
   const fetchImpl=async(u,o)=>{
    const r=u.pathname.slice('/v1/provider/'.length);
@@ -37,7 +37,7 @@ function setup(t){
    assert.fail('unexpected '+r);
   };
   return reviewLabDemand({baseUrl:'http://127.0.0.1:38479',token:'fake',accountId,projectId,employees,membersDb,requestsDb,
-   requestKey:req.id,revision,runDir,fetchImpl,wait:async()=>{}});
+   requestKey:req.id,revision,phase,runDir,fetchImpl,wait:async()=>{}});
  }
  return {req,store,run,posts};
 }
@@ -59,4 +59,17 @@ test('model cannot supply privileged actions or task plan',()=>{
  assert.throws(()=>parseLeaderReply('{"kind":"proposal","text":"foo","plans":[]}'),/LAB_LEAD_REPLY_FORMAT_INVALID/);
  assert.throws(()=>parseLeaderReply('{"kind":"approve","text":"foo"}'),/LAB_LEAD_REPLY_FORMAT_INVALID/);
  assert.deepEqual(parseLeaderReply('<escape>{"kind":"proposal","text":"foo"}</escape>'),{kind:'proposal',text:'foo'});
+});
+
+test('staffing checks only after confirmed proposal, and adds no executable task plan',async t=>{
+ const f=setup(t);
+ await assert.rejects(f.run(1,'{"kind":"staffing","text":"缺 QA"}',{phase:'staffing'}),/LAB_LEAD_PRECONDITION_CHANGED/);
+ assert.equal(f.posts.length,0);
+ f.store.propose(p,f.req.id,{expectedRevision:1,proposal:'方案'});
+ const a=f.store.decide(p,f.req.id,{expectedRevision:2,approve:true});
+ const r=await f.run(a.revision,'{"kind":"staffing","text":"缺 QA 和运维"}',{phase:'staffing'});
+ assert.equal(r.kind,'staffing');
+ assert.equal(f.store.staffingReview(p,f.req.id,a.revision),'缺 QA 和运维');
+ assert.equal(f.store.get(p,f.req.id).task_plan,null);
+ assert.match(f.posts[0].text,/"role":"qa","required":1,"headcount":0/);
 });
