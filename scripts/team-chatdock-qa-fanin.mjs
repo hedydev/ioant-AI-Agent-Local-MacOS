@@ -9,7 +9,8 @@ import {join} from 'node:path';
 
 const waitDefault=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const ensure=(ok,code)=>{if(!ok)throw Error(code);};
-export async function runQaFanIn({baseUrl,token,accountId,projectId,chatIds,dataDir,onProgress=()=>{},wait=waitDefault,fetchImpl}){
+export async function runQaFanIn({baseUrl,token,accountId,projectId,chatIds,dataDir,onProgress=()=>{},wait=waitDefault,fetchImpl,runNumber=14}){
+ ensure(Number.isSafeInteger(runNumber)&&runNumber>=14&&runNumber<=99,'QA_RUN_NUMBER_INVALID');
  const projectKey='isolated-qa',actors=['A','B','C'];
  ensure(Array.isArray(chatIds)&&chatIds.length===3&&new Set(chatIds).size===3,'QA_BINDINGS_MISMATCH');
  const bindings=actors.map((memberId,index)=>({memberId,conversationId:chatIds[index],projectKey,projectId,accountId,
@@ -25,7 +26,7 @@ export async function runQaFanIn({baseUrl,token,accountId,projectId,chatIds,data
   const bridge=createTeamChatDockQaDelivery({bindings,members,mailbox,execution,client});
   const delivery=createTeamMessageDelivery({execution,...bridge});
   const scheduler=createTeamMessageScheduler({members,mailbox,execution,delivery});
-  const marker=who=>'OPENCLAW-FANIN-14-'+who+'-OK';
+  const marker=who=>'OPENCLAW-FANIN-'+runNumber+'-'+who+'-OK';
   for(const from of actors.slice(0,2)){
    mailbox.send(projectKey,from,{recipient:'C',requestKey:'qa-question-'+from,type:'question',
     body:'QA fixture for sender '+from+'. Reply only with this marker: '+marker(from)});
@@ -45,9 +46,16 @@ export async function runQaFanIn({baseUrl,token,accountId,projectId,chatIds,data
    ensure(step?.deliveryAttempted&&step.messageId===m.id&&step.memberId==='C','QA_RECIPIENT_NOT_READY');
    const lane=execution.get(projectKey,step.executionId);
    result.jobReceipts++;onProgress(result);
-   let reply=null;
+   let reply=null,missing=0;
    for(let n=0;n<180&&!reply;n++){
-    reply=await bridge.completedReply(lane);
+    const evidence=await bridge.readEvidence(lane);
+    if(evidence.state==='not_submitted')throw Error('QA_PROVIDER_NOT_SUBMITTED');
+    if(evidence.state==='uncertain')throw Error('QA_PROVIDER_RESULT_UNCERTAIN');
+    if(evidence.state==='scope_mismatch')throw Error('QA_PROVIDER_SCOPE_MISMATCH');
+    if(evidence.state==='invalid_completion')throw Error('QA_PROVIDER_COMPLETION_INVALID');
+    missing=evidence.state==='missing'?missing+1:0;
+    if(missing>=10)throw Error('QA_PROVIDER_JOB_NOT_FOUND');
+    reply=evidence.reply??null;
     if(!reply)await wait(500);
    }
    ensure(reply&&reply.sender==='C'&&reply.recipient===m.sender&&reply.replyTo===m.id,'QA_REPLY_SCOPE_UNVERIFIED');

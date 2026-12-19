@@ -39,7 +39,7 @@ test('normal ChatDock client stays read-only; QA POST is pinned and always reque
  assert.deepEqual(JSON.parse(o.body),{text:'test',projectId,requestId:input.requestId,modelMode:'instant',modelFamily:'gpt-6.2-sol'});
 });
 
-function setup(t,{autoComplete=false}={}){
+function setup(t,{autoComplete=false,failBeforeSubmit=false}={}){
  const rows=new Map(bindings.map(x=>[x.memberId,{id:x.memberId,generation:1,session_key:x.sessionKey,state:'idle'}]));
  const members={get:(p,id)=>p===projectKey?rows.get(id):null,list:()=>[...rows.values()]};
  const mailbox=openTeamMailbox(':memory:',{members}),execution=openEmployeeExecution(':memory:');
@@ -51,7 +51,10 @@ function setup(t,{autoComplete=false}={}){
    assert.equal(route,'conversations/'+C+'/messages');
    const input=JSON.parse(o.body);posts.push(input);
    const job={...input,id:id(errorId++),accountId,conversationId:C,submitted:true,status:'streaming'};
-   if(autoComplete){
+   assert.doesNotMatch(input.text,/[\r\n]/);
+   if(failBeforeSubmit){
+    Object.assign(job,{status:'error',submitted:false,submissionAttempted:false,errorCode:'SUBMIT_FAILED'});
+   }else if(autoComplete){
     const tag=input.text.match(/OPENCLAW-FANIN-14-[AB]-OK/)?.[0];
     Object.assign(job,{status:'complete',completionVerified:true,userMessageId:'u-'+errorId,
      assistantMessageId:'r-'+errorId,assistantText:tag,model:{actualModelSlug:'gpt-instant-fallback'}});
@@ -151,4 +154,13 @@ test('launcher runner verifies real job shape and correlates two responses witho
  assert.equal(f.posts.length,2);
  assert.deepEqual(result.completed.map(r=>r.recipient).sort(),['A','B']);
  assert.doesNotMatch(evidence.join(''),/FANIN-14|fixture|\/v1\/provider/);
+});
+
+test('runner stops immediately after a proved pre-submit failure, without polling or sending the next question',async t=>{
+ const f=setup(t,{failBeforeSubmit:true}),dataDir=mkdtempSync(join(tmpdir(),'fanin-error-'));
+ t.after(()=>rmSync(dataDir,{recursive:true,force:true}));
+ let polls=0;
+ await assert.rejects(runQaFanIn({baseUrl:url,token:'fixture',accountId,projectId,chatIds:[A,B,C],dataDir,
+  fetchImpl:async(u,o)=>f.response(u,o),wait:async()=>{polls++;}}),/QA_PROVIDER_NOT_SUBMITTED/);
+ assert.equal(f.posts.length,1);assert.equal(polls,0);
 });
