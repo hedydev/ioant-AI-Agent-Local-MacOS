@@ -89,11 +89,13 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const staffing=open(openTeamWorkforceRequests,'staffing');
   const staffingProvision=createTeamStaffingProvision({staffing,members,organization});
   const onboardingReceipts=open(openTeamOnboardingStore,'onboarding-receipts');
-  const stores={chatCreations,onboardingReceipts,staffing,waits,execution,organization,mailbox,grants,logical,skills,roleProfiles,projectTypes,members,tasks,dispatches,events,workspaces,reviews};
+  const stores={chatCreations,onboardingReceipts,staffing,waits,execution,organization,mailbox,grants,logical,skills,roleProfiles,projectTypes,members,tasks,dispatches,events,workspaces,reviews,chatRegistry};
   const sessionBindingVerifier=typeof adapters.resolveSessionEvidence==='function'?createTeamSessionBindingVerifier({members,resolveEvidence:s=>adapters.resolveSessionEvidence(s,stores)}):null;
   const onboardingTransport=adapters.employeeOnboardingTransport;
   const employeeInitialization=onboardingTransport&&sessionBindingVerifier?createTeamEmployeeInitialization({
-   members,execution,receipts:onboardingReceipts,verifyBinding:sessionBindingVerifier,transport:onboardingTransport,
+   members,execution,receipts:onboardingReceipts,verifyBinding:sessionBindingVerifier,transport:{
+    send:s=>onboardingTransport.send(s,stores),inspect:s=>onboardingTransport.inspect(s,stores)
+   },
    createPacket:async scope=>{
     const principal=Object.freeze({});
     const whoami=createTeamSelfAwareness({members,profiles:roleProfiles,skills,grants,tasks,projectTypes,

@@ -1,5 +1,5 @@
 // ChatDock discovery is read-only unless an isolated write scope is supplied.
-export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fetchImpl=globalThis.fetch,timeoutMs=10000,qaWriteScope}={}){
+export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fetchImpl=globalThis.fetch,timeoutMs=10000,qaWriteScope,enrollmentWriteScopes}={}){
  const base=new URL(baseUrl);
  if(base.protocol!=='http:'||!['127.0.0.1','[::1]'].includes(base.hostname)||base.username||base.password||base.pathname!=='/'||base.search||base.hash)throw Error('chatdock_loopback_required');
  if(typeof token!=='string'||!token.trim()||/[\r\n]/.test(token))throw Error('chatdock_provider_token_required');
@@ -12,6 +12,21 @@ export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fet
  if(qa&&(!base.port||base.port==='38473'||!uuid(qa.accountId)||!/^g-p-[a-f0-9]{32}$/.test(qa.projectId??'')||
      qa.conversationIds.length!==3||new Set(qa.conversationIds).size!==3||!qa.conversationIds.every(uuid)))
   throw Error('chatdock_isolated_qa_write_scope_required');
+ const pairs=new Set();
+ if(enrollmentWriteScopes!==undefined){
+  if(qa||!Array.isArray(enrollmentWriteScopes)||!enrollmentWriteScopes.length||enrollmentWriteScopes.length>20)
+   throw Error('chatdock_invalid_enrollment_write_scope');
+  for(const p of enrollmentWriteScopes){
+   const pair=p?.accountId+'|'+p?.projectId;
+   if(!uuid(p?.accountId)||!/^g-p-[a-f0-9]{32}$/.test(p?.projectId??'')||pairs.has(pair))
+    throw Error('chatdock_invalid_enrollment_write_scope');
+   pairs.add(pair);
+  }
+ }
+ const scoped=(accountId,projectId,requestId,text)=>{
+  if(!pairs.has(accountId+'|'+projectId)||!uuid(requestId)||typeof text!=='string'||!text.trim()||text.length>22000)
+   throw Error('chatdock_enrollment_scope_mismatch');
+ };
  async function read(path,query={},body){
   const url=new URL('/v1/provider/'+path,base);
   for(const [key,value] of Object.entries(query)){if(typeof value!=='string'||!value||value.length>1024)throw Error('chatdock_invalid_query');url.searchParams.set(key,value);}
@@ -36,6 +51,17 @@ export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fet
    return read('conversations/'+segment(conversationId)+'/messages',{accountId},
     {projectId,requestId,text,modelMode:'instant',modelFamily:'gpt-6.2-sol'});
   }}:{}),
+  ...(pairs.size?{
+   createEnrollmentConversation:({accountId,projectId,requestId,text})=>{
+    scoped(accountId,projectId,requestId,text);
+    return read('conversations',{accountId},{accountId,projectId,requestId,text,modelMode:'instant',modelFamily:'gpt-6.2-sol'});
+   },
+   postEnrollmentMessage:({accountId,projectId,conversationId,requestId,text})=>{
+    scoped(accountId,projectId,requestId,text);
+    if(!uuid(conversationId))throw Error('chatdock_enrollment_scope_mismatch');
+    return read('conversations/'+segment(conversationId)+'/messages',{accountId},{projectId,requestId,text,modelMode:'instant',modelFamily:'gpt-6.2-sol'});
+   }
+  }:{}),
   runtime:()=>read('runtime'),
   conversation:(accountId,id)=>read('conversations/'+segment(id),{accountId}),
   activeJob:(accountId,id)=>read('conversations/'+segment(id)+'/active-job',{accountId}),

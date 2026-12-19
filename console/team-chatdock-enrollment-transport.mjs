@@ -1,0 +1,88 @@
+import {inspectProviderJob,inspectProviderRuntime,verifyChatDockMembership} from './team-chatdock-verification.mjs';
+const id=s=>typeof s==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s);
+const safeConfig=p=>typeof p?.projectKey==='string'&&/^[a-z0-9_-]{1,100}$/i.test(p.projectKey)&&
+ id(p.accountId)&&/^g-p-[a-f0-9]{32}$/.test(p.projectId??'');
+const requireMatch=(yes,code)=>{if(!yes)throw Error(code);};
+
+export function createChatDockEnrollmentTransport({client,scopes}={}){
+ if(typeof client?.createEnrollmentConversation!=='function'||typeof client?.postEnrollmentMessage!=='function'||
+  !Array.isArray(scopes)||!scopes.length||!scopes.every(safeConfig))throw Error('chatdock_enrollment_not_configured');
+ const byProject=new Map(scopes.map(s=>[s.projectKey,Object.freeze({...s})]));
+ const pairs=new Map(scopes.map(s=>[s.accountId+'|'+s.projectId,s.projectKey]));
+ if(byProject.size!==scopes.length||pairs.size!==scopes.length)throw Error('chatdock_enrollment_scope_ambiguous');
+ async function ready(config,creation=false){
+  const raw=await client.runtime();
+  const r=inspectProviderRuntime(raw);
+  if(creation&&raw?.capabilities?.createConversation!==true)return false;
+  if(!r.compatible||!r.ready||!r.persistentRequestIds||!r.verifiedCompletion||!r.instantSelectionSupported)return false;
+  const {accounts}=await client.accounts(),{projects}=await client.projects(config.accountId);
+  return accounts?.some(a=>a.id===config.accountId&&a.profileId===config.accountId&&a.authorized===true&&a.state==='ready')&&
+   projects?.some(p=>p.id===config.projectId);
+ }
+ const eligiblePath=(scope,stores)=>{
+  const config=byProject.get(scope.projectKey);
+  if(!config||!id(scope.sessionKey)||!Number.isSafeInteger(scope.generation)||scope.generation<1)return null;
+  const m=stores.members.get(scope.projectKey,scope.memberId);
+  const row=stores.chatRegistry.get(scope.projectKey,scope.sessionKey);
+  const v=stores.chatRegistry.verification(scope.projectKey,scope.sessionKey);
+  const mapping=stores.chatRegistry.listProjects().find(m=>m.project_key===scope.projectKey);
+  if(mapping?.provider_project_id!==config.projectId||row?.member_id!==scope.memberId||row.generation!==scope.generation||
+   v?.account_id!==config.accountId||v.generation!==scope.generation)return null;
+  const bound=m?.session_key===scope.sessionKey&&m.generation===scope.generation&&['idle','working'].includes(m.state);
+  const candidate=!m?.session_key&&m?.generation+1===scope.generation&&m.task_id===null&&
+   (m.state==='unbound'||m.state==='replacement_pending'&&stores.members.hasIdleReplacement?.(scope.projectKey,scope.memberId,m.generation)===true);
+  return bound||candidate?config:null;
+ };
+ const proof=async(scope,stores)=>{
+  const config=eligiblePath(scope,stores);
+  if(!config)return null;
+  const evidence=await verifyChatDockMembership(client,{...config,conversationId:scope.sessionKey});
+  return evidence.verified===true&&eligiblePath(scope,stores)===config?config:null;
+ };
+ const marker=s=>'ACK-ONBOARDING '+s.operationId+' '+s.digest;
+ const target=s=>({projectKey:s.projectKey,memberId:s.memberId,sessionKey:s.sessionKey,generation:s.generation});
+ function validatePacket(s){
+  requireMatch(id(s.operationId)&&/^[a-f0-9]{64}$/.test(s.digest),'chatdock_enrollment_invalid_receipt');
+  if(s.packet!==undefined){
+   requireMatch(s.packet?.digest===s.digest&&s.packet.employee?.projectKey===s.projectKey&&
+    s.packet.employee.memberId===s.memberId&&s.packet.employee.generation===s.generation,'chatdock_enrollment_packet_mismatch');
+  }
+ }
+ return {
+  employeeChatCreator:{
+   async authorize(s){
+    const p=byProject.get(s.project_key);
+    return !!p&&p.accountId===s.account_id&&p.projectId===s.project_id&&await ready(p,true)===true;
+   },
+   async createConversation(s){
+    const p=byProject.get(pairs.get(s.accountId+'|'+s.projectId));
+    requireMatch(p&&await ready(p,true)===true,'chatdock_enrollment_create_denied');
+    return client.createEnrollmentConversation(s);
+   }
+  },
+  async resolveSessionEvidence(scope,stores){
+   if(!await proof(scope,stores))return null;
+   // Enrollment channel scope, not proof of a human login or MCP principal.
+   return {...target(scope),authorized:true,verified:true,shared:false};
+  },
+  employeeOnboardingTransport:{
+   async send(s,stores){
+    validatePacket(s);
+    const config=await proof(s,stores);
+    requireMatch(config&&await ready(config)===true&&eligiblePath(s,stores)===config,'chatdock_enrollment_send_denied');
+    const text='Employee onboarding only. No tools or external actions. Read this identity, operating guide and project context for the bound employee. Acknowledge receipt, not work completion. Reply exactly: '+marker(s)+'\nPacket: '+JSON.stringify(s.packet);
+    requireMatch(text.length<=22000,'chatdock_enrollment_packet_too_large');
+    return client.postEnrollmentMessage({...config,conversationId:s.sessionKey,requestId:s.operationId,text});
+   },
+   async inspect(s,stores){
+    validatePacket(s);
+    const config=await proof(s,stores);
+    if(!config)return null;
+    const data=await client.jobByRequest(config.accountId,s.operationId);
+    const evidence=inspectProviderJob(data,{...config,requestId:s.operationId,conversationId:s.sessionKey});
+    if(!evidence.completed||String(data.job?.assistantText??'').trim()!==marker(s)||eligiblePath(s,stores)!==config)return null;
+    return {...target(s),operationId:s.operationId,digest:s.digest,verified:true,completed:true,acknowledged:true};
+   }
+  }
+ };
+}

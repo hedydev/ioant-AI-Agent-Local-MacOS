@@ -74,3 +74,30 @@ These entry points default to disabled. The included tests exercise a
 simulated authorized connector. An installed, approved creator, session
 verifier, and onboarding transport must be configured before Mac or
 production end-to-end use. Do not infer provider support from these tests.
+
+## Opt-in ChatDock Provider adapter
+
+The Alpha adapter remains read-only for enrollment unless the operator
+explicitly configures an authorized Provider deployment and sets
+`OPENCLAW_ENABLE_EMPLOYEE_ENROLLMENT=1`. The project catalog's optional
+`employeeEnrollment` entry has mode `authorized-provider-v1`, a pinned
+`accountId` and a pinned `providerProjectId`. The internal mapping stored in
+the project registry must agree. Keep the provider token server-side; no
+remote URL is accepted. Merely adding a catalog entry does not turn it on.
+This is permission to use the configured application interface, not a grant
+to perform otherwise unauthorized webpage automation or share accounts.
+
+The connector uses Provider jobs at the current API contract. Before it creates
+or sends, it checks readiness and the authorized account/project scope.
+Before initialization it independently verifies the registered Chat and
+provider project membership; it sends the exact issued packet in Instant
+mode. A Provider job is accepted only when the completed response belongs
+to the expected account, project, conversation and request, and contains
+the exact receipt marker for that onboarding digest. This marker records
+receipt, not understanding, tool access or work completion. The inspection
+endpoint never resubmits an operation.
+
+Alpha automatic dispatch remains paused. Replacing a Chat still requires
+a separate old-access revocation verifier, which this adapter does not supply.
+Tests use a mocked authenticated HTTP provider. No real account, secret,
+existing LaunchAgent, production process or Mac profile is modified here.

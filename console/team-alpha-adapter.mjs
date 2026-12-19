@@ -1,4 +1,5 @@
 import {inspectProviderRuntime,verifyChatDockMembership,inspectProviderActivity} from './team-chatdock-verification.mjs';
+import {createChatDockEnrollmentTransport} from './team-chatdock-enrollment-transport.mjs';
 import {createChatDockClient} from './team-chatdock-client.mjs';
 import {readFileSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
@@ -10,12 +11,24 @@ export async function createTeamConfiguration(){
  const projects=new Map(raw.projects.map(p=>[p.projectKey,p]));
  const allowed=p=>projects.has(p);
  const token=process.env.OPENCLAW_CHATDOCK_PROVIDER_TOKEN;
- const chatdock=token?createChatDockClient({token,baseUrl:process.env.OPENCLAW_CHATDOCK_URL??'http://127.0.0.1:38473'}):null;
+ const requested=raw.projects.filter(p=>p.employeeEnrollment!==undefined);
+ const enable=process.env.OPENCLAW_ENABLE_EMPLOYEE_ENROLLMENT==='1';
+ const scopes=enable?requested.map(p=>{
+  if(p.employeeEnrollment?.mode!=='authorized-provider-v1')throw Error('chatdock_enrollment_mode_required');
+  return {projectKey:p.projectKey,accountId:p.employeeEnrollment.accountId,projectId:p.employeeEnrollment.providerProjectId};
+ }):[];
+ if(enable&&(!token||!scopes.length))throw Error('chatdock_enrollment_config_required');
+ const chatdock=token?createChatDockClient({token,baseUrl:process.env.OPENCLAW_CHATDOCK_URL??'http://127.0.0.1:38473',
+  ...(enable?{enrollmentWriteScopes:scopes}:{})}):null;
+ const enrollment=enable?createChatDockEnrollmentTransport({client:chatdock,scopes}):null;
+ const scopeFor=p=>scopes.find(s=>s.projectKey===p);
+ const enrollmentActions=new Set(['createEmployeeChat','advanceEmployeeChatEnrollment','initializeEmployeeChat','reconcileEmployeeInitialization']);
  const denied=async()=>{throw Error('alpha_execution_disabled');};
  return {dataRoot:join(root,'team-data'),workspaceRoot:join(root,'team-workspaces'),providers:new Map(),
   authorizeTalent:async principal=>principal?.kind==='local-console',
-  authorizeOperator:async(principal,{projectKey,action})=>principal?.kind==='local-console'&&allowed(projectKey)&&!['start','tick','bindMember','reconcile','reconcileResponse','reconcileMessageResponse'].includes(action),
-  adapters:{creationClient:chatdock,listChatDockProfiles:async()=>{if(!chatdock)return [];const result=await chatdock.accounts();return (result.accounts??[]).filter(a=>a.authorized===true&&a.state==='ready'&&a.id===a.profileId).map(a=>({id:a.id,name:a.name}));},inspectEmployeeChat:async scope=>{if(!chatdock)return {verified:false,reason:'provider_not_configured',activity:'unknown'};try{const result=await verifyChatDockMembership(chatdock,scope);return {...result,activity:result.verified?inspectProviderActivity(await chatdock.activeJob(scope.accountId,scope.conversationId)):'unknown'};}catch{return {verified:false,reason:'provider_read_failed',activity:'unknown'};}},chatdockStatus:async()=>{if(!chatdock)return {configured:false,reachable:false};try{const runtime=inspectProviderRuntime(await chatdock.runtime());return {configured:true,reachable:true,...runtime};}catch{return {configured:true,reachable:false};}},policy:async p=>({authorized:allowed(p),paused:true,requireV1Readiness:true,requireOnboarding:true}),resolveSession:async()=>null,resolveRepository:denied,resolveBase:denied,acquireLeases:denied,verifyLeases:async()=>false,buildContext:denied,health:async()=>[],verifyTaskEvidence:async()=>false,withSettlementLock:denied,verifyAcceptance:async()=>false,revokeTaskAccess:async()=>false},
+  authorizeOperator:async(principal,{projectKey,action})=>principal?.kind==='local-console'&&allowed(projectKey)&&(!enrollmentActions.has(action)||!!scopeFor(projectKey))&&!['start','tick','bindMember','reconcile','reconcileResponse','reconcileMessageResponse'].includes(action),
+  adapters:{...enrollment,creationClient:chatdock,listChatDockProfiles:async()=>{if(!chatdock)return [];const result=await chatdock.accounts();return (result.accounts??[]).filter(a=>a.authorized===true&&a.state==='ready'&&a.id===a.profileId).map(a=>({id:a.id,name:a.name}));},inspectEmployeeChat:async scope=>{if(!chatdock)return {verified:false,reason:'provider_not_configured',activity:'unknown'};try{const result=await verifyChatDockMembership(chatdock,scope);return {...result,activity:result.verified?inspectProviderActivity(await chatdock.activeJob(scope.accountId,scope.conversationId)):'unknown'};}catch{return {verified:false,reason:'provider_read_failed',activity:'unknown'};}},chatdockStatus:async()=>{if(!chatdock)return {configured:false,reachable:false};try{const runtime=inspectProviderRuntime(await chatdock.runtime());return {configured:true,reachable:true,...runtime};}catch{return {configured:true,reachable:false};}},policy:async p=>({authorized:allowed(p),paused:true,requireV1Readiness:true,requireOnboarding:true,
+   ...(scopeFor(p)?{allowEmployeeChatCreation:true,allowEmployeeInitialization:true,employeeChatAccountId:scopeFor(p).accountId}:{})}),resolveSession:async()=>null,resolveRepository:denied,resolveBase:denied,acquireLeases:denied,verifyLeases:async()=>false,buildContext:denied,health:async()=>[],verifyTaskEvidence:async()=>false,withSettlementLock:denied,verifyAcceptance:async()=>false,revokeTaskAccess:async()=>false},
   initialProjects:[...projects.values()]
  };
 }

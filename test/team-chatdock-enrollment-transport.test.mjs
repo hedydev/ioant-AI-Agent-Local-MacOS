@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createChatDockClient} from '../console/team-chatdock-client.mjs';
+import {createChatDockEnrollmentTransport} from '../console/team-chatdock-enrollment-transport.mjs';
+const id=n=>'aabbccdd-1111-4222-8333-'+String(n).padStart(12,'0');
+const config={projectKey:'lab',accountId:id(1),projectId:'g-p-'+'a'.repeat(32)};
+const session=id(2),operationId=id(3),digest='b'.repeat(64);
+const scope={projectKey:'lab',memberId:'employee',sessionKey:session,generation:1,operationId,digest};
+function fixture({wrong=false,wrongAck=false,verification=true,runtimeReady=true}={}){
+ const posts=[];
+ const fetchImpl=async(url,opts)=>{
+  const route=url.pathname.slice('/v1/provider/'.length),body=opts.body?JSON.parse(opts.body):null;
+  assert.equal(url.hostname,'127.0.0.1');assert.equal(opts.redirect,'error');
+  if(opts.method==='POST'){
+   posts.push([route,body]);return Response.json({job:{id:'job'}});
+  }
+  if(route==='runtime')return Response.json({protocolVersion:13,providerApiVersion:'1.1',ready:true,capabilities:{
+   verifiedCompletion:true,persistentRequestIds:true,modelModeSelection:true,modelModes:['instant'],createConversation:runtimeReady}});
+  if(route==='accounts')return Response.json({accounts:[{id:config.accountId,profileId:config.accountId,authorized:true,state:'ready'}]});
+  if(route==='projects')return Response.json({projects:[{id:config.projectId}]});
+  if(route==='project-conversations')return Response.json({projectId:config.projectId,cursor:null,conversations:[{id:session,projectId:config.projectId}]});
+  if(route==='jobs')return Response.json({job:{id:'job',requestId:operationId,accountId:config.accountId,projectId:config.projectId,
+   conversationId:wrong?id(80):session,projectVerified:true,completionVerified:true,status:'complete',submitted:true,
+   userMessageId:'user',assistantMessageId:'assistant',assistantText:wrongAck?'READY':'ACK-ONBOARDING '+operationId+' '+digest}});
+  assert.fail('unexpected route '+route);
+ };
+ const member={id:scope.memberId,session_key:session,generation:1,state:'idle',task_id:null};
+ const stores={members:{get:()=>member},chatRegistry:{get:()=>({member_id:member.id,generation:1}),
+  verification:()=>verification?{account_id:config.accountId,generation:1}:null,
+  listProjects:()=>[{project_key:config.projectKey,provider_project_id:config.projectId}]}};
+ const client=createChatDockClient({token:'qa-fixture',fetchImpl,enrollmentWriteScopes:[config]});
+ const bridge=createChatDockEnrollmentTransport({client,scopes:[config]});
+ return {client,bridge,posts,stores,scope:{...scope,packet:{digest,employee:{projectKey:'lab',memberId:'employee',generation:1},roleGuide:{role:'qa'}}}};
+}
+test('only explicit configured scope can create; read-only clients still have no new POST methods',async()=>{
+ const f=fixture();
+ const dry=createChatDockClient({token:'test'});
+ assert.equal(dry.createEnrollmentConversation,undefined);assert.equal(dry.postEnrollmentMessage,undefined);
+ assert.throws(()=>f.client.createEnrollmentConversation({accountId:id(6),projectId:config.projectId,requestId:operationId,text:'x'}),/scope_mismatch/);
+ assert.equal(f.posts.length,0);
+ await f.bridge.employeeChatCreator.createConversation({...config,requestId:operationId,text:'initial label'});
+ assert.equal(f.posts[0][0],'conversations');assert.equal(f.posts[0][1].requestId,operationId);
+});
+test('initialization posts the exact packet then separately verifies matching conversation and marker',async()=>{
+ const f=fixture();const transport=f.bridge.employeeOnboardingTransport;
+ await transport.send(f.scope,f.stores);
+ assert.equal(f.posts[0][0],'conversations/'+session+'/messages');
+ const text=f.posts[0][1].text;
+ assert.deepEqual(JSON.parse(text.split('\nPacket: ')[1]),f.scope.packet);
+ assert.equal(f.posts[0][1].modelMode,'instant');
+ assert.equal((await transport.inspect(scope,f.stores)).acknowledged,true);
+});
+test('cross-chat, altered ack and unverified registry do not show ready',async()=>{
+ for(const flags of [{wrong:true},{wrongAck:true},{verification:false}]){
+  const f=fixture(flags);assert.equal(await f.bridge.employeeOnboardingTransport.inspect(scope,f.stores),null);
+ }
+});
+test('missing creation capability and unverified registry prohibit writes',async()=>{
+ const f=fixture({runtimeReady:false,verification:false});
+ await assert.rejects(f.bridge.employeeChatCreator.createConversation({...config,requestId:operationId,text:'x'}),/create_denied/);
+ await assert.rejects(f.bridge.employeeOnboardingTransport.send(f.scope,f.stores),/send_denied/);
+ assert.equal(f.posts.length,0);
+});
