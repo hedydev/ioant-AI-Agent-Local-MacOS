@@ -7,7 +7,7 @@ export function createWorkspaceGit({workspaceRoot,resolveRepository,run=executio
  if(!isAbsolute(workspaceRoot??'')||typeof resolveRepository!=='function')throw new Error('invalid_workspace_adapter');
  const command=async(cwd,args)=>{
   const r=await run(git,args,{cwd,timeout:120000});
-  if(!r.ok||r.processGroupAbsent!==true)throw new Error('workspace_git_unverified');
+  if(!r.ok||r.truncated===true||r.processGroupAbsent!==true)throw new Error('workspace_git_unverified');
   return r.stdout.trim();
  };
  const scope=async record=>{
@@ -45,7 +45,7 @@ export function createWorkspaceGit({workspaceRoot,resolveRepository,run=executio
   async changes(record){
    const s=await scope(record),identity=await verify(record,s);
    const status=await command(s.path,['status','--porcelain=v1','-z','--untracked-files=all']);
-   const committed=await command(s.path,['diff','--name-status','-z',record.base_commit,identity.commit,'--']);
+   const committed=await command(s.path,['diff','--no-ext-diff','--no-textconv','--name-status','-z',record.base_commit,identity.commit,'--']);
    return {identity,clean:status.length===0,status,committed};
   },
   async remove(record,{expectedCommit,settlementVerified=false}={}){

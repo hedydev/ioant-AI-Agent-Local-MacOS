@@ -32,6 +32,11 @@ export function openTeamReview(file){
     db.prepare('UPDATE team_reviews SET test_state=?,test_receipt=? WHERE id=?').run(outcome,receiptId,id);return get(p,id);
    });
   },
+  findForCommit(p,{taskId,commit,baseCommit,authorId}){
+   if(![p,taskId,authorId].every(valid)||!sha(commit)||!sha(baseCommit))throw Error('invalid_review_lookup');
+   return db.prepare('SELECT * FROM team_reviews WHERE project_key=? AND task_id=? AND commit_sha=? AND base_sha=? AND author_id=?')
+    .get(p,taskId,commit,baseCommit,authorId)??null;
+  },
   gate(p,id,{commit,baseCommit}){
    const r=get(p,id);
    return {eligible:r.commit_sha===commit&&r.base_sha===baseCommit&&r.review_state==='approved'&&r.test_state==='passed',review:r};
