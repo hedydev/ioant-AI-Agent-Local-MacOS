@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {qaIntentPrompt,enqueueQaModelQuestions} from '../scripts/team-chatdock-qa-model-intent.mjs';
+import {qaIntentPrompt,enqueueQaModelQuestions,recoverQaModelArms} from '../scripts/team-chatdock-qa-model-intent.mjs';
 import {openTeamMailbox} from '../console/team-mailbox.mjs';
 
 const id=n=>String(n).padStart(8,'0')+'-1111-4111-8111-111111111111';
@@ -14,7 +14,7 @@ function fixture(t){
  const mailbox=openTeamMailbox(':memory:',{members:{get:(_p,id)=>['A','B','C'].includes(id)}});
  t.after(()=>mailbox.close());
  const client={async jobByRequest(acc,r){assert.equal(acc,accountId);return {job:jobs.find(j=>j.requestId===r)};}};
- return {armed,jobs,mailbox,projectKey,run:()=>enqueueQaModelQuestions({client,mailbox,projectKey,accountId,projectId,chatIds,armed})};
+ return {armed,jobs,mailbox,projectKey,accountId,projectId,chatIds,run:()=>enqueueQaModelQuestions({client,mailbox,projectKey,accountId,projectId,chatIds,armed})};
 }
 test('model choices are routed with pinned A and B identities and replay inserts nothing extra',async t=>{
  const f=fixture(t);
@@ -40,4 +40,25 @@ test('freeform commands, changed nonce and spoofed recipients or senders are not
   await assert.rejects(f.run(),/QA_MODEL_INTENT_FORMAT_INVALID/);
   assert.equal(f.mailbox.inbox(f.projectKey,'C').length,0);
  }
+});
+
+test('model Markdown escape is repaired only for the next_step enum',async t=>{
+ for(const escaped of ['next\\_step','next\\\\_step']){
+  const f=fixture(t);
+  f.jobs[1].assistantText='{"question":"'+escaped+'","nonce":"'+f.armed[1].nonce+'"}';
+  await f.run();
+  assert.match(f.mailbox.inbox(f.projectKey,'C').find(v=>v.sender==='B').body,/next QA step/);
+ }
+ const rejection=fixture(t);
+ rejection.jobs[1].assistantText='{"question":"st\\_atus","nonce":"'+rejection.armed[1].nonce+'"}';
+ await assert.rejects(rejection.run(),/FORMAT_INVALID/);
+});
+test('saved QA replies need exact prompt provenance and unique completed jobs',t=>{
+ const f=fixture(t),promptDigest=text=>'example-digest:'+text;
+ for(const [i,j] of f.jobs.entries())j.promptHash=promptDigest(qaIntentPrompt(f.armed[i]));
+ const shape={jobs:f.jobs,accountId:f.accountId,projectId:f.projectId,chatIds:f.chatIds,promptDigest};
+ assert.deepEqual(recoverQaModelArms(shape),f.armed);
+ assert.throws(()=>recoverQaModelArms({...shape,jobs:[...f.jobs,{...f.jobs[0],id:id(98)}]}),/NOT_UNIQUE/);
+ f.jobs[1].promptHash='wrong';
+ assert.throws(()=>recoverQaModelArms(shape),/PROMPT_UNVERIFIED/);
 });
