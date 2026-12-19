@@ -1,6 +1,7 @@
 import {renderLeadFinalization} from './team-lead-finalization-ui.js';
 import {renderPlanInvitationActions} from './team-plan-invitation-ui.js';
 import {renderWorkChatMessageBody} from './team-work-chat-files.js';
+import {displayRequestTitle} from './team-owner-inbox.js';
 const labels={accept:'已接受',split:'建议拆分',blocked:'有阻塞',unavailable:'暂无档期'};
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{
@@ -35,7 +36,8 @@ export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel}
     roster=nextRoster;contacts.replaceChildren();
     if(rooms.length)contacts.append(el('h3','分工群'));
     for(const room of rooms){
-     const button=el('button','分工群 · '+room.title,'im-contact');
+     const button=el('button',displayRequestTitle(room.title),'im-contact');
+     button.title=room.title;
      button.type='button';button.setAttribute('aria-pressed',String(current===key(room)));
      button.onclick=()=>select(key(room));contacts.append(button);
     }
@@ -48,7 +50,8 @@ export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel}
    const room=await api('readPlanRoom',{id:card.requestId,requestRevision:card.requestRevision});
    if(seq!==cycle||!active()||current!==key(card))return;
    visible=room;form.hidden=room.state!=='discussion';
-   $('planRoomTitle').textContent=card.title+' · 分工群 · 第 '+room.version+' 版';
+   $('planRoomTitle').textContent=displayRequestTitle(card.title)+' · 第 '+room.version+' 版';
+   $('planRoomTitle').title=card.title;
    $('planRoomMembers').textContent=['项目负责人',...room.participants.map(m=>m.name+'（'+roleLabel(m.role)+'）')].join('、');
    send.disabled=inFlight||form.hidden;
    const text=JSON.stringify(room);
@@ -62,16 +65,21 @@ export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel}
     }
     const b=getBoard();
     const names=new Map((b?.members??[]).map(m=>[m.id,m.name]));
-    const records=[...room.messages.map(m=>({...m,kind:'chat'})),...room.feedback.map(f=>({...f,at:f.updatedAt,kind:'feedback'}))];
+    const records=room.messages.map(m=>({...m,kind:'chat'}));
     records.sort((a,b)=>a.at-b.at);
+    if(room.feedback.length){
+     const details=el('details',undefined,'plan-feedback-history');
+     details.append(el('summary','分工反馈 · '+room.feedback.length+' 项'));
+     const list=el('ul');
+     for(const f of room.feedback)list.append(el('li',(names.get(f.memberId)??'历史成员')+' · '+(f.title??f.nodeId)+'：'+(labels[f.decision]??f.decision)));
+     details.append(list);log.append(details);
+    }
     for(const r of records){
      const bubble=el('article',undefined,'work-chat-bubble '+(r.sender?.role==='owner'?'owner':'employee'));
      const who=r.sender?.name??names.get(r.memberId)??'历史成员';
-     const text=r.kind==='feedback'?'任务「'+(r.title??r.nodeId)+'」：'+(labels[r.decision]??r.decision):r.body;
      const time=el('small',new Date(r.at).toLocaleString());
      bubble.append(el('strong',who+(r.sender?.role&&r.sender.role!=='owner'?' · '+roleLabel(r.sender.role):'')));
-     if(r.kind==='chat')renderWorkChatMessageBody(bubble,text,el);
-     else bubble.append(el('p',text));
+     renderWorkChatMessageBody(bubble,r.body,el);
      bubble.append(time);log.append(bubble);
     }
     if(!records.length)log.append(el('p','分工讨论已开始。成员可留言，或回填本人任务的决定。'));

@@ -29,7 +29,8 @@ test('owner work IM shows participant discussion and sends to the exact visible 
  assert.equal(nodes.workDirectThread.hidden,true);
  assert.equal(nodes.planRoomThread.hidden,false);
  assert.match(nodes.planRoomMembers.textContent,/Dev A/);
- assert.match(allText(nodes.planRoomTimeline),/我来做规则[\s\S]*规则模块.*已接受/);
+ assert.match(allText(nodes.planRoomTimeline),/我来做规则/);
+ assert.match(allText(nodes.planRoomTimeline),/分工反馈 · 1 项[\s\S]*规则模块：已接受/);
  assert.match(allText(nodes.planRoomTimeline),/Drive 文件[\s\S]*未核验访问/);
  assert.match(allText(nodes.planRoomInvitations),/分工确认 · 1\/2[\s\S]*Lead C · 架构设计：待确认分工/);
  assert.match(allText(nodes.planRoomInvitations),/请 Lead 确认自己的分工/);

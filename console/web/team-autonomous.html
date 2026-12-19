@@ -8,6 +8,7 @@
  <link rel="icon" href="data:,">
  <link rel="stylesheet" href="/team.css">
  <link rel="stylesheet" href="/team-behavior.css">
+ <link rel="stylesheet" href="/team-console-density.css">
  <script type="module" src="/team-autonomous.js"></script>
 </head>
 <body class="autonomous">
@@ -20,7 +21,7 @@
    <a data-view="talent" href="#talent">人力中心</a>
    <h2>当前项目</h2>
    <a data-view="work-chat" href="#work-chat" hidden>工作聊天</a>
-   <a data-view="approvals" href="#approvals" hidden>审批</a>
+   <a data-view="approvals" data-title="待我处理" href="#approvals"><span>待我处理</span><span id="ownerInboxBadge" class="owner-inbox-count" hidden></span></a>
    <a data-view="leader" href="#leader">Leader 沟通</a>
    <a data-view="overview" href="#overview">项目工作台</a>
    <a data-view="people" href="#people">项目团队</a>
@@ -48,6 +49,7 @@
     <div class="actions"><small id="dashboardUpdated"></small><button id="refreshDashboard">刷新</button><button hidden id="refresh">刷新项目</button></div>
    </div>
    <p id="status" role="status">正在加载项目…</p>
+   <div id="projectActionNotice" class="project-action-notice" hidden><p id="projectActionText"></p><a href="#approvals">查看待办 →</a></div>
    <section data-panel="dashboard">
     <div id="dashboardMetrics"></div>
     <div id="dashboardAttention" hidden></div>
@@ -73,12 +75,14 @@
      <p id="planRoomStatus" role="status"></p>
     </section>
    </section>
-   <section data-panel="approvals" hidden><div class="projects-head"><h2>项目审批</h2><button id="refreshApprovals" type="button">刷新</button></div>
-    <h3>待我审批</h3><div id="approvalPending"></div><h3>全部记录</h3><div id="approvalHistory"></div>
+   <section data-panel="approvals" hidden>
+    <div id="approvalPending"></div>
+    <details class="owner-inbox-history"><summary>历史记录</summary><div id="approvalHistory"></div></details>
    </section>
    <dialog id="approvalDetails"><div class="projects-head"><h2 id="approvalTitle">查看审批</h2><button id="closeApproval" type="button">关闭</button></div><div id="approvalBody"></div></dialog>
    <section data-panel="leader" hidden><div id="leaderIdentity"></div><section class="lobby-panel"><div class="lobby-panel-title"><h3>Lead 异常收件箱</h3><button id="refreshEnrollmentIncidents" type="button">核对入职状态</button></div><p id="enrollmentIncidentSyncStatus" class="lobby-hint" role="status"></p><div id="leadEnrollmentInbox"></div></section><div class="leader-thread"><p>这里仅用于你与项目负责人的需求、决策和汇报，不属于团队公开动态。</p><div id="productRequests"></div></div><label>产品需求或工作指令<textarea id="leaderDraft" placeholder="输入产品需求…" maxlength="4000"></textarea></label><button id="submitProductRequest">提交需求</button><p id="requestDeliveryStatus" role="status"></p></section>
-   <section data-panel="overview" hidden class="project-lobby"><div class="lobby-heading"><div><p class="lobby-kicker">项目大厅</p><h2 id="currentName"></h2><p id="summary"></p><p id="schedulerState"></p></div><a href="#leader">进入 Leader 办公室 →</a></div>
+   <section data-panel="overview" hidden class="project-lobby"><div class="lobby-heading"><div><h2 id="currentName"></h2><p id="summary"></p><p id="schedulerState"></p></div><a href="#leader">与 Lead 沟通 →</a></div>
+    <div id="ownerInbox" class="owner-inbox" aria-label="待我处理"></div>
     <div id="overviewMetrics" class="team-task-metrics"></div>
     <div class="lobby-grid">
      <section class="lobby-panel"><div class="lobby-panel-title"><h3>大家在做什么</h3><a href="#people">项目团队 →</a></div><div id="overviewPeople"></div></section>

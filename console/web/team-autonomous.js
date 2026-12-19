@@ -5,6 +5,7 @@ import {renderTaskPlanReviews} from './team-plan-review-ui.js';
 import {renderEnrollmentStatus,renderOpenEnrollmentIssues} from './team-enrollment-status-ui.js';
 import {createBehaviorView} from './team-behavior-ui.js';
 import {renderWorkChatMessageBody} from './team-work-chat-files.js';
+import {displayRequestTitle,listOwnerActions,renderOwnerInbox} from './team-owner-inbox.js';
 const $=s=>document.querySelector(s);
 let busy=false,board=null,boardProject=null;
 const lines=s=>s.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
@@ -391,10 +392,14 @@ $('#submitProductRequest').onclick=()=>run(async()=>{
 });
 function renderProductRequests(b,root=$('#productRequests')){
  root.replaceChildren();
- const a=b.productAttention;if(a)root.append(node('p','待审批 '+a.proposals.length+' · 待验收 '+a.acceptance.length+' · 待 Leader 汇报 '+a.reportWork.length+' · 异常 '+a.blocked.length));
- const q=b.leaderQueue;if(q){const labels={empty:'暂无待处理需求',waiting_binding:'等待 Leader 绑定',waiting_employee:'等待 Leader 空闲',ready_for_delivery:'等待 Provider 投递（尚未发送）'};root.append(node('p',labels[q.state]+' · 本批待处理 '+q.pending.length+' 项','muted'));}
+ const closeDetails=()=>{if(root===$('#approvalBody')&&$('#approvalDetails').open)$('#approvalDetails').close();};
+ const q=b.leaderQueue;
+ if(root===$('#productRequests')&&q?.pending?.length){const labels={waiting_binding:'等待 Lead 绑定',waiting_employee:'等待 Lead 空闲',ready_for_delivery:'等待投递（尚未发送）'};root.append(node('p',(labels[q.state]??'Lead 处理队列')+' · '+q.pending.length+' 项','muted'));}
  const labels={submitted:b.leaderDeliveryEnabled?'待 Leader 处理':'已保存 · 未投递',proposed:'待审批',approved:b.manualLeadReview?'已确认方案 · 待评估人手':'已批准',revision_requested:'待修改',clarification_requested:'等待你补充'};
- for(const r of b.productRequests??[]){
+ const requests=b.productRequests??[];
+ const ownerIds=new Set(listOwnerActions(b,memberRole).filter(x=>x.kind==='proposal').map(x=>x.row.id));
+ const ordered=[...requests.filter(r=>ownerIds.has(r.id)),...requests.filter(r=>!ownerIds.has(r.id))];
+ for(const r of ordered){
   const card=node('article',undefined,'team-task-card');card.append(node('small',new Date(r.created_at).toLocaleString()+' · '+labels[r.state]),node('p',r.body));
   const pending=q?.pending.find(x=>x.id===r.id&&x.revision===r.revision);
   if(pending){const labels={pending:'待投递',reserved:'已预约响应通道',running:'正在处理，等待完成确认',uncertain:'投递结果不确定，禁止自动重发',settled:'响应已结束，尚未提交方案',cancelled:'发送前取消，待恢复'};card.append(node('small',labels[pending.deliveryState]??'未知状态'));if(pending.executionId)card.append(node('small','执行记录：'+pending.executionId));}
@@ -404,7 +409,7 @@ function renderProductRequests(b,root=$('#productRequests')){
     const input=node('textarea');input.maxLength=4000;input.setAttribute('aria-label','回答 Leader 的追问');
     const reply=node('button','保存补充');reply.onclick=()=>run(async()=>{
      const body=input.value.trim();if(!body)throw Error('请先补充内容');
-     await api('labLeadAnswer',{id:r.id,expectedRevision:r.revision,body});if(imEnabled())$('#approvalDetails').close();await refresh();
+     await api('labLeadAnswer',{id:r.id,expectedRevision:r.revision,body});closeDetails();await refresh();
     });card.append(input,reply);
    }
    if(r.leadReview){
@@ -447,7 +452,7 @@ function renderProductRequests(b,root=$('#productRequests')){
   if(progress&&r.state==='approved'){const labels={execution_on_hold:'已生成任务，等待开工',awaiting_dispatch:'已开放调度，等待首项任务开始',no_task_plan:'无可执行任务',activation_pending:'等待任务创建',tasks_completed:'关联任务已完成（不代表已部署）',attention_required:'需要处理阻塞或取消任务',in_progress:'执行中'};card.append(node('strong',labels[progress.state]??progress.state),node('p','完成 '+progress.counts.completed+' / '+progress.planned+' · 审查 '+progress.counts.review+' · 阻塞 '+progress.counts.blocked));for(const t of progress.tasks)card.append(node('small',t.title+' · '+t.state+(t.evidenceId?' · 验收证据 '+t.evidenceId:'')));}
   renderLeadDraftAction(card,r,b,{api,run,refresh});
   const report=b.productReports?.find(x=>x.request_id===r.id&&x.approved_revision===r.revision);
-  if(report){const labels={submitted:'待最终验收',accepted:'已验收',revision_requested:'要求补充报告'};card.append(node('strong','交付报告 · '+labels[report.state]),node('p',report.summary));if(report.state==='submitted')for(const [label,approve] of [['确认验收',true],['要求补充报告',false]]){const btn=node('button',label);btn.onclick=()=>run(async()=>{await api('decideProductReport',{id:r.id,expectedRevision:report.revision,approve});await refresh();});card.append(btn);}}
+  if(report){const labels={submitted:'待最终验收',accepted:'已验收',revision_requested:'要求补充报告'};card.append(node('strong','交付报告 · '+labels[report.state]),node('p',report.summary));if(report.state==='submitted')for(const [label,approve] of [['确认验收',true],['要求补充报告',false]]){const btn=node('button',label);btn.onclick=()=>run(async()=>{await api('decideProductReport',{id:r.id,expectedRevision:report.revision,approve});closeDetails();await refresh();});card.append(btn);}}
   if(r.task_plan){
    const plans=JSON.parse(r.task_plan);
    const list=node('ol');for(const p of plans)list.append(node('li',p.title+' · '+(p.requiredRole??'developer')));card.append(node('strong','任务计划'),list);
@@ -457,8 +462,12 @@ function renderProductRequests(b,root=$('#productRequests')){
     if(created.length!==plans.length){const retry=node('button','恢复任务创建');retry.onclick=()=>run(async()=>{await api('activateProductRequest',{id:r.id,expectedRevision:r.revision});await refresh();});card.append(retry);}
    }
   }
-  if(r.state==='proposed')for(const [label,approve] of [[b.manualLeadReview?'确认方案（暂不派单）':'批准方案',true],['要求修改',false]]){const btn=node('button',label);btn.onclick=()=>run(async()=>{await api('decideProductRequest',{id:r.id,expectedRevision:r.revision,approve});if(imEnabled())$('#approvalDetails').close();await refresh();});card.append(btn);}
-  root.append(card);
+  if(r.state==='proposed')for(const [label,approve] of [[b.manualLeadReview?'确认方案（暂不派单）':'批准方案',true],['要求修改',false]]){const btn=node('button',label,approve?'primary':undefined);btn.onclick=()=>run(async()=>{await api('decideProductRequest',{id:r.id,expectedRevision:r.revision,approve});closeDetails();await refresh();});card.append(btn);}
+  if(root===$('#productRequests')&&r.state==='approved'&&!ownerIds.has(r.id)&&!r.task_plan){
+   const history=node('details',undefined,'leader-request-history');
+   history.append(node('summary',displayRequestTitle(r.body)+' · 已确认'),card);
+   root.append(history);
+  }else root.append(card);
  }
  if(!(b.productRequests??[]).length)root.append(node('p','暂无产品需求'));
 }
@@ -480,9 +489,10 @@ const approvalLabel=s=>({submitted:'待送给 Leader',revision_requested:'待修
 function approvalCard(row,kind,source){
  const button=node('button',undefined,'im-approval-card');
  button.type='button';
- const title=kind==='hire'?'招聘审批 · '+memberRole(row.role):'方案 · '+String(row.body??'').split('\n')[0].slice(0,65);
+ const title=kind==='hire'?'招聘审批 · '+memberRole(row.role):displayRequestTitle(row.body);
  button.append(node('strong',title),node('small',approvalLabel(row.state)),node('span','查看详情 →'));
  button.onclick=()=>{
+  if(!boardProject||$('#project').value!==boardProject)return;
   $('#approvalTitle').textContent=title;
   const root=$('#approvalBody');root.replaceChildren();
   if(kind==='proposal')renderProductRequests({...source,productRequests:[row]},root);
@@ -499,17 +509,19 @@ function approvalCard(row,kind,source){
  return button;
 }
 function populateApprovals(b){
- if(!imEnabled())return;
- const rows=[...(b.productRequests??[]).filter(r=>['proposed','approved','revision_requested'].includes(r.state)).map(r=>[r,'proposal']),
-  ...(b.staffingRequests??[]).map(r=>[r,'hire'])];
- for(const [id,set] of [['#approvalPending',rows.filter(([r])=>['proposed','pending'].includes(r.state))],['#approvalHistory',rows]]){
-  const root=$(id);root.replaceChildren();
-  for(const [r,kind] of set)root.append(approvalCard(r,kind,b));
-  if(!set.length)root.append(node('p','暂无审批'));
- }
+ const items=listOwnerActions(b,memberRole);
+ const open=({row,kind})=>{if(board===b&&boardProject===$('#project').value)approvalCard(row,kind,b).onclick();};
+ const showAll=()=>{location.hash='approvals';};
+ renderOwnerInbox($('#ownerInbox'),items,{node,open,showAll});
+ renderOwnerInbox($('#approvalPending'),items,{node,open,showAll,limit:items.length});
+ const pending=new Set(items.map(({kind,row})=>kind+':'+row.id));
+ const history=[...(b.productRequests??[]).filter(r=>['approved','revision_requested','rejected'].includes(r.state)).map(r=>[r,'proposal']),
+  ...(b.staffingRequests??[]).filter(r=>r.state!=='pending').map(r=>[r,'hire'])];
+ const root=$('#approvalHistory');root.replaceChildren();
+ for(const [r,kind] of history)if(!pending.has(kind+':'+r.id))root.append(approvalCard(r,kind,b));
+ if(!root.childElementCount)root.append(node('p','暂无历史记录。','owner-inbox-empty'));
 }
 $('#closeApproval').onclick=()=>$('#approvalDetails').close();
-$('#refreshApprovals').onclick=()=>run(refresh);
 const workMessages=$('#workChatMessages');
 const planRoomUI=createPlanRoomView({api,active:()=>view()==='work-chat'&&!!boardProject&&boardProject===picker.value,
  getBoard:()=>board,directEnabled:workEnabled,roleLabel:memberRole});
@@ -732,14 +744,19 @@ function reflectPreview(){
 function showView(){
  const chatLink=$('[data-view="work-chat"]');if(chatLink)chatLink.hidden=false;
  const leaderLink=$('[data-view="leader"]');if(leaderLink)leaderLink.hidden=imEnabled();
- const approvalsLink=$('[data-view="approvals"]');if(approvalsLink)approvalsLink.hidden=!imEnabled();
  reflectPreview();
  const key=view(), home=key==='dashboard'
+ const actionCount=board&&boardProject===picker.value?listOwnerActions(board,memberRole).length:0;
+ const badge=$('#ownerInboxBadge'),notice=$('#projectActionNotice');
+ badge.textContent=String(actionCount);badge.hidden=!actionCount;
+ notice.hidden=!actionCount||globalView()||['approvals','overview'].includes(key);
+ $('#projectActionText').textContent=actionCount+' 项需要你处理';
  for(const a of links){
   if(a.dataset.view===key)a.setAttribute('aria-current','page')
   else a.removeAttribute('aria-current')
  }
- $('#viewTitle').textContent=links.find(a=>a.dataset.view===key).textContent
+ const pageLink=links.find(a=>a.dataset.view===key)
+ $('#viewTitle').textContent=pageLink.dataset.title??pageLink.textContent
  $('#dashboardUpdated').hidden=$('#refreshDashboard').hidden=!['dashboard','projects'].includes(key)
  $('#refresh').hidden=globalView()||!picker.value
  const visible=key==='projects'?'dashboard':key
@@ -756,6 +773,7 @@ function showView(){
  $('#notice').textContent=note
 }
 function clearProject(){
+ if($('#approvalDetails').open)$('#approvalDetails').close();
  planRoomUI.reset();
  board=null;boardProject=null;chatMember=null;chatSignature='';chatRosterSignature='';clearTimeout(chatTimer);chatCycle++;hireCounts.clear();pendingHire=[];$('#hireDetails').close();$('#employeeDetail').close();
  for(const panel of panels.filter(p=>!['dashboard','talent'].includes(p.dataset.panel))){
@@ -827,7 +845,7 @@ async function refreshDashboard(){
  alerts.replaceChildren()
  let issues=0
  for(const p of projects){
-  const items=[[p.attention?.proposals,'待审批方案','leader'],[p.attention?.acceptance,'待验收报告','leader'],[p.attention?.reportWork,'待 Leader 汇报','leader'],[p.attention?.productBlocked,'需求执行异常','leader'],[p.attention?.enrollment,'待处理入职异常','leader'],[p.attention?.recovery,'待核对异常','settings'],[p.attention?.staffing,'待审批招聘','organization'],[p.unavailable?1:0,'状态不可用','settings']]
+  const items=[[p.attention?.proposals,'待审批方案','approvals'],[p.attention?.acceptance,'待验收报告','approvals'],[p.attention?.reportWork,'待 Leader 汇报','leader'],[p.attention?.productBlocked,'需求执行异常','leader'],[p.attention?.enrollment,'待处理入职异常','leader'],[p.attention?.recovery,'待核对异常','settings'],[p.attention?.staffing,'待审批招聘','approvals'],[p.unavailable?1:0,'状态不可用','settings']]
   for(const [count,text,key] of items)if(count){
    issues+=count
    const b=node('button',label(p)+' · '+text+' '+count+' →')

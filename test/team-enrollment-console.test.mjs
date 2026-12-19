@@ -38,10 +38,10 @@ test('dashboard exposes only a scoped enrollment count and the board shows the o
  assert.equal(legacy.status,200);
  assert.doesNotMatch(legacy.headers.get('content-security-policy'),/frame-src/);
  await legacy.text();
- for(const path of ['/team-work-chat-files.js','/team-drive-references.js']){
+ for(const path of ['/team-work-chat-files.js','/team-drive-references.js','/team-owner-inbox.js','/team-console-density.css']){
   const asset=await fetch(origin+path);
   assert.equal(asset.status,200);
-  assert.match(asset.headers.get('content-type'),/javascript/);
+  assert.match(asset.headers.get('content-type'),path.endsWith('.css')?/text\/css/:/javascript/);
   await asset.text();
  }
  const r=await post({action:'dashboard'});
