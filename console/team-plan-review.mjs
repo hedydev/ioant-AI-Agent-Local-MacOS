@@ -31,6 +31,12 @@ export function openTeamPlanReview(file,{requests,members}){
   try{return members.get(p,id);}catch(e){if(e.message!=='member_not_found')throw e;return null;}
  };
  const active=m=>m?.session_key&&['idle','working','waiting'].includes(m.state);
+ const assignmentOutcome=(node,member,feedback)=>{
+  if(!active(member)||member.role!==node.requiredRole)return 'assignee_unavailable';
+  if(member.generation!==node.generation)return 'assignee_changed';
+  if(feedback?.memberId!==member.id||feedback.generation!==member.generation)return 'awaiting_feedback';
+  return feedback.decision==='accept'?'accepted':feedback.decision;
+ };
  const author=(p,actor,lead=false)=>{
   const m=projectMember(p,actor?.memberId);
   if(!active(m)||m.session_key!==actor.sessionKey||m.generation!==actor.generation||(lead&&m.role!=='lead'))throw Error('plan_access_denied');
@@ -65,8 +71,14 @@ export function openTeamPlanReview(file,{requests,members}){
   }
   const titles=new Map(plan.nodes.map(n=>[n.id,n.title]));
   const feedback=decisions.map(({note,invitationId,...entry})=>({...entry,title:titles.get(entry.nodeId)}));
+  const byNode=new Map(decisions.map(entry=>[entry.nodeId,entry]));
+  const assignmentReview=plan.nodes.filter(n=>n.kind==='task').map(n=>{
+   const m=projectMember(p,n.memberId);
+   return {nodeId:n.id,title:n.title,memberId:n.memberId,name:m?.name??null,role:n.requiredRole,
+    state:assignmentOutcome(n,m,byNode.get(n.id))};
+  });
   return {requestId:plan.requestId,requestRevision:plan.requestRevision,version:plan.version,state:plan.state,
-   participants:[...participants.values()],assignedMemberIds:[...new Set(plan.nodes.filter(n=>n.kind==='task').map(n=>n.memberId))],messages:rooms.read(p,plan),feedback};
+   participants:[...participants.values()],assignedMemberIds:[...new Set(plan.nodes.filter(n=>n.kind==='task').map(n=>n.memberId))],messages:rooms.read(p,plan),feedback,assignmentReview};
  };
  const inviteScope=(p,{id,requestRevision,version,memberId})=>{
   const plan=currentRoom(p,id,requestRevision);
@@ -89,7 +101,7 @@ export function openTeamPlanReview(file,{requests,members}){
    const m=candidate(p,n);
    if(m.generation!==n.generation)throw Error('plan_assignee_changed');
    const f=feedback.get(n.id);
-   if(f?.decision!=='accept'||f.memberId!==m.id||f.generation!==m.generation)throw Error('plan_feedback_required');
+   if(assignmentOutcome(n,m,f)!=='accepted')throw Error('plan_feedback_required');
    return {...f,title:n.title,name:m.name,role:m.role,dependsOn:n.dependsOn,acceptance:n.acceptance};
   });
  };

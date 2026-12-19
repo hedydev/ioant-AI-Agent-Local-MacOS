@@ -3,7 +3,27 @@ const labels={finalized:'Lead 已确认定稿，尚未派发。',revise:'Lead �
  plan_version_conflict:'当前计划已改版，旧回执未生效。',plan_assignee_changed:'成员绑定有变化，不能定稿。',
  plan_lock_reply_invalid:'Lead 回复格式不符合要求，未定稿。'};
 const el=(tag,text)=>{const node=document.createElement(tag);node.textContent=text;return node;};
+const assignmentLabels={awaiting_feedback:'待确认分工',split:'建议拆分',blocked:'有阻塞',unavailable:'暂无档期',
+ assignee_unavailable:'当前会话不可用',assignee_changed:'会话已换绑，须重新确认'};
+
+function renderAssignmentReview(root,room){
+ const rows=room.assignmentReview;
+ if(room.state!=='discussion'||!rows?.length)return;
+ const accepted=rows.filter(r=>r.state==='accepted').length;
+ const panel=el('section','');
+ panel.append(el('h3','分工确认 · '+accepted+'/'+rows.length));
+ if(accepted===rows.length)panel.append(el('p','本版各任务的负责人已确认。尚未派发。'));
+ else{
+  const list=el('ul','');
+  for(const row of rows.filter(r=>r.state!=='accepted'))
+   list.append(el('li',(row.name??row.role)+' · '+row.title+'：'+(assignmentLabels[row.state]??'待核对')));
+  panel.append(list);
+ }
+ root.append(panel);
+}
+
 export function renderLeadFinalization(root,room,{api,refresh,status,active}){
+ renderAssignmentReview(root,room);
  const review=room.finalization;
  if(!room.invitationsEnabled||!review)return;
  const pending=['running','uncertain'].includes(review.state);

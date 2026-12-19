@@ -110,6 +110,24 @@ test('bound production tools enforce owner approval, authorship, and a complete 
  assert.equal(board.taskPlanReviews[0].feedback.length,3);
  assert.ok(board.recentBehavior.some(e=>e.toolName==='openclaw_team_plan_finalize'));
 });
+test('room shows the real outstanding assignee decisions with no implicit QA requirement',async t=>{
+ const f=fixture(t);
+ await f.ownerApprove();
+ const scoped=[...nodes,{...task('architecture','implementation','lead'),requiredRole:'lead'}];
+ await f.call(f.lead,'propose',{expectedVersion:0,nodes:scoped});
+ await f.feedback(f.alice,'logic');
+ await f.feedback(f.alice,'merge');
+ await f.feedback(f.bob,'ui');
+ let room=await f.service().readPlanRoom(scope,f.at);
+ assert.deepEqual(room.assignmentReview.filter(r=>r.state!=='accepted').map(r=>[r.role,r.nodeId,r.state]),
+  [['lead','architecture','awaiting_feedback']]);
+ await f.feedback(f.lead,'architecture');
+ room=await f.service().readPlanRoom(scope,f.at);
+ assert.equal(room.assignmentReview.every(r=>r.state==='accepted'),true);
+ f.members.bind(scope,'bob',{sessionKey:'bob-rebound',expectedGeneration:f.bob.generation});
+ room=await f.service().readPlanRoom(scope,f.at);
+ assert.equal(room.assignmentReview.find(r=>r.nodeId==='ui').state,'assignee_changed');
+});
 test('stop finalization when a member rebinds, even after all feedback',async t=>{
  const f=fixture(t);
  await f.ownerApprove();await f.propose();
