@@ -329,6 +329,47 @@ test('Lead draft reports missing personnel without materializing tasks or employ
  assert.equal(board.members.length,4);assert.equal(board.staffingRequests.length,0);
 });
 
+test('Lead can revise the exact reviewed version without carrying acceptance into the new version',async t=>{
+ let sent,calls=0;
+ const f=fixture(t,{allowPlanInvitations:true,invitationTransport:{
+  ready:async()=>true,send:async s=>{sent=s;calls++;},inspect:async()=>({...sent,verified:true,
+   reply:JSON.stringify({operationId:sent.operationId,kind:'plan',nodes})})
+ }});
+ await f.ownerApprove();await f.propose();
+ const execute=createTeamOperator({service:f.service(),authorize:async()=>true});
+ const via=(action,params={})=>execute({kind:'local-console'},{projectKey:scope,action,...f.at,expectedVersion:1,...params});
+ await assert.rejects(via('sendLeadPlanDraft'),/lead_revision_feedback_required/);
+ await f.feedback(f.alice,'logic','split',1,'Separate movement and collision.');
+ await f.feedback(f.alice,'merge');await f.feedback(f.bob,'ui');
+ const first=await via('sendLeadPlanDraft');
+ assert.equal(first.state,'running');
+ assert.match(sent.text,/"baseVersion":1/);assert.match(sent.text,/Separate movement and collision/);
+ assert.equal((await via('sendLeadPlanDraft')).operationId,first.operationId);
+ assert.equal(calls,1);
+ const save=await via('reconcileLeadPlanDraft',{operationId:first.operationId});
+ assert.equal(save.outcome,'draft_created');
+ const room=await f.service().readPlanRoom(scope,f.at);
+ assert.equal(room.version,2);assert.deepEqual(room.feedback,[]);
+ assert.deepEqual((await f.board()).tasks,[]);assert.deepEqual((await f.board()).dispatches,[]);
+});
+
+test('a pending Lead revision must not override feedback changed after the send',async t=>{
+ let sent;
+ const f=fixture(t,{allowPlanInvitations:true,invitationTransport:{
+  ready:async()=>true,send:async s=>{sent=s;},inspect:async()=>({...sent,verified:true,
+   reply:JSON.stringify({operationId:sent.operationId,kind:'plan',nodes})})
+ }});
+ await f.ownerApprove();await f.propose();
+ await f.feedback(f.alice,'logic','split',1,'First proposal');
+ await f.feedback(f.alice,'merge');await f.feedback(f.bob,'ui');
+ const args={...f.at,expectedVersion:1};
+ const first=await f.service().sendLeadPlanDraft(scope,args);
+ await f.feedback(f.alice,'logic','split',1,'Changed proposal');
+ const saved=await f.service().reconcileLeadPlanDraft(scope,{...args,operationId:first.operationId});
+ assert.equal(saved.outcome,'lead_revision_feedback_changed');
+ assert.equal((await f.service().readPlanRoom(scope,f.at)).version,1);
+});
+
 const lockTransport=()=>{
  const current={sent:null,receipt:null,count:0};
  return {...current,data:current,transport:{ready:async()=>true,send:async s=>{current.sent=s;current.count++;},inspect:async()=>current.receipt}};
