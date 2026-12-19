@@ -1,3 +1,4 @@
+import {formatPlanTotals,planExecutionLabels} from './team-plan-execution-ui.js';
 const decisionLabels={accept:'已接受',split:'建议拆分',blocked:'有阻塞',unavailable:'暂无档期'};
 const element=(type,text)=>{
  const e=document.createElement(type);
@@ -18,8 +19,12 @@ export function renderTaskPlanReviews(root,board,{activate}={}){
   const heading=requests.get(plan.requestId)?.body?.trim().slice(0,90)??'已确认需求';
   const tasks=(board.tasks??[]).filter(t=>t.productRequestId===plan.requestId&&t.approvedRevision===plan.requestRevision&&t.hierarchicalPlan?.version===plan.version);
   const staged=tasks.length>0,held=tasks.some(t=>t.executionHold===true);
-  const state=card.open?(staged?(held?'已生成任务 · 等待开工':'已开放调度'):'已定稿 · 未生成任务'):'讨论中 · 未派发';
+  const view=(board.planExecution??[]).find(p=>p.requestId===plan.requestId&&p.requestRevision===plan.requestRevision&&p.version===plan.version);
+  const actual=new Map(view?.items.map(n=>[n.nodeId,n]));
+  const groupTotals=new Map(view?.groups.map(g=>[g.nodeId,g.totals]));
+  const state=card.open?(staged?(held?'已生成任务 · 等待开工':(planExecutionLabels[view?.state]??'已开放调度')):'已定稿 · 未生成任务'):'讨论中 · 未派发';
   card.append(element('summary',heading+' · 第 '+plan.version+' 版 · '+state));
+  if(view&&staged)card.append(element('p',formatPlanTotals(view.totals)));
   const nodes=new Map(plan.nodes.map(n=>[n.id,n]));
   const children=new Map();
   const feedback=new Map(plan.feedback.map(f=>[f.nodeId,f]));
@@ -34,14 +39,21 @@ export function renderTaskPlanReviews(root,board,{activate}={}){
     if(n.kind==='task'){
      const member=members.get(n.memberId);
      const answer=feedback.get(n.id)?.decision;
-     const status=member?.generation!==n.generation?'人员绑定已变更':decisionLabels[answer]??'待反馈';
+     const itemStatus=actual.get(n.id);
+     const status=staged&&itemStatus?planExecutionLabels[itemStatus.status]:
+      member?.generation!==n.generation?'人员绑定已变更':decisionLabels[answer]??'待反馈';
      const head=element('details');
      head.append(element('summary',n.title+' · '+(member?.name??n.memberId)+' · '+status),
       element('p',n.requirements),element('p','验收：'+n.acceptance.join('；')));
+     if(staged&&itemStatus?.evidenceId)head.append(element('p','登记凭证：'+itemStatus.evidenceId));
+     if(staged&&itemStatus?.dependencies.length)head.append(element('p','尚未验收的依赖：'+itemStatus.dependencies.map(d=>d.title).join('、')));
      if(n.dependsOn.length)head.append(element('p','依赖：'+n.dependsOn.map(id=>nodes.get(id)?.title??id).join('、')));
      item.append(head);
     }else{
-     item.append(element('strong',(n.kind==='phase'?'阶段：':'子任务组：')+n.title),branch(n.id));
+     item.append(element('strong',(n.kind==='phase'?'阶段：':'子任务组：')+n.title));
+     const totals=groupTotals.get(n.id);
+     if(staged&&totals)item.append(element('small',' · '+formatPlanTotals(totals)));
+     item.append(branch(n.id));
     }
     list.append(item);
    }

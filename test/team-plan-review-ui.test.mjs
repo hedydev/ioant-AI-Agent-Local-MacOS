@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {renderProjectPhaseDigest} from '../console/web/team-plan-execution-ui.js';
 import {renderTaskPlanReviews} from '../console/web/team-plan-review-ui.js';
 
 const element=tag=>({tag,children:[],textContent:'',append(...kids){this.children.push(...kids);},replaceChildren(){this.children=[];}});
@@ -24,4 +25,17 @@ test('task board shows nested planning separately, with ownership and prerequisi
  assert.match(text,/集成 · Dev B · 人员绑定已变更[\s\S]*依赖：规则/);
  renderTaskPlanReviews(root,{taskPlanReviews:[]});
  assert.equal(root.children.length,0);
+});
+
+test('phase digest displays real evidence-backed counts and names the task that needs attention',t=>{
+ const original=globalThis.document;
+ globalThis.document={createElement:element};
+ t.after(()=>{if(original===undefined)delete globalThis.document;else globalThis.document=original;});
+ const root=element('div');
+ renderProjectPhaseDigest(root,{productRequests:[{id:'r',body:'贪吃蛇'}],members:[{id:'b',name:'Dev B'}],
+  taskPlanReviews:[{requestId:'r',requestRevision:2,version:1,nodes:[{id:'ui',title:'界面'}]}],
+  planExecution:[{requestId:'r',requestRevision:2,version:1,state:'attention',updatedAt:2,
+    totals:{accepted:1,total:3,active:0,review:1,blocked:1,waiting:0},
+    items:[{nodeId:'ui',memberId:'b',status:'binding_changed'}]}]});
+ assert.match(allText(root).join('\n'),/贪吃蛇[\s\S]*已验收 1\/3 · 待验收 1 · 需处理 1[\s\S]*界面 · Dev B · 员工绑定已变化/);
 });

@@ -412,6 +412,8 @@ test('owner staging is atomic and idempotent, preserves forward dependencies and
  assert.equal(byNode('ui').hierarchicalPlan.memberId,'bob');
  assert.ok(tasks.every(t=>t.executionHold===true));
  assert.equal(board.productProgress.find(p=>p.requestId===f.at.id).state,'execution_on_hold');
+ assert.equal(board.planExecution.find(p=>p.requestId===f.at.id).state,'awaiting_release');
+ assert.equal(board.planExecution[0].totals.total,3);
  const pool=()=>[...f.members.list(scope)];
  const health=()=>pool().map(m=>({projectKey:scope,memberId:m.id,generation:m.generation,state:'idle'}));
  const scheduler=()=>planTeamDispatch({projectKey:scope,tasks:lastBoard.tasks,members:pool(),health:health(),allowHierarchicalExecution:true});

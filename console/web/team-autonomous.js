@@ -1,5 +1,6 @@
 import {renderLeadDraftAction} from './team-lead-draft-ui.js';
 import {createPlanRoomView} from './team-plan-room-ui.js';
+import {renderProjectPhaseDigest} from './team-plan-execution-ui.js';
 import {renderTaskPlanReviews} from './team-plan-review-ui.js';
 import {createBehaviorView} from './team-behavior-ui.js';
 const $=s=>document.querySelector(s);
@@ -373,6 +374,7 @@ function renderOverview(b){
  render('#overviewPeople',b.members,m=>m.name+' · '+(memberState[m.state]??'未知')+' · '+(b.tasks.find(t=>t.id===m.task_id)?.title??'暂无当前任务'));
  render('#overviewActive',b.tasks.filter(t=>t.executionHold!==true&&['ready','assigned','running','review'].includes(t.state)),title);
  render('#overviewDone',[...b.tasks.filter(t=>t.state==='completed').sort((a,b)=>(b.updated_at??0)-(a.updated_at??0)).slice(0,8)],title);
+ renderProjectPhaseDigest($('#overviewPlanProgress'),b);
  renderTeamActivity(b);
  behaviorUI.renderRecent(b.recentBehavior);
  if(view()==='behavior')void behaviorUI.load();
