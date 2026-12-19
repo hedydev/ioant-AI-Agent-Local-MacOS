@@ -34,7 +34,7 @@ function sqlite(dir,file,fn,missing=null){
 }
 const table=(db,name)=>!!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
 
-export function readMacLabIdentity(input,qa){
+export function readMacLabIdentity(input,qa,{approvedUnboundQaId}={}){
  const lab=safeDirectory(input),data=safeDirectory(join(lab,'team-data'));
  const receipt=readJSON(lab,'enrollment-result.json'),config=readJSON(lab,'projects.json');
  const journal=readJSON(data,'lab-enrollment.json');
@@ -46,7 +46,9 @@ export function readMacLabIdentity(input,qa){
  ensure(Array.isArray(receipt.employees)&&receipt.employees.length===3&&new Set(receipt.employees.map(e=>e.actor)).size===3&&
   new Set(receipt.employees.map(e=>e.chatId)).size===3,'LAB_ROSTER_UNVERIFIED');
  const members=sqlite(data,'members.sqlite',db=>db.prepare('SELECT id,role,generation,session_key,state FROM team_members WHERE project_key=?').all(labKey),[]);
- ensure(members.length===3,'LAB_ROSTER_UNVERIFIED');
+ const reservedQa=members.find(m=>m.id===approvedUnboundQaId);
+ ensure(members.length===3||members.length===4&&/^hire-[a-f0-9-]{36}-0$/.test(approvedUnboundQaId??'')&&
+  reservedQa?.role==='qa'&&reservedQa.session_key===null&&reservedQa.state==='unbound','LAB_ROSTER_UNVERIFIED');
  const employees=Object.entries(employeeIds).map(([actor,[id,role]])=>{
   const e=receipt.employees.find(e=>e.actor===actor),m=members.find(m=>m.id===id);
   ensure(e?.bound===true&&e.memberId===id&&e.role===role&&validId(e.chatId)&&Number.isSafeInteger(e.generation)&&e.generation>=1&&
