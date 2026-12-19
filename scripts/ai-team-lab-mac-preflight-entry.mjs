@@ -15,7 +15,8 @@ const prepare=mode==='--prepare-local';
 const clearJobDraft=mode==='--clear-verified-lead-job-draft';
 const inspectLeadJobTab=mode==='--inspect-lead-job-tab'||clearJobDraft;
 const clearLeadDraft=mode==='--clear-verified-lead-draft';
-const snakeMeeting=mode==='--snake-plan-meeting';
+const snakeDeveloperReviews=mode==='--snake-dev-reviews';
+const snakeMeeting=mode==='--snake-plan-meeting'||snakeDeveloperReviews;
 const developersOnly=mode==='--initialize-lab-developers';
 const benchmarkLead=mode==='--benchmark-enrollment-reads';
 const finalLeadRecovery=mode==='--submit-clean-lead-onboarding';
@@ -97,7 +98,7 @@ try{
    if(!result.liveMembershipVerified||result.code!=='LAB_SESSIONS_VERIFIED'||result.onboardingCurrent?.length!==3)throw Error('LAB_MEETING_SCOPE_UNVERIFIED');
    const {runBoundSnakeMeeting}=await import('./ai-team-lab-snake-meeting.mjs');
    result.meetingAttempts=[];
-   result.meeting=await step('snake_plan_meeting',()=>runBoundSnakeMeeting({identity:s,client,
+   result.meeting=await step('snake_plan_meeting',()=>runBoundSnakeMeeting({identity:s,client,reviewsOnly:snakeDeveloperReviews,
     selectChat:async e=>await selectVerifiedChat(e)&&inspectProviderActivity(await client.activeJob(s.accountId,e.conversationId))==='idle',
     authorizePost:async(id,send)=>{if(armedConversation)throw Error('LAB_MEETING_POST_ALREADY_ARMED');armedConversation=id;
      try{return await send();}finally{armedConversation=null;}},

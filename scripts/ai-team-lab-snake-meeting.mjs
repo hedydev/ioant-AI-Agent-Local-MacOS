@@ -15,7 +15,7 @@ function reserve(dir,actor,requestId){
  let fd;try{fd=openSync(f,'wx',0o600);}catch(e){if(e.code==='EEXIST')return false;throw e;}
  try{writeFileSync(fd,requestId+'\n','utf8');fsyncSync(fd);}finally{closeSync(fd);}return true;
 }
-export async function runBoundSnakeMeeting({identity,client,selectChat,authorizePost,onProgress=()=>{},markAttempt=()=>{}}){
+export async function runBoundSnakeMeeting({identity,client,selectChat,authorizePost,reviewsOnly=false,onProgress=()=>{},markAttempt=()=>{}}){
  const exact=readLocalLabReadiness(identity);
  if(identity.employees.length!==3||exact.registryVerified.length!==3||exact.onboardingCurrent.length!==3||
     identity.providerProjectId!=='g-p-6b260dd29e9c8191a13dafca05703fcf')throw Error('LAB_MEETING_ROSTER_NOT_READY');
@@ -26,7 +26,7 @@ export async function runBoundSnakeMeeting({identity,client,selectChat,authorize
  let sending=null;
  const modeClient=Object.freeze({...proof.client,
   postPlanReviewMessage(input){
-   if(!sending||input.accountId!==accountId||input.projectId!==projectId||input.conversationId!==sending.conversationId||
+   if(!sending||reviewsOnly&&sending.actor==='C'||input.accountId!==accountId||input.projectId!==projectId||input.conversationId!==sending.conversationId||
       input.requestId!==sending.operationId)throw Error('LAB_MEETING_POST_SCOPE_UNVERIFIED');
    if(!reserve(identity.data,sending.actor,input.requestId))throw Error('LAB_MEETING_ALREADY_ATTEMPTED');
    markAttempt(sending.actor);
@@ -47,7 +47,7 @@ export async function runBoundSnakeMeeting({identity,client,selectChat,authorize
   planReviewTransport:{
    async ready(s,stores){const e=member(s);return await selectChat(e)&&await transport.ready(s,stores);},
    async send(s,stores){
-    const e=member(s);if(sending)throw Error('LAB_MEETING_SINGLE_SEND_SCOPE');
+    const e=member(s);if(reviewsOnly&&e.actor==='C')throw Error('LAB_LEAD_RESEND_DENIED');if(sending)throw Error('LAB_MEETING_SINGLE_SEND_SCOPE');
     proof.invalidate();sending={actor:e.actor,conversationId:e.conversationId,operationId:s.operationId};
     try{return await authorizePost(e.conversationId,()=>transport.send(s,stores));}
     finally{sending=null;proof.invalidate();}
@@ -60,8 +60,9 @@ export async function runBoundSnakeMeeting({identity,client,selectChat,authorize
  const requests=openTeamProductRequests(join(identity.data,'product-requests.sqlite'));
  try{
   const before=await service.board(labKey);
-  let row=requests.promoteChat(labKey,meetingKey,requestBody);
-  if(row.body!==requestBody||row.task_plan)throw Error('LAB_MEETING_REQUEST_CHANGED');
+  let row=reviewsOnly?requests.get(labKey,'575d526d-3e48-4999-a5c1-bc000cedfd51'):requests.promoteChat(labKey,meetingKey,requestBody);
+  if(reviewsOnly&&row?.state!=='approved')throw Error('LAB_SAVED_PLAN_REQUIRED');
+  if(row?.body!==requestBody||row.task_plan)throw Error('LAB_MEETING_REQUEST_CHANGED');
   if(row.state==='submitted')row=requests.propose(labKey,row.id,{expectedRevision:row.revision,proposal:rehearsalProposal});
   if(row.proposal!==rehearsalProposal)throw Error('LAB_MEETING_REQUEST_CHANGED');
   if(row.state==='proposed')row=requests.decide(labKey,row.id,{expectedRevision:row.revision,approve:true});
@@ -80,7 +81,7 @@ export async function runBoundSnakeMeeting({identity,client,selectChat,authorize
    sendLead:args=>service.sendLeadPlanDraft(labKey,args),readLead:args=>service.reconcileLeadPlanDraft(labKey,args),
    sendReview:args=>service.sendPlanInvitation(labKey,args),readReview:args=>service.reconcilePlanInvitation(labKey,args)
   };
-  const result=await runSnakePlanMeeting({ids,request:row,adapter,progress:onProgress});
+  const result=await runSnakePlanMeeting({ids,request:row,adapter,progress:onProgress,reviewsOnly});
   const after=await board();
   if(after.tasks.length!==before.tasks.length||after.dispatches.length!==before.dispatches.length)throw Error('LAB_MEETING_UNEXPECTED_TASK_CHANGE');
   return {...result,requestId:row.id,tasksCreated:0,taskDispatchesAdded:0,projectProofMetrics:proof.metrics()};
