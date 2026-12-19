@@ -869,6 +869,10 @@ function renderLeadEnrollmentInbox(b){
   card.append(node('strong',(m?.name??'员工')+' · '+item.status.label),node('p',item.status.reason),
    node('small','跟进：'+(b.members.find(m=>m.id===item.leadOwnerId)?.name??'Lead')+' · 下一步：'+item.status.nextAction),
    node('small','事件 '+item.incidentId+' · 版本 '+item.revision));
+  const c=item.coordination,delegate=c?.assignee&&b.members.find(m=>m.id===c.assignee);
+  card.append(node('small',c?'Lead 已确认':'待 Lead 确认'));
+  if(delegate)card.append(node('small',delegate.generation===c.assigneeGeneration?'执行跟进：'+delegate.name+'；责任仍归 Lead':'跟进人会话已更换，需 Lead 重新确认'));
+  if(c?.note)card.append(node('p',c.note));
   if(item.status.operationId)card.append(node('code','原操作 '+item.status.operationId));
   root.append(card);
  }

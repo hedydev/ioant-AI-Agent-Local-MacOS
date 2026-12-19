@@ -1,8 +1,9 @@
-export function createTeamCommunicationTools({members,profiles,organization,mailbox,waits,staffing,resolveIdentity,authorizeProject}={}){
+export function createTeamCommunicationTools({members,profiles,organization,mailbox,waits,staffing,enrollmentFollowups,resolveIdentity,authorizeProject}={}){
  if(!members||!profiles||!organization||!mailbox||typeof resolveIdentity!=='function'||typeof authorizeProject!=='function')throw Error('communication_dependencies_required');
  const prefix='openclaw_team_';
  const str={type:'string'};
  const specs={directory:{},my_relationships:{},message_send:{recipient:str,requestKey:str,type:str,body:str,replyTo:str},message_inbox:{limit:{type:'integer',minimum:1,maximum:100}},message_ack:{id:str}};
+ if(typeof enrollmentFollowups==='function')specs.my_enrollment_followups={};
  if(waits){specs.message_wait={messageId:str,timeoutMs:{type:'integer',minimum:1000,maximum:86400000}};specs.my_waits={};}
  if(staffing){specs.staffing_request={requestKey:str,role:str,count:{type:'integer',minimum:1,maximum:100},reason:str};specs.my_staffing_requests={};}
  const required={message_send:['recipient','requestKey','type','body'],message_ack:['id'],message_wait:['messageId'],staffing_request:['requestKey','role','count','reason']};
@@ -16,6 +17,7 @@ export function createTeamCommunicationTools({members,profiles,organization,mail
    const m=members.get(i.projectKey,i.memberId);
    if(!m||m.generation!==i.generation||m.session_key!==i.sessionKey||!['idle','working','waiting'].includes(m.state))throw Error('communication_session_stale');
    const p=i.projectKey,id=m.id;
+   if(k==='my_enrollment_followups')return enrollmentFollowups(p,id,m.generation);
    if(k==='directory')return members.list(p).map(v=>({id:v.id,name:v.name,role:v.role,state:v.state,responsibilities:profiles.get(p,v.role)?.responsibilities??''}));
    if(k==='my_relationships')return organization.relationships(p,id);
    if(k==='staffing_request'){if(m.role!=='lead')throw Error('staffing_lead_required');return staffing.request(p,id,args);}

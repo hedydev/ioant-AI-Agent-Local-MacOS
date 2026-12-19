@@ -1,7 +1,9 @@
 import {productProgress} from './team-product-progress.mjs';
 // Identity is derived from authenticated transport, never tool arguments.
-export function createTeamLeaderTools({members,incidents,requests,reports,tasks,inspectCheckpoint,continuations,resolveIdentity,authorizeProject}){
+export function createTeamLeaderTools({members,incidents,acknowledgeEnrollmentIncident,delegateEnrollmentIncident,requests,reports,tasks,inspectCheckpoint,continuations,resolveIdentity,authorizeProject}){
  const catalog=()=>[
+ ...(typeof acknowledgeEnrollmentIncident==='function'?[{name:'openclaw_team_ack_enrollment_incident',description:'Mark an assigned enrollment incident read. Does not repair, dispatch or send.',inputSchema:{type:'object',additionalProperties:false,required:['incidentId','expectedRevision'],properties:{incidentId:{type:'string'},expectedRevision:{type:'integer'}}}}]:[]),
+ ...(typeof delegateEnrollmentIncident==='function'?[{name:'openclaw_team_delegate_enrollment_incident',description:'Delegate follow-up to a verified teammate. The Lead remains accountable. Does not authorize any action.',inputSchema:{type:'object',additionalProperties:false,required:['incidentId','expectedRevision','expectedCoordinationRevision','recipient','note'],properties:{incidentId:{type:'string'},expectedRevision:{type:'integer'},expectedCoordinationRevision:{type:'integer'},recipient:{type:'string'},note:{type:'string',maxLength:500}}}}]:[]),
  ...(typeof incidents==='function'?[{name:'openclaw_team_enrollment_inbox',description:'Read your project enrollment exceptions; no retry, message or dispatch.',inputSchema:{type:'object',additionalProperties:false,properties:{}}}]:[]),
  ...(continuations?[
   {name:'openclaw_team_task_round_status',description:'Read the current task conversation round and whether it is time for a formal checkpoint. This does not inspect Git.',inputSchema:{type:'object',additionalProperties:false,required:['id'],properties:{id:{type:'string'}}}},
@@ -28,6 +30,8 @@ export function createTeamLeaderTools({members,incidents,requests,reports,tasks,
    return continuations.queue(identity.projectKey,args,identity);
   if(name==='openclaw_team_task_checkpoint'&&inspectCheckpoint&&Object.keys(args).every(k=>['id','expectedRevision','reason','priorCommit'].includes(k)))
    return inspectCheckpoint(identity.projectKey,args);
+  if(name==='openclaw_team_ack_enrollment_incident'&&typeof acknowledgeEnrollmentIncident==='function'&&Object.keys(args).length===2&&Object.keys(args).every(k=>['incidentId','expectedRevision'].includes(k)))return acknowledgeEnrollmentIncident(identity.projectKey,m.id,args);
+  if(name==='openclaw_team_delegate_enrollment_incident'&&typeof delegateEnrollmentIncident==='function'&&Object.keys(args).length===5&&Object.keys(args).every(k=>['incidentId','expectedRevision','expectedCoordinationRevision','recipient','note'].includes(k)))return delegateEnrollmentIncident(identity.projectKey,m.id,args,{generation:m.generation,sessionKey:m.session_key});
   if(name==='openclaw_team_enrollment_inbox'&&typeof incidents==='function'&&Object.keys(args).length===0)return incidents(identity.projectKey,m.id);
   if(name==='openclaw_team_product_requests'&&Object.keys(args).length===0)return requests.list(identity.projectKey);
   if(name==='openclaw_team_propose_plan'&&Object.keys(args).length===4&&Object.keys(args).every(k=>['id','expectedRevision','proposal','plans'].includes(k))&&typeof args.id==='string'&&Array.isArray(args.plans)&&args.plans.length)return requests.propose(identity.projectKey,args.id,args);
