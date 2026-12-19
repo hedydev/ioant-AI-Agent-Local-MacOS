@@ -26,3 +26,11 @@ handoff of a screenshot and a report pinned to the same build, verify QA can
 read both, and verify that a denied link is reported as unavailable. Until that
 acceptance, neither a link card nor an assistant's unverified claim can satisfy
 the QA evidence requirement.
+
+For handoffs that pin required materials, the independent QA contract also
+requires an authorized backend content-read observation per file. The reader
+must identify the project, handoff, candidate build/commit and current QA
+member/generation, and return the actual file revision. The contract
+distinguishes `access_denied`, `unavailable`, `revision_mismatch`,
+`read_unverified` and `verified_read`. It ignores model-authored read claims.
+This contract does not configure a Drive reader or change sharing permissions.

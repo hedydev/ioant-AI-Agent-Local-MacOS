@@ -1,4 +1,6 @@
 // This contract formats and validates QA evidence. It does not grant tools or release.
+import {evaluateQaMaterials,validQaMaterials} from './team-qa-materials.mjs';
+
 export const qaHandoffRequirements=Object.freeze([
  'Exact candidate commit and build ID',
  'Environment, setup and preview access',
@@ -24,12 +26,13 @@ export function validateQaHandoff(input){
     !Array.isArray(input.developerEvidence)||input.developerEvidence.length>100||
     !input.developerEvidence.every(x=>id(x?.authorId)&&input.authorIds.includes(x.authorId)&&sameBuild(x.candidate,input.candidate)&&
       bounded(x.check,1000)&&qaReviewStatuses.includes(x.status)&&bounded(x.evidence,1000))||
-    !Array.isArray(input.knownGaps)||input.knownGaps.length>100||!input.knownGaps.every(x=>bounded(x,1000)))
+    !Array.isArray(input.knownGaps)||input.knownGaps.length>100||!input.knownGaps.every(x=>bounded(x,1000))||
+    (input.requiredMaterials!==undefined&&!validQaMaterials(input.requiredMaterials)))
   throw Error('qa_handoff_invalid');
  return input;
 }
 
-export function evaluateIndependentQa(handoff,{verifiedQa,receipt}={}){
+export function evaluateIndependentQa(handoff,{verifiedQa,receipt,trustedFileReads}={}){
  validateQaHandoff(handoff);
  const outsideAuthor=verifiedQa?.verified===true&&verifiedQa.role==='qa'&&verifiedQa.projectKey===handoff.projectKey&&
     id(verifiedQa.memberId)&&Number.isSafeInteger(verifiedQa.generation)&&verifiedQa.generation>=1&&
@@ -48,5 +51,8 @@ export function evaluateIndependentQa(handoff,{verifiedQa,receipt}={}){
  }
  const counts={passed:0,failed:0,not_run:0,blocked:0};
  for(const id of expected)counts[found.get(id)?.status??'not_run']++;
- return {state:counts.failed?'failed':counts.not_run||counts.blocked?'incomplete':'verified_qa_pass',counts,releaseAuthorized:false};
+ const materials=evaluateQaMaterials(handoff,verifiedQa,trustedFileReads);
+ const incomplete=counts.not_run||counts.blocked||materials.some(m=>m.state!=='verified_read');
+ return {state:counts.failed?'failed':incomplete?'incomplete':'verified_qa_pass',counts,releaseAuthorized:false,
+  ...(materials.length?{materials}:{})};
 }
