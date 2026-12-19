@@ -4,14 +4,20 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as wait} from 'node:timers/promises';
 import {createChatDockClient} from '../console/team-chatdock-client.mjs';
-import {safeDirectory,readMacLabIdentity,readLocalLabReadiness,confirmMacLabLive} from './ai-team-lab-mac-preflight.mjs';
+import {safeDirectory,readMacLabIdentity,readLocalLabReadiness,confirmMacLabLive,summarizeMacLabError} from './ai-team-lab-mac-preflight.mjs';
 
 const [mode,serverModule]=process.argv.slice(2);
 const temp=safeDirectory(realpathSync(tmpdir()));
 const receiptDir=join(temp,'openclaw-ai-team-lab-preflight');
-const base={schema:1,project:'AI-Team-Lab',mode,readOnly:true,messagesSent:0,
+const base={schema:2,project:'AI-Team-Lab',mode,readOnly:true,messagesSent:0,
  chatsCreated:0,automaticDispatchChanged:false,realDispatchReady:false};
-let server,started=false,result={...base};
+const steps=[];
+let server,started=false,result={...base,steps};
+const step=async(name,fn)=>{
+ const then=Date.now();
+ try{const output=await fn();steps.push({name,elapsedMs:Date.now()-then,state:'read'});return output;}
+ catch(e){steps.push({name,elapsedMs:Date.now()-then,state:'stopped'});result.stoppedAt=name;throw e;}
+};
 try{
  if(mode==='--result'){
   const fd=await import('node:fs/promises');
@@ -21,8 +27,9 @@ try{
  }
  const lab=join(homedir(),'Documents','workspace','openclaw-ai-team-lab');
  const qa=mode==='--open-isolated'?join(temp,'chatdock-live03-i1DwgQ'):undefined;
- const s=readMacLabIdentity(lab,qa);
- Object.assign(result,{localBindingsVerified:true,...readLocalLabReadiness(s),liveMembershipVerified:false});
+ const s=await step('local_identity',()=>readMacLabIdentity(lab,qa));
+ const readiness=await step('local_enrollment',()=>readLocalLabReadiness(s));
+ Object.assign(result,{localBindingsVerified:true,...readiness,liveMembershipVerified:false});
  if(mode!=='--open-isolated')result.code='LAB_LOCAL_ONLY';
  else{
   const {createSessionManagerServer}=await import(pathToFileURL(serverModule).href);
@@ -36,21 +43,23 @@ try{
       /^\/v1\/provider\/conversations\/[a-f0-9-]{36}\/active-job$/.test(path)))return handler(req,res);
    res.writeHead(405,{'cache-control':'no-store'});res.end();
   });
-  await server.listen();started=true;
+  await step('isolated_provider_start',()=>server.listen());started=true;
   console.error('Checking only the existing isolated QA Chrome profile. Sign in there if prompted.');
-  const client=createChatDockClient({baseUrl:'http://127.0.0.1:'+s.runtime.port,token:s.runtime.token,timeoutMs:7000});
-  for(let i=0;i<20;i++){
-   const a=(await client.accounts()).accounts??[];
-   if(a.length===1&&a[0].id===s.accountId&&a[0].authorized===true&&a[0].state==='ready'&&a[0].runtime?.providerAuthorizationReady===true)break;
-   if(i===19)throw Error('LAB_ACCOUNT_NOT_READY');
-   await wait(1500);
-  }
-  Object.assign(result,await confirmMacLabLive(s,client));
+  const client=createChatDockClient({baseUrl:'http://127.0.0.1:'+s.runtime.port,token:s.runtime.token,timeoutMs:35000});
+
+  const knownAccounts=await step('isolated_account_ready',async()=>{
+   const started=Date.now();
+   do{
+    const a=(await client.accounts()).accounts??[];
+    if(a.length===1&&a[0].id===s.accountId&&a[0].authorized===true&&a[0].state==='ready'&&a[0].runtime?.providerAuthorizationReady===true)return a;
+    await wait(1500);
+   }while(Date.now()-started<30000);
+   throw Error('LAB_ACCOUNT_NOT_READY');
+  });
+  Object.assign(result,await confirmMacLabLive(s,client,{step,knownAccounts,onMembershipVerified:()=>{result.liveMembershipVerified=true;}}));
  }
 }catch(e){
- const safe=/^LAB_[A-Z0-9_]{1,70}$/.test(e.message??'');
- result.code=safe?e.message:e.code==='EADDRINUSE'?'LAB_QA_PORT_IN_USE':
-  e.code==='ENOENT'?'LAB_LOCAL_FILE_MISSING':'LAB_PREFLIGHT_STOPPED';
+ Object.assign(result,summarizeMacLabError(e));
 }finally{
  if(started)try{await server.close();}catch{result.closeWarning='LAB_QA_CLOSE_UNVERIFIED';}
 }

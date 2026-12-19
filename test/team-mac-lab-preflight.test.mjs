@@ -4,7 +4,7 @@ import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {confirmMacLabLive,readMacLabIdentity,readLocalLabReadiness} from '../scripts/ai-team-lab-mac-preflight.mjs';
+import {summarizeMacLabError,confirmMacLabLive,readMacLabIdentity,readLocalLabReadiness} from '../scripts/ai-team-lab-mac-preflight.mjs';
 import {DEVELOPMENT_POLICY_REVISION} from '../console/team-development-policy.mjs';
 
 const projectId='g-p-'+'1'.repeat(32),accountId='11111111-1111-1111-1111-111111111111';
@@ -28,7 +28,8 @@ function fixture(t){
 test('read-only preflight distinguishes valid existing binding, missing registry and outdated onboarding',t=>{
  const f=fixture(t),s=readMacLabIdentity(f.lab,f.qa);
  assert.equal(s.employees.length,3);assert.equal(s.runtime.port,38479);
- assert.deepEqual(readLocalLabReadiness(s),{registryVerified:[],onboardingCurrent:[]});
+ assert.deepEqual(readLocalLabReadiness(s).registryVerified,[]);
+ assert.deepEqual(readLocalLabReadiness(s).onboardingIssues.map(x=>x.reason),Array(3).fill('role_profile_missing'));
  const roles=new DatabaseSync(join(f.data,'role-profiles.sqlite'));
  roles.exec("CREATE TABLE team_role_profiles(project_key,role,revision); INSERT INTO team_role_profiles VALUES('ai-team-lab','developer',2)");
  roles.close();
@@ -38,26 +39,37 @@ test('read-only preflight distinguishes valid existing binding, missing registry
  onboarding.prepare('INSERT INTO onboarding_receipts VALUES(?,?,?,?,?,?)').run('ai-team-lab','lab-developer-b',1,1,10,DEVELOPMENT_POLICY_REVISION);
  onboarding.close();
  assert.deepEqual(readLocalLabReadiness(s).onboardingCurrent,['A']);
+ assert.deepEqual(readLocalLabReadiness(s).onboardingIssues,[{actor:'B',reason:'role_profile_changed'},{actor:'C',reason:'role_profile_missing'}]);
  const members=new DatabaseSync(join(f.data,'members.sqlite'));
  members.exec("UPDATE team_members SET generation=2 WHERE id='lab-lead'");members.close();
  assert.throws(()=>readMacLabIdentity(f.lab,f.qa),/LAB_BINDING_UNVERIFIED/);
 });
 test('live read-only probe checks one profile, exact project, membership and idle status',async t=>{
  const f=fixture(t),s=readMacLabIdentity(f.lab,f.qa);
- let active='idle',extra=false,absent=false;
+ let active='idle',extra=false,absent=false,projectReads=0;
  const client={
   runtime:async()=>({protocolVersion:13,providerApiVersion:'1.1',ready:true,capabilities:{
    persistentRequestIds:true,verifiedCompletion:true,jobReconciliation:true,modelModeSelection:true,modelModes:['instant']}}),
   accounts:async()=>({accounts:[{id:accountId,profileId:accountId,authorized:true,state:'ready'},...(extra?[{id:'other'}]:[])]}),
-  projects:async()=>({projects:[{id:projectId,name:'AI-Team-Lab'}]}),
+  projects:async()=>{projectReads++;return {projects:[{id:projectId,name:'AI-Team-Lab'}]};},
   projectConversations:async()=>({projectId,cursor:null,conversations:f.employees.slice(absent?1:0).map(e=>({id:e.chatId,projectId}))}),
   activeJob:async()=>({runtime:{known:true,state:active}})
  };
- const result=await confirmMacLabLive(s,client);
+ const steps=[];
+ const result=await confirmMacLabLive(s,client,{step:async(name,fn)=>{steps.push(name);return fn();}});
+ assert.equal(projectReads,1);assert.deepEqual(steps.slice(0,4),['provider_runtime','provider_accounts','provider_projects','project_chat_membership']);
  assert.equal(result.code,'LAB_SESSIONS_VERIFIED');
  assert.equal(result.liveMembershipVerified,true);
  assert.doesNotMatch(JSON.stringify(result),/fixture-token|22222222/);
  active='busy';assert.equal((await confirmMacLabLive(s,client)).code,'LAB_ACTIVITY_NOT_IDLE');
  absent=true;assert.equal((await confirmMacLabLive(s,client)).code,'LAB_LIVE_MEMBERSHIP_UNVERIFIED');
  extra=true;assert.equal((await confirmMacLabLive(s,client)).code,'LAB_ACCOUNT_NOT_READY');
+});
+
+test('Mac preflight reports actionable transport failures without echoing raw error content',()=>{
+ assert.deepEqual(summarizeMacLabError(new DOMException('secret data','TimeoutError')),{code:'LAB_PROVIDER_TIMEOUT'});
+ assert.deepEqual(summarizeMacLabError(new Error('chatdock_http_503')),{code:'LAB_PROVIDER_HTTP_ERROR',httpStatus:503});
+ assert.deepEqual(summarizeMacLabError(new TypeError('raw secret',{cause:{code:'ECONNREFUSED'}})),
+  {code:'LAB_PROVIDER_CONNECTION_FAILED',networkCode:'ECONNREFUSED'});
+ assert.deepEqual(summarizeMacLabError(new Error('raw secret')),{code:'LAB_PREFLIGHT_STOPPED'});
 });

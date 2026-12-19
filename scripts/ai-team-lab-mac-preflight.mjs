@@ -1,7 +1,7 @@
 import {DatabaseSync} from 'node:sqlite';
 import {constants,openSync,closeSync,fstatSync,readFileSync,lstatSync,realpathSync,existsSync} from 'node:fs';
 import {resolve,join,dirname,basename} from 'node:path';
-import {inspectProviderRuntime,inspectProviderActivity,verifyChatDockMemberships} from '../console/team-chatdock-verification.mjs';
+import {inspectProviderRuntime,inspectProviderActivity} from '../console/team-chatdock-verification.mjs';
 import {DEVELOPMENT_POLICY_REVISION} from '../console/team-development-policy.mjs';
 
 export const labKey='ai-team-lab';
@@ -75,30 +75,67 @@ export function readLocalLabReadiness(s){
  },[]);
  const revisions=sqlite(s.data,'role-profiles.sqlite',db=>table(db,'team_role_profiles')?
   db.prepare('SELECT role,revision FROM team_role_profiles WHERE project_key=?').all(labKey):[],[]);
- const current=sqlite(s.data,'onboarding-receipts.sqlite',db=>{
-  if(!table(db,'onboarding_receipts')||!db.prepare('PRAGMA table_info(onboarding_receipts)').all().some(c=>c.name==='policy_revision'))return [];
-  return s.employees.filter(e=>{
-   const revision=revisions.find(r=>r.role===e.role)?.revision;
-   return revision!==undefined&&!!db.prepare(`SELECT 1 FROM onboarding_receipts
-    WHERE project=? AND member=? AND generation=? AND profile_revision=? AND policy_revision=? AND ack_at IS NOT NULL`)
-    .get(labKey,e.id,e.generation,revision,DEVELOPMENT_POLICY_REVISION);
-  }).map(e=>e.actor);
+ const recorded=sqlite(s.data,'onboarding-receipts.sqlite',db=>{
+  if(!table(db,'onboarding_receipts'))return [];
+  const hasPolicy=db.prepare('PRAGMA table_info(onboarding_receipts)').all().some(c=>c.name==='policy_revision');
+  return s.employees.map(e=>({actor:e.actor,row:db.prepare('SELECT ack_at,profile_revision,'+
+   (hasPolicy?'policy_revision':'NULL AS policy_revision')+' FROM onboarding_receipts WHERE project=? AND member=? AND generation=?')
+   .get(labKey,e.id,e.generation)}));
  },[]);
- return {registryVerified:registry,onboardingCurrent:current};
+ const current=[],onboardingIssues=[];
+ for(const e of s.employees){
+  const revision=revisions.find(r=>r.role===e.role)?.revision,r=recorded.find(x=>x.actor===e.actor)?.row;
+  const reason=revision===undefined?'role_profile_missing':!r?'receipt_missing':
+   r.policy_revision!==DEVELOPMENT_POLICY_REVISION?'policy_revision_changed':
+   r.profile_revision!==revision?'role_profile_changed':r.ack_at===null?'acknowledgement_missing':null;
+  if(reason)onboardingIssues.push({actor:e.actor,reason});else current.push(e.actor);
+ }
+ return {registryVerified:registry,onboardingCurrent:current,onboardingIssues};
 }
-export async function confirmMacLabLive(s,client){
- const caps=inspectProviderRuntime(await client.runtime());
- const accounts=(await client.accounts()).accounts??[];
+const direct=(_name,fn)=>fn();
+export function summarizeMacLabError(e){
+ const message=typeof e?.message==='string'?e.message:'';
+ const http=message.match(/^chatdock_http_(\d{3})$/);
+ if(http)return {code:'LAB_PROVIDER_HTTP_ERROR',httpStatus:Number(http[1])};
+ if(e?.name==='AbortError'||e?.name==='TimeoutError'||message==='LAB_PROVIDER_SCAN_TIMEOUT')return {code:'LAB_PROVIDER_TIMEOUT'};
+ if(e?.code==='EADDRINUSE')return {code:'LAB_QA_PORT_IN_USE'};
+ if(e?.code==='ENOENT')return {code:'LAB_LOCAL_FILE_MISSING'};
+ if(['ECONNREFUSED','ECONNRESET','ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET'].includes(e?.cause?.code))return {code:'LAB_PROVIDER_CONNECTION_FAILED',networkCode:e.cause.code};
+ if(/^LAB_[A-Z0-9_]{1,70}$/.test(message))return {code:message};
+ return {code:'LAB_PREFLIGHT_STOPPED'};
+}
+
+async function scanLabMembership(s,client,clock){
+ const missing=new Set(s.employees.map(e=>e.conversationId)),seen=new Set();
+ let cursor='0';const start=clock();
+ for(let i=0;i<20;i++){
+  if(clock()-start>=85000)throw Error('LAB_PROVIDER_SCAN_TIMEOUT');
+  if(seen.has(cursor))return false;
+  seen.add(cursor);
+  const page=await client.projectConversations(s.accountId,s.providerProjectId,cursor);
+  if(page?.projectId!==s.providerProjectId||!Array.isArray(page.conversations))return false;
+  for(const r of page.conversations)if(r?.projectId===s.providerProjectId)missing.delete(r.id);
+  if(!missing.size)return true;
+  if(typeof page.cursor!=='string'||!page.cursor)return false;
+  cursor=page.cursor;
+ }
+ return false;
+}
+export async function confirmMacLabLive(s,client,{step=direct,clock=Date.now,knownAccounts,onMembershipVerified=()=>{}}={}){
+ const caps=inspectProviderRuntime(await step('provider_runtime',()=>client.runtime()));
+ const accounts=knownAccounts??(await step('provider_accounts',()=>client.accounts())).accounts??[];
  if(accounts.length!==1||accounts[0]?.id!==s.accountId||accounts[0]?.profileId!==s.accountId||
     accounts[0]?.authorized!==true||accounts[0]?.state!=='ready')return {code:'LAB_ACCOUNT_NOT_READY'};
  if(!caps.compatible||!caps.ready||!caps.persistentRequestIds||!caps.verifiedCompletion||!caps.jobReconciliation||!caps.instantSelectionSupported)
   return {code:'LAB_PROVIDER_NOT_READY'};
- const matches=(await client.projects(s.accountId)).projects?.filter(p=>p.name==='AI-Team-Lab')??[];
+ const projects=await step('provider_projects',()=>client.projects(s.accountId));
+ const matches=projects?.projects?.filter(p=>p.name==='AI-Team-Lab')??[];
  if(matches.length!==1||matches[0].id!==s.providerProjectId)return {code:'LAB_PROVIDER_PROJECT_UNVERIFIED'};
- const result=await verifyChatDockMemberships(client,{accountId:s.accountId,projectId:s.providerProjectId,
-  conversationIds:s.employees.map(e=>e.conversationId)});
- if(!result.verified)return {code:'LAB_LIVE_MEMBERSHIP_UNVERIFIED'};
+ const matched=await step('project_chat_membership',()=>scanLabMembership(s,client,clock));
+ if(!matched)return {code:'LAB_LIVE_MEMBERSHIP_UNVERIFIED'};
+ onMembershipVerified();
  const rows=[];
- for(const e of s.employees)rows.push({actor:e.actor,activity:inspectProviderActivity(await client.activeJob(s.accountId,e.conversationId))});
+ for(const e of s.employees)rows.push({actor:e.actor,activity:inspectProviderActivity(
+  await step('activity_'+e.actor,()=>client.activeJob(s.accountId,e.conversationId)))});
  return {code:rows.every(r=>r.activity==='idle')?'LAB_SESSIONS_VERIFIED':'LAB_ACTIVITY_NOT_IDLE',liveMembershipVerified:true,employees:rows};
 }
