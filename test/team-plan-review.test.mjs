@@ -268,3 +268,112 @@ test('Lead draft reports missing personnel without materializing tasks or employ
  assert.equal(board.taskPlanReviews.length,0);assert.equal(board.tasks.length,0);
  assert.equal(board.members.length,4);assert.equal(board.staffingRequests.length,0);
 });
+
+const lockTransport=()=>{
+ const current={sent:null,receipt:null,count:0};
+ return {...current,data:current,transport:{ready:async()=>true,send:async s=>{current.sent=s;current.count++;},inspect:async()=>current.receipt}};
+};
+function finalizeReceipt(l,decision='finalize',note=''){
+ const scope=l.data.sent;
+ const reviewDigest=scope.text.match(/"reviewDigest":"([^"]+)"/)?.[1];
+ l.data.receipt={...scope,verified:true,reply:JSON.stringify({operationId:scope.operationId,reviewDigest,decision,note})};
+}
+test('public owner and verified Lead close the same employee-reviewed plan without dispatch',async t=>{
+ const i=lockTransport();const f=fixture(t,{allowPlanInvitations:true,invitationTransport:i.transport});
+ await f.ownerApprove();
+ // Initial Lead draft through the provider, not a manual substitute.
+ const draft=await f.service().sendLeadPlanDraft(scope,f.at);
+ i.data.receipt={...i.data.sent,verified:true,reply:JSON.stringify({operationId:draft.operationId,kind:'plan',nodes})};
+ assert.equal((await f.service().reconcileLeadPlanDraft(scope,{...f.at,operationId:draft.operationId})).outcome,'draft_created');
+ const args={...f.at,version:1};
+ await assert.rejects(f.service().sendLeadPlanFinalization(scope,args),/plan_feedback_required/);
+ // The two employee conversations provide verified independent feedback.
+ for(const [memberId,nodeIds] of [['alice',['logic','merge']],['bob',['ui']]]){
+  const a={...args,memberId};
+  const sent=await f.service().sendPlanInvitation(scope,a);
+  i.data.receipt={...i.data.sent,verified:true,reply:JSON.stringify({invitationId:sent.invitationId,
+   feedback:nodeIds.map(nodeId=>({nodeId,decision:'accept',note:''}))})};
+  assert.equal((await f.service().reconcilePlanInvitation(scope,{...a,invitationId:sent.invitationId})).outcome,'imported');
+ }
+ const principal={kind:'local-console'};
+ const execute=createTeamOperator({service:f.service(),authorize:async(p,r)=>p===principal&&r.projectKey===scope});
+ const operation=(action,extra={})=>execute(principal,{...args,...extra,projectKey:scope,action});
+ const ready=await f.service().readPlanRoom(scope,f.at);
+ assert.equal(ready.finalization.eligible,true);
+ const review=await operation('sendLeadPlanFinalization');
+ assert.equal(review.state,'running');assert.equal(i.data.sent.sessionKey,'lead-session');
+ assert.equal((await operation('sendLeadPlanFinalization')).operationId,review.operationId);
+ assert.equal(i.data.count,4);
+ const payload={operationId:review.operationId};
+ finalizeReceipt(i);
+ i.data.receipt={...i.data.receipt,sessionKey:'alice-session'};
+ assert.equal((await operation('reconcileLeadPlanFinalization',payload)).state,'running');
+ finalizeReceipt(i);
+ const locked=await operation('reconcileLeadPlanFinalization',payload);
+ assert.deepEqual([locked.state,locked.outcome],['settled','finalized']);
+ assert.equal((await operation('reconcileLeadPlanFinalization',payload)).outcome,'finalized');
+ await f.restart();
+ const board=await f.board();
+ assert.equal(board.taskPlanReviews[0].state,'finalized');
+ assert.equal(board.taskPlanReviews[0].feedback.length,3);
+ assert.deepEqual(board.tasks,[]);assert.deepEqual(board.dispatches,[]);
+});
+test('changed employee feedback invalidates the older Lead reply, and a new Lead can request revision',async t=>{
+ const i=lockTransport();const f=fixture(t,{allowPlanInvitations:true,invitationTransport:i.transport});
+ await f.ownerApprove();await f.propose();
+ await f.feedback(f.alice,'logic');await f.feedback(f.alice,'merge');await f.feedback(f.bob,'ui');
+ const args={...f.at,version:1};
+ const old=await f.service().sendLeadPlanFinalization(scope,args);
+ await f.feedback(f.bob,'ui','blocked',1,'缺验收用例');
+ finalizeReceipt(i);
+ const rejected=await f.service().reconcileLeadPlanFinalization(scope,{...args,operationId:old.operationId});
+ assert.equal(rejected.outcome,'plan_feedback_required');
+ await f.feedback(f.bob,'ui','accept',1,'新的验收用例已确认');
+ const next=await f.service().sendLeadPlanFinalization(scope,args);
+ assert.notEqual(next.operationId,old.operationId);
+ finalizeReceipt(i,'revise','需要进一步拆分整合阶段');
+ const returned=await f.service().reconcileLeadPlanFinalization(scope,{...args,operationId:next.operationId});
+ assert.equal(returned.outcome,'revise');assert.match(returned.note,/拆分/);
+ const room=await f.service().readPlanRoom(scope,f.at);
+ assert.equal(room.state,'discussion');assert.equal(room.finalization.outcome,'revise');
+ assert.deepEqual((await f.board()).tasks,[]);
+});
+test('late confirmation from an older plan version cannot lock the newer version',async t=>{
+ const i=lockTransport();const f=fixture(t,{allowPlanInvitations:true,invitationTransport:i.transport});
+ await f.ownerApprove();await f.propose();
+ await f.feedback(f.alice,'logic');await f.feedback(f.alice,'merge');await f.feedback(f.bob,'ui');
+ const args={...f.at,version:1};
+ const first=await f.service().sendLeadPlanFinalization(scope,args);
+ await f.propose(1);finalizeReceipt(i);
+ const room=await f.service().readPlanRoom(scope,f.at);
+ assert.equal(room.version,2);assert.equal(room.finalization.version,1);
+ const value=await f.service().reconcileLeadPlanFinalization(scope,{...args,operationId:first.operationId});
+ assert.equal(value.outcome,'plan_version_conflict');
+ assert.equal((await f.service().readPlanRoom(scope,f.at)).state,'discussion');
+});
+
+test('group console exposes reviewed finalization behind the real HTTP operator boundary',async t=>{
+ const i=lockTransport();const f=fixture(t,{allowPlanInvitations:true,invitationTransport:i.transport});
+ await f.ownerApprove();await f.propose();
+ await f.feedback(f.alice,'logic');await f.feedback(f.alice,'merge');await f.feedback(f.bob,'ui');
+ const owner={kind:'local-console'};
+ const execute=createTeamOperator({service:f.service(),authorize:async(p,r)=>p===owner&&r.projectKey===scope});
+ const {server,token}=createConsoleServer({diagnostics:{record(){}}},{team:true,teamOperator:r=>execute(owner,r)});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const origin='http://127.0.0.1:'+server.address().port;
+ const submit=(action,args,authToken=token)=>fetch(origin+'/api/team/operator',{method:'POST',headers:{
+  origin,'content-type':'application/json','x-console-token':authToken
+ },body:JSON.stringify({action,projectKey:scope,...args})});
+ const ui=await fetch(origin+'/team-lead-finalization-ui.js');
+ assert.equal(ui.status,200);assert.match(await ui.text(),/请 Lead 核对定稿/);
+ const req={...f.at,version:1};
+ assert.equal((await submit('sendLeadPlanFinalization',req,'wrong')).status,403);
+ assert.notEqual((await submit('sendLeadPlanFinalization',{...req,reviewDigest:'owner-forged'})).status,200);
+ assert.equal(i.data.count,0);
+ const reply=await submit('sendLeadPlanFinalization',req);
+ assert.equal(reply.status,200);
+ const job=await reply.json();finalizeReceipt(i);
+ const done=await submit('reconcileLeadPlanFinalization',{...req,operationId:job.operationId});
+ assert.equal(done.status,200);assert.equal((await done.json()).outcome,'finalized');
+});

@@ -1,3 +1,4 @@
+import {renderLeadFinalization} from './team-lead-finalization-ui.js';
 import {renderPlanInvitationActions} from './team-plan-invitation-ui.js';
 const labels={accept:'已接受',split:'建议拆分',blocked:'有阻塞',unavailable:'暂无档期'};
 const $=id=>document.getElementById(id);
@@ -53,7 +54,11 @@ export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel}
    if(signature!==text){
     const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<40;
     const previous=signature;signature=text;log.replaceChildren();
-    if(invitePanel)renderPlanInvitationActions(invitePanel,room,{api,refresh:tick,status,active:()=>active()&&current===key(card)&&visible?.version===room.version});
+    if(invitePanel){
+     const controls={api,refresh:tick,status,active:()=>active()&&current===key(card)&&visible?.version===room.version};
+     renderPlanInvitationActions(invitePanel,room,controls);
+     renderLeadFinalization(invitePanel,room,controls);
+    }
     const b=getBoard();
     const names=new Map((b?.members??[]).map(m=>[m.id,m.name]));
     const records=[...room.messages.map(m=>({...m,kind:'chat'})),...room.feedback.map(f=>({...f,at:f.updatedAt,kind:'feedback'}))];

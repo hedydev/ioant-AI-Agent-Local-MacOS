@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {parsePlanReviewReply} from './team-plan-reply.mjs';
 import {createTeamPlanRoom} from './team-plan-room.mjs';
@@ -82,6 +83,17 @@ export function openTeamPlanReview(file,{requests,members}){
    nodeId:n.id,title:n.title,requirements:n.requirements,acceptance:n.acceptance,dependsOn:n.dependsOn.map(d=>titles.get(d))
   }))};
  };
+ const acceptedFor=(p,id,rev,plan)=>{
+  const feedback=new Map(reviews(p,id,rev,plan.version).map(r=>[r.nodeId,r]));
+  return plan.nodes.filter(n=>n.kind==='task').map(n=>{
+   const m=candidate(p,n);
+   if(m.generation!==n.generation)throw Error('plan_assignee_changed');
+   const f=feedback.get(n.id);
+   if(f?.decision!=='accept'||f.memberId!==m.id||f.generation!==m.generation)throw Error('plan_feedback_required');
+   return {...f,title:n.title,name:m.name,role:m.role,dependsOn:n.dependsOn,acceptance:n.acceptance};
+  });
+ };
+ const digest=(plan,feedback)=>createHash('sha256').update(JSON.stringify([plan,feedback])).digest('base64url');
  const read=(p,plan,member)=>{
   if(!plan)return null;
   const feedback=reviews(p,plan.requestId,plan.requestRevision,plan.version);
@@ -117,7 +129,9 @@ export function openTeamPlanReview(file,{requests,members}){
     const plan=versioned(p,id,requestRevision,version);
     const n=plan.nodes.find(n=>n.id===nodeId&&n.kind==='task');
     if(!n||n.memberId!==m.id||n.generation!==m.generation||n.requiredRole!==m.role)throw Error('plan_feedback_not_assigned');
-    const value={nodeId,memberId:m.id,generation:m.generation,decision,note:note.trim(),updatedAt:Date.now()};
+    const prior=reviews(p,id,requestRevision,version).find(f=>f.nodeId===nodeId);
+    const value={nodeId,memberId:m.id,generation:m.generation,decision,note:note.trim(),
+     feedbackRevision:(prior?.feedbackRevision??0)+1,updatedAt:Date.now()};
     db.prepare('INSERT INTO team_plan_feedback VALUES (?,?,?,?,?,?) ON CONFLICT DO UPDATE SET data=excluded.data').run(p,id,requestRevision,version,nodeId,JSON.stringify(value));
     return value;
    });
@@ -134,7 +148,7 @@ export function openTeamPlanReview(file,{requests,members}){
      throw Error('plan_feedback_already_recorded');
     for(const row of feedback){
      if(previous.has(row.nodeId))continue;
-     const value={...row,memberId:scope.member.id,generation,invitationId,updatedAt:Date.now()};
+     const value={...row,memberId:scope.member.id,generation,invitationId,feedbackRevision:1,updatedAt:Date.now()};
      db.prepare('INSERT INTO team_plan_feedback VALUES (?,?,?,?,?,?)').run(p,args.id,args.requestRevision,args.version,row.nodeId,JSON.stringify(value));
     }
     return feedback.length;
@@ -165,19 +179,21 @@ export function openTeamPlanReview(file,{requests,members}){
     return rooms.post(p,plan,args,{id:'operator',name:'项目负责人',role:'owner',generation:null});
    });
   },
-  finalize(p,{id,requestRevision,version},actor){
+  finalizationSnapshot(p,{id,requestRevision,version},actor){
+   approved(p,id,requestRevision);
+   author(p,actor,true);
+   const plan=versioned(p,id,requestRevision,version);
+   const feedback=acceptedFor(p,id,requestRevision,plan);
+   return {digest:digest(plan,feedback),feedback,phases:plan.nodes.filter(n=>n.kind==='phase').map(n=>n.title)};
+  },
+  finalize(p,{id,requestRevision,version,reviewDigest,sourceFinalizationId},actor){
    return tx(()=>{
     approved(p,id,requestRevision);
     author(p,actor,true);
     const plan=versioned(p,id,requestRevision,version);
-    const feedback=new Map(reviews(p,id,requestRevision,version).map(r=>[r.nodeId,r]));
-    for(const n of plan.nodes.filter(n=>n.kind==='task')){
-     const m=candidate(p,n);
-     if(m.generation!==n.generation)throw Error('plan_assignee_changed');
-     const f=feedback.get(n.id);
-     if(f?.decision!=='accept'||f.memberId!==m.id||f.generation!==m.generation)throw Error('plan_feedback_required');
-    }
-    const final={...plan,state:'finalized',updatedAt:Date.now()};
+    const feedback=acceptedFor(p,id,requestRevision,plan);
+    if(reviewDigest!==undefined&&reviewDigest!==digest(plan,feedback))throw Error('plan_review_snapshot_changed');
+    const final={...plan,state:'finalized',...(sourceFinalizationId?{sourceFinalizationId}:{}),updatedAt:Date.now()};
     db.prepare('UPDATE team_plan_review SET state=?,data=? WHERE project=? AND request=? AND request_revision=? AND version=?').run(final.state,JSON.stringify(final),p,id,requestRevision,version);
     return final;
    });

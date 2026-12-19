@@ -12,6 +12,7 @@ import {createLeaderScheduler} from './team-leader-scheduler.mjs';
 import {inspectLeaderQueue} from './team-leader-queue.mjs';
 import {createTeamLeaderTools} from './team-leader-tools.mjs';
 import {activateApprovedProductRequest} from './team-product-activation.mjs';
+import {createLeadProviderFinalization} from './team-lead-provider-finalize.mjs';
 import {openPlanDraftOperations} from './team-plan-draft-store.mjs';
 import {createLeadProviderDraft} from './team-lead-provider-draft.mjs';
 import {createPlanInvitationService} from './team-plan-invitation.mjs';
@@ -102,6 +103,10 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const stores={chatCreations,onboardingReceipts,staffing,waits,execution,organization,mailbox,grants,logical,skills,roleProfiles,projectTypes,members,tasks,dispatches,events,workspaces,reviews,chatRegistry};
   const draftOps=adapters.planReviewTransport?open(openPlanDraftOperations,'plan-draft-operations'):null;
   const leadDraft=draftOps?createLeadProviderDraft({requests:productRequests,plans:planReview,members,execution,
+   operations:draftOps,transport:adapters.planReviewTransport,stores,
+   isReady:(p,m)=>onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
+   record:(p,e)=>recordBehavior(p,{actorKind:'operator',actorId:'operator',source:'console',...e})}):null;
+  const leadFinalization=draftOps?createLeadProviderFinalization({plans:planReview,members,execution,
    operations:draftOps,transport:adapters.planReviewTransport,stores,
    isReady:(p,m)=>onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
    record:(p,e)=>recordBehavior(p,{actorKind:'operator',actorId:'operator',source:'console',...e})}):null;
@@ -401,7 +406,15 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
         +parts[2]!==room.requestRevision||+parts[3]===room.version||!['running','uncertain'].includes(lane.state))return [];
      return [{memberId:m.id,name:m.name,invitationId:lane.id,state:lane.state,version:+parts[3]}];
     });
-    return {...room,invitationsEnabled,invitations,recovery};
+    return {...room,invitationsEnabled,invitations,recovery,finalization:invitationsEnabled?leadFinalization.status(projectKey,{...args,version:room.version}):null};
+   },
+   async sendLeadPlanFinalization(projectKey,args){
+    ensure();if(!await planInvitationAllowed(projectKey))throw Error('plan_invitation_disabled');ensure();
+    return leadFinalization.send(projectKey,args);
+   },
+   async reconcileLeadPlanFinalization(projectKey,args){
+    ensure();if(!await planInvitationAllowed(projectKey))throw Error('plan_invitation_disabled');ensure();
+    return leadFinalization.reconcile(projectKey,args);
    },
    async sendLeadPlanDraft(projectKey,args){
     ensure();if(!await planInvitationAllowed(projectKey))throw Error('plan_invitation_disabled');ensure();
