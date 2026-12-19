@@ -26,7 +26,17 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
   if(await authorize(principal,{projectKey,action})!==true)throw new Error('operator_access_denied');
   if(action==='board'){
    const b=await service.board(projectKey);
-   return {...b,members:b.members.map(({session_key,...m})=>m),workspaces:b.workspaces.map(({path,...w})=>w)};
+   const chats=typeof service.listEmployeeChats==='function'?await service.listEmployeeChats(projectKey):[];
+   const mapping=typeof service.getChatProject==='function'?await service.getChatProject(projectKey):null;
+   const providerId=mapping?.providerProjectId;
+   return {...b,members:b.members.map(({session_key,...m})=>{
+    const bound=session_key&&chats.find(c=>c.chatId===session_key&&c.memberId===m.id&&c.generation===m.generation&&Number.isSafeInteger(c.verifiedAt));
+    const pending=!session_key&&chats.find(c=>c.memberId===m.id&&c.generation===m.generation+1);
+    const canLink=!!bound&&/^g-p-[0-9a-f]{32}$/.test(providerId??'')&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(bound.chatId);
+    const chatBinding=canLink?{state:'bound',title:bound.desiredTitle,url:'https://chatgpt.com/g/'+providerId+'/c/'+bound.chatId}:
+     pending?{state:'pending',title:pending.desiredTitle}:{state:session_key?'unknown':'unbound'};
+    return {...m,chatBinding};
+   }),workspaces:b.workspaces.map(({path,...w})=>w)};
   }
   if(action==='decideProductReport')return service.decideProductReport(projectKey,request.id,{expectedRevision:request.expectedRevision,approve:request.approve});
   if(action==='activateProductRequest')return service.activateProductRequest(projectKey,request.id,request.expectedRevision);

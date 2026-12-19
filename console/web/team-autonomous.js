@@ -301,12 +301,9 @@ $('#checkChatDock').onclick=()=>run(async()=>{
 });
 function renderKnowledge(b){
  const root=$('#knowledgeCards');root.replaceChildren();
- const policy=b.developmentPolicy;if(policy){const group=node('article',undefined,'knowledge-group');group.append(node('h3','员工开发规范'),node('small','版本 '+policy.revision),node('p','默认模型：Instant · 自动升级：禁止 · 高级模型需 Product Owner 授权'));const detail=node('details');detail.append(node('summary','查看工作规范'));for(const rule of policy.rules??[])detail.append(node('p',rule));group.append(detail);root.append(group);}
- const groups=[['岗位职责',b.roleProfiles??[],r=>r.role,r=>r.responsibilities??'未配置'],['项目技能',b.skills??[],s=>s.id,s=>'版本 '+s.version+' · '+(s.active?'已启用':'未启用')]];
- for(const [title,items,name,description] of groups){
-  const group=node('article',undefined,'knowledge-group');group.append(node('h3',title),node('small',items.length+' 项'));
-  for(const item of items){const detail=node('details'),head=node('summary',name(item));detail.append(head,node('p',description(item)));group.append(detail);}
-  if(!items.length)group.append(node('p','暂无记录'));root.append(group);
+ for(const label of ['项目约定','技术决策','验证过的做法']){
+  const group=node('article',undefined,'knowledge-group');
+  group.append(node('h3',label),node('p','尚未接通项目知识沉淀'));root.append(group);
  }
 }
 function renderOrganization(b){
@@ -356,7 +353,12 @@ function renderOverview(b){
  for(const [label,n] of [['项目员工',b.members.length],['工作中',b.members.filter(m=>m.state==='working').length],['待验收',b.tasks.filter(t=>t.state==='review').length],['已完成',b.tasks.filter(t=>t.state==='completed').length]]){
   const card=node('article',undefined,'team-metric');card.append(node('small',label),node('strong',String(n)));root.append(card);
  }
- render('#overviewActive',b.tasks.filter(t=>['assigned','running','review'].includes(t.state)),t=>t.title+' · '+(taskLabels[t.state]??t.state));
+ const name=id=>b.members.find(m=>m.id===id)?.name??'未分配';
+ const title=t=>t.title+' · '+name(t.memberId??b.members.find(m=>m.task_id===t.id)?.id)+' · '+(taskLabels[t.state]??t.state);
+ render('#overviewPeople',b.members,m=>m.name+' · '+(memberState[m.state]??'未知')+' · '+(b.tasks.find(t=>t.id===m.task_id)?.title??'暂无当前任务'));
+ render('#overviewActive',b.tasks.filter(t=>['ready','assigned','running','review'].includes(t.state)),title);
+ render('#overviewDone',[...b.tasks.filter(t=>t.state==='completed').sort((a,b)=>(b.updated_at??0)-(a.updated_at??0)).slice(0,8),...(b.labCompletedQa?[b.labCompletedQa]:[])],title);
+ renderTeamActivity(b);
  const attention=[...b.tasks.filter(t=>t.state==='blocked').map(t=>'任务阻塞：'+t.title),...(b.recoveryRequired??[]).map(d=>'执行待核对：'+d.taskId),...(b.staffingRequests??[]).filter(r=>r.state==='pending').map(r=>'待审批招聘：'+r.role+' ×'+r.count)];
  render('#overviewAttention',attention,s=>s);
 }
@@ -396,35 +398,44 @@ function renderLeader(b){
  renderProductRequests(b);
  const root=$('#leaderIdentity'),lead=b.members.find(m=>m.role==='lead');root.replaceChildren(employeeAvatar('lead'),node('strong',lead?.name??'尚未招聘 Leader'),node('small',lead?(memberState[lead.state]??lead.state):'请先组建项目团队'));
 }
-$('#teamMessages').onclick=()=>{$('#teamMessagePanel').hidden=false;$('#teamHistoryPanel').hidden=true;};
-$('#teamHistory').onclick=()=>{$('#teamMessagePanel').hidden=true;$('#teamHistoryPanel').hidden=false;};
-let selectedTeamMember=null;
 function renderTeamActivity(b){
- const selected=b.members.find(m=>m.id===selectedTeamMember);
- $('#teamSelection').textContent=selected?'当前员工：'+selected.name:'全部员工';
- const name=id=>b.members.find(m=>m.id===id)?.name??id;
+ const name=id=>b.members.find(m=>m.id===id)?.name??'历史员工';
+ const types={question:'提问',answer:'回复',update:'更新',notice:'通知',handoff:'交接'};
  const messages=$('#teamMessageRows');messages.replaceChildren();
- for(const m of (b.recentMessages??[]).filter(m=>!selected||m.sender===selected.id||m.recipient===selected.id)){
-  const row=node('article',undefined,'team-message-row'),info=node('div');info.append(node('strong',name(m.sender)+' → '+name(m.recipient)),node('small',m.type+' · '+new Date(m.created_at).toLocaleString()));row.append(employeeAvatar(b.members.find(e=>e.id===m.sender)?.role),info,node('span',m.ack_at?'已确认':'待确认','pill'));messages.append(row);
+ for(const m of (b.recentMessages??[]).slice(0,12)){
+  const row=node('article',undefined,'team-message-row'),info=node('div');
+  info.append(node('strong',name(m.sender)+' → '+name(m.recipient)),
+   node('small',(types[m.type]??'项目通信')+' · '+new Date(m.created_at).toLocaleString()));
+  row.append(info,node('span',m.qa?'测试':m.ack_at?'已确认':'未确认','pill'));messages.append(row);
  }
- if(!messages.childElementCount)messages.append(node('p','暂无通信记录'));
- render('#messageWaits',(b.messageWaits??[]).filter(w=>!selected||w.waiter===selected.id||w.recipient===selected.id),w=>[name(w.waiter),'→',name(w.recipient),w.state,new Date(w.deadline).toLocaleString()].join(' · '));
- render('#teamHistoryRows',(b.tasks??[]).filter(t=>['completed','review','running'].includes(t.state)&&(!selected||t.id===selected.task_id)),t=>t.title+' · '+(taskLabels[t.state]??t.state));
+ if(!messages.childElementCount)messages.append(node('p','暂无员工通信记录'));
+ const waits=b.messageWaits??[];
+ $('#messageWaits').replaceChildren();
+ if(waits.length)render('#messageWaits',waits,w=>'等待回复：'+name(w.waiter)+' → '+name(w.recipient)+' · '+new Date(w.deadline).toLocaleString());
 }
-$('#teamAll').onclick=()=>{selectedTeamMember=null;if(board)renderMembers(board);};
 function renderMembers(b){
- const root=$('#members');root.className='talent-grid';root.replaceChildren();renderTeamActivity(b);
+ const root=$('#members');root.className='talent-grid';root.replaceChildren();
  for(const m of b.members??[]){
   const r=talent.find(t=>t.role===m.role),roleLabel=r?.label??b.roles?.find(t=>t.role===m.role)?.label??m.role;
   const card=node('article',undefined,'talent-card');
   card.append(employeeAvatar(m.role),node('strong',m.name),node('small',roleLabel),node('span',memberState[m.state]??m.state,'pill'),node('p',b.tasks?.find(t=>t.id===m.task_id)?.title??'暂无当前任务','employee-current-task'));
+  const binding=m.chatBinding, line=node('div',undefined,'employee-binding');
+  const labels={bound:'已绑定',pending:'待验证',unbound:'未绑定',unknown:'绑定待核对'};
+  line.append(node('span',labels[binding?.state]??'绑定待核对','pill'));
+  let link=null;
+  if(binding?.state==='bound'&&/^https:\/\/chatgpt\.com\/g\/g-p-[0-9a-f]{32}\/c\/[0-9a-f-]{36}$/.test(binding.url??'')){
+   link=node('a',binding.title||'打开会话');link.href=binding.url;link.target='_blank';link.rel='noopener noreferrer';
+  }else if(binding?.title)link=node('small',binding.title);
+  if(link)line.append(link);
+  card.append(line);
   const detail=node('button','员工详情');detail.onclick=()=>{
    if(busy)return;$('#employeeDetailTitle').textContent=m.name;
    const body=$('#employeeDetailBody'),profile=b.roleProfiles?.find(p=>p.role===m.role);
    body.replaceChildren(employeeAvatar(m.role),node('p','职业：'+roleLabel),node('p','状态：'+(memberState[m.state]??m.state)),node('p','职责：'+(profile?.responsibilities??'未配置')),node('p','Skills：'+((profile?.skills??[]).join('、')||'未配置')),node('p','当前任务：'+(b.tasks?.find(t=>t.id===m.task_id)?.title??'暂无')));
    renderEmployeeChat(body,m);
    $('#employeeDetail').showModal();
-  };const select=node('button',selectedTeamMember===m.id?'已选中':'查看活动');select.setAttribute('aria-pressed',String(selectedTeamMember===m.id));select.onclick=()=>{selectedTeamMember=m.id;renderMembers(b);};card.classList.toggle('team-selected',selectedTeamMember===m.id);const actions=node('div',undefined,'employee-actions');actions.append(select,detail);card.append(actions);root.append(card);
+  };
+  const actions=node('div',undefined,'employee-actions');actions.append(detail);card.append(actions);root.append(card);
  }
  if(!root.childElementCount)root.append(node('p','暂无员工，请招聘。'));
 }
@@ -504,7 +515,7 @@ $('#hireBatch').onclick=()=>run(async()=>{
 const picker=$('#project'), links=[...document.querySelectorAll('[data-view]')]
 const panels=[...document.querySelectorAll('[data-panel]')]
 let projects=[],ready=false
-const view=()=>['#messages','#history','#roles'].includes(location.hash)?'people':links.find(a=>a.hash===location.hash)?.dataset.view||'dashboard'
+const view=()=>['#messages','#history'].includes(location.hash)?'overview':['#organization','#roles'].includes(location.hash)?'people':links.find(a=>a.hash===location.hash)?.dataset.view||'dashboard'
 const globalView=()=>['dashboard','projects','talent'].includes(view())
 function menu(open){
  document.body.classList.toggle('drawer',open)
@@ -522,7 +533,14 @@ function theme(value){
 theme(localStorage.teamTheme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))
 $('#theme').onclick=()=>theme(localStorage.teamTheme=document.body.dataset.theme==='dark'?'light':'dark')
 $('#refreshDashboard').prepend(navIcon('refresh'))
+function reflectPreview(){
+ if(!document.body.classList.contains('lab-preview'))return;
+ for(const selector of ['#submitProductRequest','#openHire','#start','#stop','#tick','#approveStaffing','#rejectStaffing','#saveProfile','#saveGrant','#newTalent','#registerSkill','#approveSkill','#bindMember','#registerType','#registerRole']){
+  const button=$(selector);if(button)button.hidden=true;
+ }
+}
 function showView(){
+ reflectPreview();
  const key=view(), home=key==='dashboard'
  for(const a of links){
   if(a.dataset.view===key)a.setAttribute('aria-current','page')
@@ -545,7 +563,7 @@ function showView(){
  $('#notice').textContent=note
 }
 function clearProject(){
- board=null;boardProject=null;selectedTeamMember=null;hireCounts.clear();pendingHire=[];$('#hireDetails').close();$('#employeeDetail').close();
+ board=null;boardProject=null;hireCounts.clear();pendingHire=[];$('#hireDetails').close();$('#employeeDetail').close();
  for(const panel of panels.filter(p=>!['dashboard','talent'].includes(p.dataset.panel))){
   for(const el of panel.querySelectorAll('input,textarea'))el.value=el.id==='type'?'development':''
   for(const el of panel.querySelectorAll('select'))if(!['grantKind','taskState'].includes(el.id))el.replaceChildren();else if(el.id==='taskState')el.value=''
