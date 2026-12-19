@@ -281,6 +281,9 @@ function renderEmployeeChat(body,m){
 const taskLabels={ready:'待处理',assigned:'已分配',running:'进行中',review:'待验收',completed:'已完成',blocked:'阻塞',cancelled:'已取消'};
 $('#taskSearch').oninput=$('#taskState').onchange=()=>{if(board)renderTaskBoard(board);};
 function renderTaskBoard(b){
+ const pending=(b.productRequests??[]).filter(r=>['submitted','proposed','revision_requested'].includes(r.state)).length;
+ $('#taskIntakeStatus').textContent=pending?pending+' 条需求仍在 Leader 办公室等待方案或批准。方案批准后，任务才进入看板。':'这里只显示已建立的任务；需求与方案在 Leader 办公室。';
+
  const metrics=$('#taskMetrics'),root=$('#tasks');metrics.replaceChildren();root.replaceChildren();
  for(const [label,states] of [['待处理',['ready','assigned']],['进行中',['running']],['待验收',['review']],['已完成',['completed']]]){
   const card=node('article',undefined,'team-metric');card.append(node('small',label),node('strong',String(b.tasks.filter(t=>states.includes(t.state)).length)));metrics.append(card);
@@ -357,20 +360,21 @@ function renderOverview(b){
  const title=t=>t.title+' · '+name(t.memberId??b.members.find(m=>m.task_id===t.id)?.id)+' · '+(taskLabels[t.state]??t.state);
  render('#overviewPeople',b.members,m=>m.name+' · '+(memberState[m.state]??'未知')+' · '+(b.tasks.find(t=>t.id===m.task_id)?.title??'暂无当前任务'));
  render('#overviewActive',b.tasks.filter(t=>['ready','assigned','running','review'].includes(t.state)),title);
- render('#overviewDone',[...b.tasks.filter(t=>t.state==='completed').sort((a,b)=>(b.updated_at??0)-(a.updated_at??0)).slice(0,8),...(b.labCompletedQa?[b.labCompletedQa]:[])],title);
+ render('#overviewDone',[...b.tasks.filter(t=>t.state==='completed').sort((a,b)=>(b.updated_at??0)-(a.updated_at??0)).slice(0,8)],title);
  renderTeamActivity(b);
  const attention=[...b.tasks.filter(t=>t.state==='blocked').map(t=>'任务阻塞：'+t.title),...(b.recoveryRequired??[]).map(d=>'执行待核对：'+d.taskId),...(b.staffingRequests??[]).filter(r=>r.state==='pending').map(r=>'待审批招聘：'+r.role+' ×'+r.count)];
  render('#overviewAttention',attention,s=>s);
 }
 $('#submitProductRequest').onclick=()=>run(async()=>{
  const body=$('#leaderDraft').value.trim();if(!body)throw Error('请输入产品需求');
- await api('submitProductRequest',{body});$('#leaderDraft').value='';await refresh();
+ const saved=await api('submitProductRequest',{body});$('#leaderDraft').value='';await refresh();
+ if(saved?.id)$('#status').textContent='';
 });
 function renderProductRequests(b){
  const root=$('#productRequests');root.replaceChildren();
  const a=b.productAttention;if(a)root.append(node('p','待审批 '+a.proposals.length+' · 待验收 '+a.acceptance.length+' · 待 Leader 汇报 '+a.reportWork.length+' · 异常 '+a.blocked.length));
  const q=b.leaderQueue;if(q){const labels={empty:'暂无待处理需求',waiting_binding:'等待 Leader 绑定',waiting_employee:'等待 Leader 空闲',ready_for_delivery:'等待 Provider 投递（尚未发送）'};root.append(node('p',labels[q.state]+' · 本批待处理 '+q.pending.length+' 项','muted'));}
- const labels={submitted:'待 Leader 处理',proposed:'待审批',approved:'已批准',revision_requested:'待修改'};
+ const labels={submitted:b.leaderDeliveryEnabled?'待 Leader 处理':'已保存 · 未投递',proposed:'待审批',approved:'已批准',revision_requested:'待修改'};
  for(const r of b.productRequests??[]){
   const card=node('article',undefined,'team-task-card');card.append(node('small',new Date(r.created_at).toLocaleString()+' · '+labels[r.state]),node('p',r.body));
   const pending=q?.pending.find(x=>x.id===r.id&&x.revision===r.revision);
@@ -395,6 +399,12 @@ function renderProductRequests(b){
  if(!(b.productRequests??[]).length)root.append(node('p','暂无产品需求'));
 }
 function renderLeader(b){
+ $('#requestDeliveryStatus').textContent=b.leaderDeliveryEnabled?
+  '提交后进入需求队列；负责人确认前不算送达。':
+  '可保存正式需求。负责人自动投递未接通，提交不等于已发到 Chat。';
+ const button=$('#submitProductRequest');
+ button.textContent=b.leaderDeliveryEnabled?'提交需求':'保存正式需求';
+
  renderProductRequests(b);
  const root=$('#leaderIdentity'),lead=b.members.find(m=>m.role==='lead');root.replaceChildren(employeeAvatar('lead'),node('strong',lead?.name??'尚未招聘 Leader'),node('small',lead?(memberState[lead.state]??lead.state):'请先组建项目团队'));
 }
@@ -406,9 +416,9 @@ function renderTeamActivity(b){
   const row=node('article',undefined,'team-message-row'),info=node('div');
   info.append(node('strong',name(m.sender)+' → '+name(m.recipient)),
    node('small',(types[m.type]??'项目通信')+' · '+new Date(m.created_at).toLocaleString()));
-  row.append(info,node('span',m.qa?'测试':m.ack_at?'已确认':'未确认','pill'));messages.append(row);
+  row.append(info,node('span',m.ack_at?'已确认':'未确认','pill'));messages.append(row);
  }
- if(!messages.childElementCount)messages.append(node('p','暂无员工通信记录'));
+ if(!messages.childElementCount)messages.append(node('p',b.messageDeliveryEnabled?'暂无项目员工通信记录':'暂无正式员工通信；员工投递未接通。'));
  const waits=b.messageWaits??[];
  $('#messageWaits').replaceChildren();
  if(waits.length)render('#messageWaits',waits,w=>'等待回复：'+name(w.waiter)+' → '+name(w.recipient)+' · '+new Date(w.deadline).toLocaleString());
@@ -533,37 +543,16 @@ function theme(value){
 theme(localStorage.teamTheme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))
 $('#theme').onclick=()=>theme(localStorage.teamTheme=document.body.dataset.theme==='dark'?'light':'dark')
 $('#refreshDashboard').prepend(navIcon('refresh'))
-let labPoll,labStateKnown=false;
-const hasLabWorkflow=()=>document.body.classList.contains('lab-workflow-preview');
-async function refreshLabWorkflow(){
- if(!hasLabWorkflow()||view()!=='leader')return;
- const btn=$('#labWorkflowStart'),status=$('#labWorkflowStatus');
- try{
-  const r=await api('labWorkflowStatus');
-  labStateKnown=true;
-  const labels={ready:'尚未发送',running:'执行中',passed:'已通过',stopped:'已停止，请查看终端或回执'};
-  status.textContent=(labels[r.state]??'状态未知')+(r.stages?.length?' · '+r.stages.map(s=>s.actor+': '+s.stage+' '+(s.status==='completed'?'完成':'待确认')).join(' / '):'')+
-   (r.testsTotal?' · 测试 '+r.testsPassed+'/'+r.testsTotal:'')+(r.stopCode?' · '+r.stopCode:'');
-  btn.disabled=r.state!=='ready';
-  clearTimeout(labPoll);if(r.state==='running')labPoll=setTimeout(refreshLabWorkflow,1800);
- }catch(e){btn.disabled=true;status.textContent='无法读取测试状态：'+e.message;}
-}
-$('#labWorkflowStart').onclick=async()=>{
- if(!hasLabWorkflow())return;
- $('#labWorkflowStart').disabled=true;
- try{await api('labWorkflowStart');await refreshLabWorkflow();}
- catch(e){$('#labWorkflowStatus').textContent='未启动：'+e.message;}
-};
 function reflectPreview(){
  if(!document.body.classList.contains('lab-preview'))return;
- for(const selector of ['#submitProductRequest','#openHire','#start','#stop','#tick','#approveStaffing','#rejectStaffing','#saveProfile','#saveGrant','#newTalent','#registerSkill','#approveSkill','#bindMember','#registerType','#registerRole']){
+ for(const selector of ['#openHire','#start','#stop','#tick','#approveStaffing','#rejectStaffing','#saveProfile','#saveGrant','#newTalent','#registerSkill','#approveSkill','#bindMember','#registerType','#registerRole']){
   const button=$(selector);if(button)button.hidden=true;
  }
+ $('#submitProductRequest').hidden=!document.body.classList.contains('lab-intake');
+
 }
 function showView(){
  reflectPreview();
- $('#labWorkflowControls').hidden=!hasLabWorkflow();
- if(hasLabWorkflow()&&view()==='leader'&&!labStateKnown&&!busy&&boardProject===picker.value)void refreshLabWorkflow();
  const key=view(), home=key==='dashboard'
  for(const a of links){
   if(a.dataset.view===key)a.setAttribute('aria-current','page')
@@ -586,7 +575,7 @@ function showView(){
  $('#notice').textContent=note
 }
 function clearProject(){
- board=null;boardProject=null;labStateKnown=false;clearTimeout(labPoll);hireCounts.clear();pendingHire=[];$('#hireDetails').close();$('#employeeDetail').close();
+ board=null;boardProject=null;hireCounts.clear();pendingHire=[];$('#hireDetails').close();$('#employeeDetail').close();
  for(const panel of panels.filter(p=>!['dashboard','talent'].includes(p.dataset.panel))){
   for(const el of panel.querySelectorAll('input,textarea'))el.value=el.id==='type'?'development':''
   for(const el of panel.querySelectorAll('select'))if(!['grantKind','taskState'].includes(el.id))el.replaceChildren();else if(el.id==='taskState')el.value=''
@@ -602,7 +591,6 @@ function choose(key,target){
  else navigate()
 }
 function navigate(){
- if(hasLabWorkflow()&&view()==='leader')labStateKnown=false;
  showView()
  if(!ready||busy)return
  if(view()==='talent')run(refreshTalent,true)
