@@ -5,7 +5,7 @@ const element=(type,text)=>{
  return e;
 };
 
-export function renderTaskPlanReviews(root,board){
+export function renderTaskPlanReviews(root,board,{activate}={}){
  const plans=board.taskPlanReviews??[];
  root.replaceChildren();
  if(!plans.length)return;
@@ -16,7 +16,9 @@ export function renderTaskPlanReviews(root,board){
   const card=element('details');card.className='team-task-card';
   card.open=plan.state==='finalized';
   const heading=requests.get(plan.requestId)?.body?.trim().slice(0,90)??'已确认需求';
-  const state=card.open?'已定稿 · 未派发':'讨论中 · 未派发';
+  const tasks=(board.tasks??[]).filter(t=>t.productRequestId===plan.requestId&&t.approvedRevision===plan.requestRevision&&t.hierarchicalPlan?.version===plan.version);
+  const staged=tasks.length>0,held=tasks.some(t=>t.executionHold===true);
+  const state=card.open?(staged?(held?'已生成任务 · 等待开工':'已开放调度'):'已定稿 · 未生成任务'):'讨论中 · 未派发';
   card.append(element('summary',heading+' · 第 '+plan.version+' 版 · '+state));
   const nodes=new Map(plan.nodes.map(n=>[n.id,n]));
   const children=new Map();
@@ -45,6 +47,12 @@ export function renderTaskPlanReviews(root,board){
    }
    return list;
   }
-  card.append(branch(null));root.append(card);
+  card.append(branch(null));
+  if(card.open&&activate&&(!staged||held&&board.hierarchicalExecutionEnabled)){
+   const button=element('button',staged?'允许调度这批任务':'生成看板任务（暂不派发）');
+   button.type='button';button.onclick=()=>activate(plan,staged);card.append(button);
+  }
+  if(held&&!board.hierarchicalExecutionEnabled)card.append(element('p','项目尚未允许分层计划执行。这批任务不会派发。'));
+  root.append(card);
  }
 }

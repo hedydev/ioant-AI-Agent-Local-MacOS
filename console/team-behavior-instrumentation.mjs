@@ -20,7 +20,7 @@ export function createEmployeeBehaviorObserver(recordBehavior){
 }
 
 export function withOperatorBehavior(service,executeAction){
- const observed={postPlanRoom:'plan.room.post',submitProductRequest:'leader.request.submit',decideProductRequest:'leader.review',decideStaffing:'staffing.decision',
+ const observed={stageFinalizedTaskPlan:'plan.tasks.stage',releaseFinalizedTaskPlan:'plan.tasks.release',postPlanRoom:'plan.room.post',submitProductRequest:'leader.request.submit',decideProductRequest:'leader.review',decideStaffing:'staffing.decision',
   createEmployeeChat:'session.create',advanceEmployeeChatEnrollment:'onboarding.start',initializeEmployeeChat:'onboarding.start',
   reconcileEmployeeInitialization:'onboarding.reconcile',bindMember:'session.bind',prepareEmployeeChatReplacement:'session.replace',
   retireMember:'employee.retire'};

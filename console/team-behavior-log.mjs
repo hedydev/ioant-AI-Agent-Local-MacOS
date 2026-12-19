@@ -7,7 +7,7 @@ const categories=Object.freeze({
  'onboarding.reconcile':'onboarding','session.create':'onboarding','session.bind':'onboarding',
  'session.replace':'onboarding','employee.retire':'onboarding',
  'leader.request.read':'leader','leader.request.submit':'leader','leader.proposal':'leader',
- 'plan.read':'leader','plan.propose':'leader','plan.feedback':'communication','plan.finalize':'leader','plan.room.read':'communication','plan.room.post':'communication','plan.lead.request':'leader','plan.lead.reconcile':'leader','plan.lock.request':'leader','plan.lock.reconcile':'leader','task.checkpoint':'leader','task.round.read':'leader','task.round.queue':'communication','task.lead_wake':'communication','task.lead_wake.result':'leader','plan.invite':'communication','plan.reconcile':'communication',
+ 'plan.read':'leader','plan.propose':'leader','plan.feedback':'communication','plan.finalize':'leader','plan.room.read':'communication','plan.room.post':'communication','plan.lead.request':'leader','plan.lead.reconcile':'leader','plan.lock.request':'leader','plan.lock.reconcile':'leader','plan.tasks.stage':'leader','plan.tasks.release':'leader','task.checkpoint':'leader','task.round.read':'leader','task.round.queue':'communication','task.lead_wake':'communication','task.lead_wake.result':'leader','plan.invite':'communication','plan.reconcile':'communication',
  'leader.review':'leader','leader.clarify':'leader','leader.staffing':'leader','leader.report':'leader','staffing.request':'leader','staffing.decision':'leader',
  'message.send':'communication','message.reply':'communication','message.inbox':'communication','message.ack':'communication',
  'workchat.submit':'communication','workchat.reply':'communication','tool.invoke':'tools'

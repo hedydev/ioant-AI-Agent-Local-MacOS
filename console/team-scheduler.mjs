@@ -1,6 +1,6 @@
 // Pure scheduling planner. The dispatcher must revalidate and atomically
 // reserve task, member, and workspace before performing any side effect.
-export function planTeamDispatch({projectKey,tasks=[],members=[],health=[],paused=false,maxParallel=4}={}){
+export function planTeamDispatch({projectKey,tasks=[],members=[],health=[],paused=false,maxParallel=4,allowHierarchicalExecution=false}={}){
  if(typeof projectKey!=='string'||!projectKey||!Array.isArray(tasks)||!Array.isArray(members)||!Array.isArray(health)||!Number.isSafeInteger(maxParallel)||maxParallel<1||maxParallel>64)throw new Error('invalid_scheduler_input');
  if(paused)return {assignments:[],blocked:[],reason:'project_paused'};
  const local=tasks.filter(t=>t.projectKey===projectKey);
@@ -18,12 +18,13 @@ export function planTeamDispatch({projectKey,tasks=[],members=[],health=[],pause
  const ready=local.filter(t=>t.state==='ready').sort((a,b)=>(b.priority??0)-(a.priority??0)||(a.createdAt??0)-(b.createdAt??0)||a.id.localeCompare(b.id));
  const reserved=new Set(team.map(m=>m.task_id).filter(Boolean));
  for(const t of ready){
+  if(t.executionHold===true||t.hierarchicalPlan&&(t.executionHold!==false||allowHierarchicalExecution!==true)){blocked.push({taskId:t.id,reason:'execution_on_hold'});continue;}
   if(reserved.has(t.id)){blocked.push({taskId:t.id,reason:'already_assigned'});continue;}
   if(!Array.isArray(t.dependencies)||t.dependencies.some(id=>byId.get(id)?.state!=='completed')){blocked.push({taskId:t.id,reason:'dependencies_pending'});continue;}
   if(!capacity){blocked.push({taskId:t.id,reason:'parallel_limit'});continue;}
   const role=t.requiredRole??'developer';
-  const index=available.findIndex(m=>m.role===role&&(!t.authorMemberId||role!=='reviewer'||m.id!==t.authorMemberId));
-  if(index<0){blocked.push({taskId:t.id,reason:'no_eligible_member'});continue;}
+  const index=available.findIndex(m=>m.role===role&&(!t.hierarchicalPlan||m.id===t.hierarchicalPlan.memberId&&m.generation===t.hierarchicalPlan.generation)&&(!t.authorMemberId||role!=='reviewer'||m.id!==t.authorMemberId));
+  if(index<0){blocked.push({taskId:t.id,reason:t.hierarchicalPlan?'pinned_member_unavailable':'no_eligible_member'});continue;}
   const m=available.splice(index,1)[0];
   assignments.push({projectKey,taskId:t.id,taskRevision:t.revision,memberId:m.id,generation:m.generation});
   reserved.add(t.id);capacity--;

@@ -179,6 +179,11 @@ export function openTeamPlanReview(file,{requests,members}){
     return rooms.post(p,plan,args,{id:'operator',name:'项目负责人',role:'owner',generation:null});
    });
   },
+  finalized(p,{id,requestRevision,version}){
+   const plan=currentRoom(p,id,requestRevision);
+   if(plan.state!=='finalized'||plan.version!==version)throw Error('finalized_plan_required');
+   return plan;
+  },
   finalizationSnapshot(p,{id,requestRevision,version},actor){
    approved(p,id,requestRevision);
    author(p,actor,true);

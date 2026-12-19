@@ -6,6 +6,8 @@ import {join} from 'node:path';
 import {validateTeamPlan} from '../console/team-plan-tree.mjs';
 import {openTeamService} from '../console/team-service.mjs';
 import {openTeamProductRequests} from '../console/team-product-requests.mjs';
+import {planTeamDispatch} from '../console/team-scheduler.mjs';
+import {openTeamTaskPlan} from '../console/team-task-plan.mjs';
 import {createConsoleServer} from '../console/http-server.mjs';
 import {createTeamOperator} from '../console/team-operator.mjs';
 import {openTeamOnboardingStore} from '../console/team-onboarding-store.mjs';
@@ -33,12 +35,12 @@ test('rejects structural cycles, executable containers, and cyclic or container 
  assert.throws(()=>validateTeamPlan(nodes.map(n=>n.id==='logic'?{...n,dependsOn:['merge']}:n)),/plan_dependency_cycle/);
  assert.throws(()=>validateTeamPlan([...nodes,nodes[1]]),/duplicate_plan_node/);
 });
-function fixture(t,{invitationTransport,allowPlanInvitations=false}={}){
+function fixture(t,{invitationTransport,allowPlanInvitations=false,allowHierarchicalPlanExecution=false}={}){
  const root=mkdtempSync(join(tmpdir(),'team-plan-'));
  const dataRoot=join(root,'data'), workspaceRoot=join(root,'workspaces');
  const denied=async()=>{throw Error('provider_disabled');};
  const open=()=>openTeamService({dataRoot,workspaceRoot,providers:new Map(),
-  adapters:{planReviewTransport:invitationTransport,policy:async p=>({authorized:p===scope,paused:true,allowPlanInvitations}),resolveSession:denied,resolveRepository:denied,
+  adapters:{planReviewTransport:invitationTransport,policy:async p=>({authorized:p===scope,paused:true,allowPlanInvitations,allowHierarchicalPlanExecution}),resolveSession:denied,resolveRepository:denied,
    resolveBase:denied,acquireLeases:denied,verifyLeases:denied,buildContext:denied,health:async()=>[],
    verifyTaskEvidence:denied,withSettlementLock:denied,verifyAcceptance:denied,revokeTaskAccess:denied}});
  let service=open();
@@ -70,7 +72,7 @@ function fixture(t,{invitationTransport,allowPlanInvitations=false}={}){
  const call=(m,op,args,ctx=context)=>tools(m).call('openclaw_team_plan_'+op,{...at,...args},ctx);
  const propose=(expectedVersion=0)=>call(lead,'propose',{expectedVersion,nodes});
  const feedback=(m,nodeId,decision='accept',version=1,note='')=>call(m,'feedback',{nodeId,version,decision,note});
- return {at,ownerApprove,call,propose,feedback,alice,bob,lead,eve,members,board:()=>service.board(scope),service:()=>service,
+ return {at,ownerApprove,call,propose,feedback,alice,bob,lead,eve,members,dataRoot,board:()=>service.board(scope),service:()=>service,
   restart:async()=>{await service.close();service=open();}};
 }
 test('bound production tools enforce owner approval, authorship, and a complete acceptance round',async t=>{
@@ -376,4 +378,81 @@ test('group console exposes reviewed finalization behind the real HTTP operator 
  const job=await reply.json();finalizeReceipt(i);
  const done=await submit('reconcileLeadPlanFinalization',{...req,operationId:job.operationId});
  assert.equal(done.status,200);assert.equal((await done.json()).outcome,'finalized');
+});
+
+async function finalizeFixture(f,orderedNodes=nodes){
+ await f.ownerApprove();
+ await f.call(f.lead,'propose',{expectedVersion:0,nodes:orderedNodes});
+ await f.feedback(f.alice,'logic');await f.feedback(f.alice,'merge');await f.feedback(f.bob,'ui');
+ await f.call(f.lead,'finalize',{version:1});
+ return {...f.at,version:1};
+}
+test('owner staging is atomic and idempotent, preserves forward dependencies and pins members',async t=>{
+ const f=fixture(t,{allowHierarchicalPlanExecution:true});
+ await f.ownerApprove();
+ const input={...f.at,version:1};
+ await assert.rejects(f.service().stageFinalizedTaskPlan(scope,input),/plan_room_not_found/);
+ await f.call(f.lead,'propose',{expectedVersion:0,nodes:[...nodes].reverse()});
+ await assert.rejects(f.service().stageFinalizedTaskPlan(scope,input),/finalized_plan_required/);
+ await f.feedback(f.alice,'logic');await f.feedback(f.alice,'merge');await f.feedback(f.bob,'ui');
+ await f.call(f.lead,'finalize',{version:1});
+ const principal={kind:'local-console'};
+ const operate=createTeamOperator({service:f.service(),authorize:async(p,{projectKey})=>p===principal&&projectKey===scope});
+ const stage=()=>operate(principal,{...input,action:'stageFinalizedTaskPlan',projectKey:scope});
+ await assert.rejects(operate({}, {...input,action:'stageFinalizedTaskPlan',projectKey:scope}),/operator_access_denied/);
+ await assert.rejects(f.service().stageFinalizedTaskPlan(scope,{...input,version:2}),/finalized_plan_required/);
+ let result=await stage();
+ assert.deepEqual(result,{taskCount:3,state:'staged',replayed:false});
+ assert.equal((await stage()).replayed,true);
+ const board=await f.board();
+ const tasks=board.tasks;
+ const byNode=id=>tasks.find(t=>t.hierarchicalPlan.nodeId===id);
+ assert.deepEqual(byNode('merge').dependencies,[byNode('logic').id,byNode('ui').id]);
+ assert.deepEqual(byNode('logic').hierarchicalPlan.path.map(p=>p.id),['implementation','modules']);
+ assert.equal(byNode('ui').hierarchicalPlan.memberId,'bob');
+ assert.ok(tasks.every(t=>t.executionHold===true));
+ assert.equal(board.productProgress.find(p=>p.requestId===f.at.id).state,'execution_on_hold');
+ const pool=()=>[...f.members.list(scope)];
+ const health=()=>pool().map(m=>({projectKey:scope,memberId:m.id,generation:m.generation,state:'idle'}));
+ const scheduler=()=>planTeamDispatch({projectKey:scope,tasks:lastBoard.tasks,members:pool(),health:health(),allowHierarchicalExecution:true});
+ let lastBoard=board;
+ assert.equal(scheduler().assignments.length,0);
+ await assert.rejects(f.service().releaseFinalizedTaskPlan(scope,input),/hierarchical_execution_confirmation_required/);
+ result=await f.service().releaseFinalizedTaskPlan(scope,{...input,confirm:true});
+ assert.deepEqual(result,{taskCount:3,state:'released',replayed:false});
+ await f.restart();
+ lastBoard=await f.board();
+ assert.equal(lastBoard.dispatches.length,0);
+ assert.equal(lastBoard.scheduler.automatic,false);
+ assert.equal(lastBoard.productProgress.find(p=>p.requestId===f.at.id).state,'awaiting_dispatch');
+ assert.deepEqual(new Map(scheduler().assignments.map(x=>[x.taskId,x.memberId])),new Map([[byNode('logic').id,'alice'],[byNode('ui').id,'bob']]));
+ assert.equal(planTeamDispatch({projectKey:scope,tasks:lastBoard.tasks,members:pool(),health:health()}).assignments.length,0);
+ const store=openTeamTaskPlan(join(f.dataRoot,'tasks.sqlite'));
+ try{
+  const logic=store.get(scope,byNode('logic').id);
+  assert.throws(()=>store.transition(scope,logic.id,{expectedRevision:logic.revision,state:'assigned',memberId:'eve',
+   assignmentGeneration:1}),/task_not_dispatchable/);
+  const merge=store.get(scope,byNode('merge').id);
+  assert.throws(()=>store.transition(scope,merge.id,{expectedRevision:merge.revision,state:'assigned',memberId:'alice',
+   assignmentGeneration:1}),/task_not_dispatchable/);
+ }finally{store.close();}
+ f.members.bind(scope,'bob',{sessionKey:'bob-new',expectedGeneration:1});
+ assert.deepEqual(scheduler().assignments.map(x=>x.memberId),['alice']);
+});
+test('unchanged bindings are required to stage or release, and policy defaults to blocked',async t=>{
+ const f=fixture(t);
+ const args=await finalizeFixture(f);
+ await f.service().stageFinalizedTaskPlan(scope,args);
+ await assert.rejects(f.service().releaseFinalizedTaskPlan(scope,{...args,confirm:true}),/hierarchical_execution_disabled/);
+ const g=fixture(t,{allowHierarchicalPlanExecution:true});
+ const exact=await finalizeFixture(g);
+ g.members.bind(scope,'bob',{sessionKey:'bob-replaced',expectedGeneration:1});
+ await assert.rejects(g.service().stageFinalizedTaskPlan(scope,exact),/plan_assignee_changed/);
+ assert.equal((await g.board()).tasks.length,0);
+ const h=fixture(t,{allowHierarchicalPlanExecution:true});
+ const staged=await finalizeFixture(h);
+ await h.service().stageFinalizedTaskPlan(scope,staged);
+ h.members.bind(scope,'alice',{sessionKey:'alice-replaced',expectedGeneration:1});
+ await assert.rejects(h.service().releaseFinalizedTaskPlan(scope,{...staged,confirm:true}),/plan_assignee_changed/);
+ assert.ok((await h.board()).tasks.every(x=>x.executionHold===true));
 });

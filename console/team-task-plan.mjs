@@ -1,3 +1,4 @@
+import {createHierarchicalTaskBatch} from './team-hierarchical-task-batch.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 // Planning records are not execution grants. Workspace and task leases
@@ -9,7 +10,9 @@ export function openTeamTaskPlan(file,{hasRole=(_p,r)=>['lead','developer','revi
  const get=(p,id)=>{const r=db.prepare('SELECT data FROM team_plan_tasks WHERE project_key=? AND id=?').get(p,id);if(!r)throw new Error('task_not_found');return JSON.parse(r.data);};
  const valid=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(v);
  const bounded=(v,n)=>typeof v==='string'&&v.trim()&&v.length<=n;
+ const hierarchical=createHierarchicalTaskBatch({db,tx,hasRole});
  return {
+  hierarchical,
   create(projectKey,{title,requirements,acceptance,dependencies=[],priority=0,requiredRole='developer'}={}){
    if(!valid(projectKey)||!bounded(title,300)||!bounded(requirements,16000)||!Array.isArray(acceptance)||!acceptance.length||acceptance.length>30||acceptance.some(v=>!bounded(v,2000))||!Array.isArray(dependencies)||dependencies.length>100||dependencies.some(v=>!valid(v))||!Number.isSafeInteger(priority)||priority<0||priority>100||!hasRole(projectKey,requiredRole))throw new Error('invalid_task_plan');
    return tx(()=>{
@@ -39,14 +42,15 @@ export function openTeamTaskPlan(file,{hasRole=(_p,r)=>['lead','developer','revi
   },
   get,
   list(projectKey){return db.prepare('SELECT data FROM team_plan_tasks WHERE project_key=? ORDER BY id').all(projectKey).map(r=>JSON.parse(r.data));},
-  transition(projectKey,id,{expectedRevision,state,memberId,evidenceId}={}){
+  transition(projectKey,id,{expectedRevision,state,memberId,evidenceId,assignmentGeneration}={}){
    return tx(()=>{
     const t=get(projectKey,id);
     if(t.revision!==expectedRevision)throw new Error('stale_task_revision');
     const allowed={ready:['assigned','cancelled'],assigned:['running','ready','blocked'],running:['review','blocked'],review:['completed','ready','blocked'],blocked:['ready','cancelled']};
     if(!allowed[t.state]?.includes(state))throw new Error('invalid_task_transition');
     if(state==='assigned'){
-     if(!valid(memberId)||t.dependencies.some(d=>get(projectKey,d).state!=='completed'))throw new Error('task_not_dispatchable');
+     if(t.executionHold===true||t.hierarchicalPlan&&(t.executionHold!==false||memberId!==t.hierarchicalPlan.memberId||assignmentGeneration!==t.hierarchicalPlan.generation)||
+        !valid(memberId)||t.dependencies.some(d=>get(projectKey,d).state!=='completed'))throw new Error('task_not_dispatchable');
      t.memberId=memberId;
     }
     if(['review','completed'].includes(state)&&!valid(evidenceId))throw new Error('task_evidence_required');

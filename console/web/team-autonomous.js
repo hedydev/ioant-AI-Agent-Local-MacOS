@@ -285,7 +285,12 @@ function renderEmployeeChat(body,m){
 const taskLabels={ready:'待处理',assigned:'已分配',running:'进行中',review:'待验收',completed:'已完成',blocked:'阻塞',cancelled:'已取消'};
 $('#taskSearch').oninput=$('#taskState').onchange=()=>{if(board)renderTaskBoard(board);};
 function renderTaskBoard(b){
- renderTaskPlanReviews($('#taskPlanReviews'),b);
+ renderTaskPlanReviews($('#taskPlanReviews'),b,{activate:(plan,release)=>{
+  if(release&&!confirm('允许调度这批定稿任务？如果调度器正在运行，符合依赖和人员条件的任务可以开始。'))return;
+  void run(async()=>{await api(release?'releaseFinalizedTaskPlan':'stageFinalizedTaskPlan',{
+   id:plan.requestId,requestRevision:plan.requestRevision,version:plan.version,...(release?{confirm:true}:{})
+  });await refresh();});
+ }});
  const pending=(b.productRequests??[]).filter(r=>['submitted','proposed','revision_requested','clarification_requested'].includes(r.state)).length;
  $('#taskIntakeStatus').textContent=pending?pending+' 条需求仍在 Leader 办公室等待方案或批准。需求确认后，Lead 才能发起分工讨论。':'工作计划与已创建的执行任务分开显示。';
 
@@ -296,9 +301,10 @@ function renderTaskBoard(b){
  const query=$('#taskSearch').value.trim().toLowerCase(),state=$('#taskState').value;
  const filtered=b.tasks.filter(t=>(!state||t.state===state)&&(!query||t.title.toLowerCase().includes(query))).sort((a,b)=>b.priority-a.priority||b.createdAt-a.createdAt);
  for(const t of filtered){
-  const card=node('details',undefined,'team-task-card'),head=node('summary'),owner=b.members.find(m=>m.id===t.memberId||m.task_id===t.id);
-  head.append(node('strong',t.title),node('span',taskLabels[t.state]??t.state,'pill'));card.append(head);
+  const card=node('details',undefined,'team-task-card'),head=node('summary'),owner=b.members.find(m=>m.id===(t.memberId??t.hierarchicalPlan?.memberId)||m.task_id===t.id);
+  head.append(node('strong',t.title),node('span',t.executionHold===true?'等待开工':(taskLabels[t.state]??t.state),'pill'));card.append(head);
   const line=node('div',undefined,'team-task-owner');if(owner)line.append(employeeAvatar(owner.role),node('span',owner.name));else line.append(node('small','暂无当前负责人'));
+  if(t.hierarchicalPlan?.path?.length)card.append(node('small',t.hierarchicalPlan.path.map(p=>p.title).join(' / ')));
   card.append(line,node('p','需求：'+(t.requirements??'暂无')),node('p','验收标准：'+(Array.isArray(t.acceptance)?t.acceptance.join('；'):'暂无')),node('p','依赖任务：'+((t.dependencies??[]).map(id=>{const d=b.tasks.find(x=>x.id===id);return d?d.title+'（'+(taskLabels[d.state]??d.state)+'）':id;}).join('；')||'无')),node('small','优先级 '+(t.priority??0)+' · 版本 '+t.revision+' · '+new Date(t.updatedAt??t.createdAt).toLocaleString()));if(t.evidenceId)card.append(node('p','验收凭证：'+t.evidenceId));root.append(card);
  }
  if(!root.childElementCount)root.append(node('p',b.tasks.length?'没有符合筛选条件的任务':'暂无任务。请先与 Leader 沟通项目目标。'));
@@ -365,7 +371,7 @@ function renderOverview(b){
  const name=id=>b.members.find(m=>m.id===id)?.name??'未分配';
  const title=t=>t.title+' · '+name(t.memberId??b.members.find(m=>m.task_id===t.id)?.id)+' · '+(taskLabels[t.state]??t.state);
  render('#overviewPeople',b.members,m=>m.name+' · '+(memberState[m.state]??'未知')+' · '+(b.tasks.find(t=>t.id===m.task_id)?.title??'暂无当前任务'));
- render('#overviewActive',b.tasks.filter(t=>['ready','assigned','running','review'].includes(t.state)),title);
+ render('#overviewActive',b.tasks.filter(t=>t.executionHold!==true&&['ready','assigned','running','review'].includes(t.state)),title);
  render('#overviewDone',[...b.tasks.filter(t=>t.state==='completed').sort((a,b)=>(b.updated_at??0)-(a.updated_at??0)).slice(0,8)],title);
  renderTeamActivity(b);
  behaviorUI.renderRecent(b.recentBehavior);
@@ -433,7 +439,7 @@ function renderProductRequests(b,root=$('#productRequests')){
   }
   if(r.proposal)card.append(node('strong','Leader 方案'),node('p',r.proposal));
   const progress=b.productProgress?.find(p=>p.requestId===r.id&&p.revision===r.revision);
-  if(progress&&r.state==='approved'){const labels={no_task_plan:'无任务计划',activation_pending:'等待任务创建',tasks_completed:'关联任务已完成（不代表已部署）',attention_required:'需要处理阻塞或取消任务',in_progress:'执行中'};card.append(node('strong',labels[progress.state]??progress.state),node('p','完成 '+progress.counts.completed+' / '+progress.planned+' · 审查 '+progress.counts.review+' · 阻塞 '+progress.counts.blocked));for(const t of progress.tasks)card.append(node('small',t.title+' · '+t.state+(t.evidenceId?' · 验收证据 '+t.evidenceId:'')));}
+  if(progress&&r.state==='approved'){const labels={execution_on_hold:'已生成任务，等待开工',awaiting_dispatch:'已开放调度，等待首项任务开始',no_task_plan:'无可执行任务',activation_pending:'等待任务创建',tasks_completed:'关联任务已完成（不代表已部署）',attention_required:'需要处理阻塞或取消任务',in_progress:'执行中'};card.append(node('strong',labels[progress.state]??progress.state),node('p','完成 '+progress.counts.completed+' / '+progress.planned+' · 审查 '+progress.counts.review+' · 阻塞 '+progress.counts.blocked));for(const t of progress.tasks)card.append(node('small',t.title+' · '+t.state+(t.evidenceId?' · 验收证据 '+t.evidenceId:'')));}
   renderLeadDraftAction(card,r,b,{api,run,refresh});
   const report=b.productReports?.find(x=>x.request_id===r.id&&x.approved_revision===r.revision);
   if(report){const labels={submitted:'待最终验收',accepted:'已验收',revision_requested:'要求补充报告'};card.append(node('strong','交付报告 · '+labels[report.state]),node('p',report.summary));if(report.state==='submitted')for(const [label,approve] of [['确认验收',true],['要求补充报告',false]]){const btn=node('button',label);btn.onclick=()=>run(async()=>{await api('decideProductReport',{id:r.id,expectedRevision:report.revision,approve});await refresh();});card.append(btn);}}
