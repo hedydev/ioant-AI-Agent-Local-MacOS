@@ -245,6 +245,46 @@ test('blocked configuration will not send, and ambiguous stale invite never writ
  assert.deepEqual([r.state,r.outcome],['settled','stale_plan']);
  assert.deepEqual((await f.service().readPlanRoom(scope,f.at)).feedback,[]);
 });
+test('formal work chat asks Lead to review only their assignments and does not finalize or dispatch',async t=>{
+ let sent,receipt,posts=0;
+ const f=fixture(t,{allowPlanInvitations:true,invitationTransport:{
+  ready:async()=>true,send:async s=>{sent=s;posts++;},inspect:async()=>receipt
+ }});
+ await f.ownerApprove();
+ const assigned=[...nodes,{...task('architecture','implementation','lead'),requiredRole:'lead'}];
+ await f.call(f.lead,'propose',{expectedVersion:0,nodes:assigned});
+ for(const [m,id] of [[f.alice,'logic'],[f.alice,'merge'],[f.bob,'ui']])await f.feedback(m,id);
+ const execute=createTeamOperator({service:f.service(),authorize:async(principal,request)=>principal.kind==='local-console'&&request.projectKey===scope});
+ const {server,token}=createConsoleServer({diagnostics:{record(){}}},{team:true,teamOperator:r=>execute({kind:'local-console'},r)});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const origin='http://127.0.0.1:'+server.address().port;
+ const post=async(action,params)=>{
+  const r=await fetch(origin+'/api/team/operator',{method:'POST',headers:{origin,'content-type':'application/json','x-console-token':token},
+   body:JSON.stringify({projectKey:scope,action,...params}),signal:AbortSignal.timeout(2500)});
+  assert.equal(r.status,200);
+  return r.json();
+ };
+ const before=await post('readPlanRoom',f.at);
+ assert.deepEqual(before.assignmentReview.filter(r=>r.state!=='accepted').map(r=>r.nodeId),['architecture']);
+ const args={...f.at,memberId:f.lead.id,version:1};
+ const invite=await post('sendPlanInvitation',args);
+ assert.equal(invite.state,'running');
+ assert.equal(sent.sessionKey,f.lead.session_key);
+ assert.match(sent.text,/"nodeId":"architecture"/);
+ assert.doesNotMatch(sent.text,/"nodeId":"(?:logic|ui|merge)"/);
+ assert.equal((await post('sendPlanInvitation',args)).invitationId,invite.invitationId);
+ assert.equal(posts,1);
+ receipt={...sent,verified:true,reply:JSON.stringify({invitationId:invite.invitationId,
+  feedback:[{nodeId:'architecture',decision:'accept',note:''}]})};
+ const verified=await post('reconcilePlanInvitation',{...args,invitationId:invite.invitationId});
+ assert.equal(verified.outcome,'imported');
+ const after=await post('readPlanRoom',f.at);
+ assert.equal(after.assignmentReview.every(r=>r.state==='accepted'),true);
+ assert.equal(after.state,'discussion');
+ assert.equal((await f.board()).tasks.length,0);
+ assert.equal((await f.board()).dispatches.length,0);
+});
 
 test('Lead in a bound provider conversation can create only the initial reviewed draft',async t=>{
  let sent,receipt,calls=0;

@@ -14,7 +14,8 @@ test('owner work IM shows participant discussion and sends to the exact visible 
  const group={requestId:'snake',requestRevision:3,version:2,title:'贪吃蛇'};
  const api=async(action,args)=>{
   if(action==='listPlanRooms')return [group];
-  if(action==='readPlanRoom')return {...group,state,participants:[{id:'a',name:'Dev A',role:'developer'}],
+  if(action==='readPlanRoom')return {...group,state,participants:[{id:'a',name:'Dev A',role:'developer'},{id:'c',name:'Lead C',role:'lead'}],
+   invitationsEnabled:true,invitations:[],assignedMemberIds:['a','c'],
    assignmentReview:[{name:'Dev A',title:'规则模块',state:'accepted'},{name:'Lead C',title:'架构设计',state:'awaiting_feedback'}],
    messages:[{sender:{id:'a',name:'Dev A',role:'developer'},body:'我来做规则 https://drive.google.com/file/d/Test_Screenshot_ID/view',at:3}],feedback:[{
     memberId:'a',nodeId:'logic',title:'规则模块',decision:'accept',updatedAt:4}]};
@@ -31,6 +32,7 @@ test('owner work IM shows participant discussion and sends to the exact visible 
  assert.match(allText(nodes.planRoomTimeline),/我来做规则[\s\S]*规则模块.*已接受/);
  assert.match(allText(nodes.planRoomTimeline),/Drive 文件[\s\S]*未核验访问/);
  assert.match(allText(nodes.planRoomInvitations),/分工确认 · 1\/2[\s\S]*Lead C · 架构设计：待确认分工/);
+ assert.match(allText(nodes.planRoomInvitations),/请 Lead 确认自己的分工/);
  nodes.planRoomDraft.value='确认接口再动工';
  await nodes.planRoomForm.onsubmit({preventDefault(){}});
  assert.equal(post.id,'snake');assert.equal(post.requestRevision,3);assert.equal(post.version,2);assert.equal(post.body,'确认接口再动工');

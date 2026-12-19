@@ -15,11 +15,11 @@ export function renderPlanInvitationActions(root,room,{api,refresh,status,active
  const current=new Map(room.invitations.map(l=>[l.memberId,l]));
  const reviewed=new Set(room.feedback.map(r=>r.memberId));
  const eligible=new Set(room.assignedMemberIds);
- const append=(name,request,invite)=>{
+ const append=(name,request,invite,isLead=false)=>{
   const row=el('p'), checking=['running','uncertain'].includes(invite?.state);
   row.append(el('span',name+' · '+(stateLabels[invite?.state]??'尚未邀请')+' '));
   if(checking||['reserved','cancelled',undefined].includes(invite?.state)&&room.state==='discussion'){
-   const button=el('button',checking?'核对回复':'请员工评估');
+   const button=el('button',checking?'核对回复':isLead?'请 Lead 确认自己的分工':'请员工评估');
    button.type='button';
    button.onclick=async()=>{
     if(!active()||button.disabled)return;
@@ -40,6 +40,6 @@ export function renderPlanInvitationActions(root,room,{api,refresh,status,active
  for(const m of room.participants){
   const old=current.get(m.id);
   if(!eligible.has(m.id)||!old&&(reviewed.has(m.id)||room.state!=='discussion'))continue;
-  append(m.name,{memberId:m.id,version:room.version},old);
+  append(m.name,{memberId:m.id,version:room.version},old,m.role==='lead');
  }
 }
