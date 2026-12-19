@@ -1,3 +1,4 @@
+import {renderTaskPlanReviews} from './team-plan-review-ui.js';
 import {createBehaviorView} from './team-behavior-ui.js';
 const $=s=>document.querySelector(s);
 let busy=false,board=null,boardProject=null;
@@ -282,8 +283,9 @@ function renderEmployeeChat(body,m){
 const taskLabels={ready:'待处理',assigned:'已分配',running:'进行中',review:'待验收',completed:'已完成',blocked:'阻塞',cancelled:'已取消'};
 $('#taskSearch').oninput=$('#taskState').onchange=()=>{if(board)renderTaskBoard(board);};
 function renderTaskBoard(b){
+ renderTaskPlanReviews($('#taskPlanReviews'),b);
  const pending=(b.productRequests??[]).filter(r=>['submitted','proposed','revision_requested','clarification_requested'].includes(r.state)).length;
- $('#taskIntakeStatus').textContent=pending?pending+' 条需求仍在 Leader 办公室等待方案或批准。方案批准后，任务才进入看板。':'这里只显示已建立的任务；需求与方案在 Leader 办公室。';
+ $('#taskIntakeStatus').textContent=pending?pending+' 条需求仍在 Leader 办公室等待方案或批准。需求确认后，Lead 才能发起分工讨论。':'工作计划与已创建的执行任务分开显示。';
 
  const metrics=$('#taskMetrics'),root=$('#tasks');metrics.replaceChildren();root.replaceChildren();
  for(const [label,states] of [['待处理',['ready','assigned']],['进行中',['running']],['待验收',['review']],['已完成',['completed']]]){

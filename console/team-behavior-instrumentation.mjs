@@ -3,6 +3,8 @@ export function createEmployeeBehaviorObserver(recordBehavior){
    openclaw_team_directory:'team.lookup',openclaw_team_my_relationships:'relationships.lookup',
    openclaw_team_message_send:'message.send',openclaw_team_message_inbox:'message.inbox',
    openclaw_team_message_ack:'message.ack',openclaw_team_staffing_request:'staffing.request',
+   openclaw_team_plan_read:'plan.read',openclaw_team_plan_propose:'plan.propose',
+   openclaw_team_plan_feedback:'plan.feedback',openclaw_team_plan_finalize:'plan.finalize',
    openclaw_team_product_requests:'leader.request.read',openclaw_team_propose_plan:'leader.proposal',
    openclaw_team_product_delivery_status:'leader.review',openclaw_team_submit_product_report:'leader.report'
   };

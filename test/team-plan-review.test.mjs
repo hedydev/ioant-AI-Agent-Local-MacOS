@@ -1,0 +1,111 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {validateTeamPlan} from '../console/team-plan-tree.mjs';
+import {openTeamService} from '../console/team-service.mjs';
+import {openTeamProductRequests} from '../console/team-product-requests.mjs';
+import {openTeamMembers} from '../console/team-members.mjs';
+
+const scope='snake';
+const task=(id,parentId,memberId,dependsOn=[])=>({id,parentId,memberId,dependsOn,kind:'task',
+ title:id,requiredRole:'developer',requirements:'Use the agreed module interface.',acceptance:['Fixture test passes']});
+const nodes=[
+ {id:'implementation',title:'Implementation',kind:'phase'},
+ {id:'modules',title:'Modules',kind:'group',parentId:'implementation'},
+ task('logic','modules','alice'),task('ui','modules','bob'),
+ {id:'integration',title:'Integration',kind:'phase'},task('merge','integration','alice',['logic','ui'])
+];
+test('keeps nested ownership separate from cross-phase prerequisites',()=>{
+ const out=validateTeamPlan(nodes);
+ assert.equal(out.find(n=>n.id==='merge').parentId,'integration');
+ assert.deepEqual(out.find(n=>n.id==='merge').dependsOn,['logic','ui']);
+ assert.equal(out.find(n=>n.id==='logic').parentId,'modules');
+});
+test('rejects structural cycles, executable containers, and cyclic or container dependencies',()=>{
+ assert.throws(()=>validateTeamPlan(nodes.map(n=>n.id==='modules'?{...n,parentId:'modules'}:n)),/plan_parent_cycle/);
+ assert.throws(()=>validateTeamPlan(nodes.map(n=>n.id==='integration'?{...n,memberId:'alice'}:n)),/plan_container_not_executable/);
+ assert.throws(()=>validateTeamPlan(nodes.map(n=>n.id==='merge'?{...n,dependsOn:['modules']}:n)),/invalid_plan_dependency/);
+ assert.throws(()=>validateTeamPlan(nodes.map(n=>n.id==='logic'?{...n,dependsOn:['merge']}:n)),/plan_dependency_cycle/);
+ assert.throws(()=>validateTeamPlan([...nodes,nodes[1]]),/duplicate_plan_node/);
+});
+function fixture(t){
+ const root=mkdtempSync(join(tmpdir(),'team-plan-'));
+ const dataRoot=join(root,'data'), workspaceRoot=join(root,'workspaces');
+ const denied=async()=>{throw Error('provider_disabled');};
+ const open=()=>openTeamService({dataRoot,workspaceRoot,providers:new Map(),
+  adapters:{policy:async p=>({authorized:p===scope,paused:true}),resolveSession:denied,resolveRepository:denied,
+   resolveBase:denied,acquireLeases:denied,verifyLeases:denied,buildContext:denied,health:async()=>[],
+   verifyTaskEvidence:denied,withSettlementLock:denied,verifyAcceptance:denied,revokeTaskAccess:denied}});
+ let service=open();
+ const members=openTeamMembers(join(dataRoot,'members.sqlite'));
+ const requests=openTeamProductRequests(join(dataRoot,'product-requests.sqlite'));
+ t.after(async()=>{await service.close();members.close();requests.close();rmSync(root,{recursive:true,force:true});});
+ const add=(id,role)=>{
+  members.create(scope,{name:id,role,provisionId:id});
+  return members.bind(scope,id,{sessionKey:id+'-session',expectedGeneration:0});
+ };
+ const lead=add('lead','lead'),alice=add('alice','developer'),bob=add('bob','developer'),eve=add('eve','developer');
+ const request=requests.create(scope,'Snake game');
+ const at={id:request.id,requestRevision:3};
+ const ownerApprove=async()=>{
+  requests.propose(scope,request.id,{expectedRevision:1,proposal:'Discuss a small Snake prototype'});
+  await service.decideProductRequest(scope,request.id,{expectedRevision:2,approve:true});
+ };
+ const context={route:{shared:false},binding:{projectKey:scope}};
+ const tools=m=>service.createBoundDevelopmentTools({identity:{projectKey:scope,memberId:m.id,sessionKey:m.session_key,generation:m.generation},
+  verifyBinding:async()=>true,authorizePath:async()=>false});
+ const call=(m,op,args,ctx=context)=>tools(m).call('openclaw_team_plan_'+op,{...at,...args},ctx);
+ const propose=(expectedVersion=0)=>call(lead,'propose',{expectedVersion,nodes});
+ const feedback=(m,nodeId,decision='accept',version=1,note='')=>call(m,'feedback',{nodeId,version,decision,note});
+ return {at,ownerApprove,call,propose,feedback,alice,bob,lead,eve,members,board:()=>service.board(scope),
+  restart:async()=>{await service.close();service=open();}};
+}
+test('bound production tools enforce owner approval, authorship, and a complete acceptance round',async t=>{
+ const f=fixture(t);
+ await assert.rejects(f.propose(),/approved_request_required/);
+ await f.ownerApprove();
+ await assert.rejects(f.call(f.alice,'propose',{expectedVersion:0,nodes}),/plan_access_denied/);
+ await assert.rejects(f.call(f.lead,'propose',{expectedVersion:0,nodes},{route:{shared:true},binding:{projectKey:scope}}),/plan_access_denied/);
+ await assert.rejects(f.call(f.lead,'propose',{expectedVersion:0,nodes},{route:{shared:false},binding:{projectKey:'other'}}),/plan_access_denied/);
+ assert.equal((await f.propose()).version,1);
+ await assert.rejects(f.call(f.eve,'read',{}),/plan_access_denied/);
+ await assert.rejects(f.feedback(f.alice,'ui'),/plan_feedback_not_assigned/);
+ await assert.rejects(f.call(f.alice,'feedback',{version:1,nodeId:'logic',decision:'accept',memberId:'bob'}),/invalid_plan_arguments/);
+ await assert.rejects(f.call(f.lead,'finalize',{version:1}),/plan_feedback_required/);
+ await f.feedback(f.alice,'logic','split',1,'Separate rules from state.');
+ assert.equal((await f.call(f.lead,'read',{})).feedback[0].note,'Separate rules from state.');
+ assert.deepEqual((await f.call(f.bob,'read',{})).feedback,[]);
+ assert.equal((await f.board()).taskPlanReviews[0].feedback[0].note,undefined);
+ await assert.rejects(f.call(f.lead,'finalize',{version:1}),/plan_feedback_required/);
+ const revised=nodes.map(n=>n.id==='logic'?{...n,requirements:'Separate rules from the state module.'}:n);
+ assert.equal((await f.call(f.lead,'propose',{expectedVersion:1,nodes:revised})).version,2);
+ await assert.rejects(f.feedback(f.alice,'logic'),/plan_version_conflict/);
+ await f.feedback(f.alice,'logic','accept',2);
+ await f.feedback(f.bob,'ui','accept',2);
+ await f.feedback(f.alice,'merge','accept',2);
+ const final=await f.call(f.lead,'finalize',{version:2});
+ assert.equal(final.state,'finalized');
+ await f.restart();
+ assert.equal((await f.call(f.lead,'read',{})).state,'finalized');
+ await assert.rejects(f.call(f.lead,'propose',{expectedVersion:2,nodes}),/plan_version_conflict/);
+ await assert.rejects(f.feedback(f.alice,'logic','blocked',2,'Late response'),/plan_version_conflict/);
+ const board=await f.board();
+ assert.equal(board.tasks.length,0);
+ assert.equal(board.dispatches.length,0);
+ assert.equal(board.taskPlanReviews[0].feedback.length,3);
+ assert.ok(board.recentBehavior.some(e=>e.toolName==='openclaw_team_plan_finalize'));
+});
+test('stop finalization when a member rebinds, even after all feedback',async t=>{
+ const f=fixture(t);
+ await f.ownerApprove();await f.propose();
+ await f.feedback(f.alice,'logic');await f.feedback(f.alice,'merge');await f.feedback(f.bob,'ui');
+ const next=f.members.bind(scope,'bob',{sessionKey:'new-bob-session',expectedGeneration:f.bob.generation});
+ await assert.rejects(f.call(f.lead,'finalize',{version:1}),/plan_assignee_changed/);
+ await assert.rejects(f.feedback(next,'ui'),/plan_feedback_not_assigned/);
+ await assert.rejects(f.feedback(f.bob,'ui'),/plan_access_denied/);
+ assert.equal((await f.propose(1)).version,2);
+ await f.feedback(next,'ui','accept',2);
+ await assert.rejects(f.call(f.lead,'finalize',{version:2}),/plan_feedback_required/);
+});
