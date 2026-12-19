@@ -15,7 +15,8 @@ const prepare=mode==='--prepare-local';
 const clearJobDraft=mode==='--clear-verified-lead-job-draft';
 const inspectLeadJobTab=mode==='--inspect-lead-job-tab'||clearJobDraft;
 const clearLeadDraft=mode==='--clear-verified-lead-draft';
-const recoverLead=mode==='--recover-lead-onboarding';
+const finalLeadRecovery=mode==='--submit-clean-lead-onboarding';
+const recoverLead=mode==='--recover-lead-onboarding'||finalLeadRecovery;
 const enroll=mode==='--initialize-existing'||recoverLead,reconcile=mode==='--reconcile-onboarding';
 const live=mode==='--open-isolated'||prepare||enroll||reconcile||clearLeadDraft||inspectLeadJobTab;
 const base={schema:3,project:'AI-Team-Lab',mode,readOnly:!prepare&&!enroll&&!reconcile&&!clearLeadDraft&&!clearJobDraft,messagesSent:enroll?null:0,
@@ -108,9 +109,15 @@ try{
    if(!result.liveMembershipVerified||result.registryVerified?.length!==3)throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
    if(enroll&&result.code!=='LAB_SESSIONS_VERIFIED')throw Error('LAB_ONBOARDING_TARGET_NOT_IDLE');
    const {initializeBoundLab}=await import('./ai-team-lab-onboard-existing.mjs');
+   if(finalLeadRecovery){
+    const {installFinalLeadDraftGuard}=await import('./ai-team-lab-final-lead-guard.mjs');
+    const {promptDigest}=await import(new URL('./provider-job-ledger.mjs',pathToFileURL(serverModule)).href);
+    await step('install_final_lead_send_guard',()=>installFinalLeadDraftGuard({identity:s,runtime:server.browserRuntime,promptDigest,
+     record:value=>{result.sameTabSendGate={...result.sameTabSendGate,...value};}}));
+   }
    result.messagesAttempted=0;
    result.onboardingInspection={};
-   const rows=await step('employee_onboarding',()=>initializeBoundLab({identity:s,client,allowSend:enroll,recoverLead,
+   const rows=await step('employee_onboarding',()=>initializeBoundLab({identity:s,client,allowSend:enroll,recoverLead,afterDraftCleanup:finalLeadRecovery,
     onRecovery:state=>{result.recoveryState=state;},
     selectChat:async e=>await selectVerifiedChat(e)&&inspectProviderActivity(await client.activeJob(s.accountId,e.conversationId))==='idle',
     authorizePost:async(id,send)=>{if(armedConversation)throw Error('LAB_ONBOARDING_POST_ALREADY_ARMED');armedConversation=id;

@@ -53,7 +53,7 @@ export async function checkLeadDraftInPage(projectId,conversationId,digest,findC
  return {state:route()&&after.input&&!after.ambiguous&&read(after.input).every(v=>!v)?'verified_qa_draft_cleared':'clear_unconfirmed'};
 }
 
-function verifiedLabLeadContext(identity){
+export function verifiedLabLeadContext(identity){
  const e=identity.employees.find(x=>x.actor==='C');
  if(e?.id!=='lab-lead'||e.generation!==1||identity.runtime.port!==38479)return {state:'scope_unverified'};
  const file=join(identity.runtime.dir,'provider-jobs.json'),s=lstatSync(file);
