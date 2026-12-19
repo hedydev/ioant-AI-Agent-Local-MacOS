@@ -15,9 +15,10 @@ const prepare=mode==='--prepare-local';
 const clearJobDraft=mode==='--clear-verified-lead-job-draft';
 const inspectLeadJobTab=mode==='--inspect-lead-job-tab'||clearJobDraft;
 const clearLeadDraft=mode==='--clear-verified-lead-draft';
+const benchmarkLead=mode==='--benchmark-enrollment-reads';
 const finalLeadRecovery=mode==='--submit-clean-lead-onboarding';
 const recoverLead=mode==='--recover-lead-onboarding'||finalLeadRecovery;
-const enroll=mode==='--initialize-existing'||recoverLead,reconcile=mode==='--reconcile-onboarding';
+const enroll=mode==='--initialize-existing'||recoverLead,reconcile=mode==='--reconcile-onboarding'||benchmarkLead;
 const live=mode==='--open-isolated'||prepare||enroll||reconcile||clearLeadDraft||inspectLeadJobTab;
 const base={schema:3,project:'AI-Team-Lab',mode,readOnly:!prepare&&!enroll&&!reconcile&&!clearLeadDraft&&!clearJobDraft,messagesSent:enroll?null:0,
  chatsCreated:0,automaticDispatchChanged:false,realDispatchReady:false};
@@ -117,8 +118,9 @@ try{
    }
    result.messagesAttempted=0;
    result.onboardingInspection={};
-   const rows=await step('employee_onboarding',()=>initializeBoundLab({identity:s,client,allowSend:enroll,recoverLead,afterDraftCleanup:finalLeadRecovery,
+   const rows=await step('employee_onboarding',()=>initializeBoundLab({identity:s,client,allowSend:enroll,recoverLead,benchmarkLead,afterDraftCleanup:finalLeadRecovery,
     onRecovery:state=>{result.recoveryState=state;},
+    onProofMetrics:metrics=>{result.projectProofMetrics=metrics;},
     selectChat:async e=>await selectVerifiedChat(e)&&inspectProviderActivity(await client.activeJob(s.accountId,e.conversationId))==='idle',
     authorizePost:async(id,send)=>{if(armedConversation)throw Error('LAB_ONBOARDING_POST_ALREADY_ARMED');armedConversation=id;
      try{return await send();}finally{armedConversation=null;}},
@@ -127,7 +129,7 @@ try{
     onStep:actor=>console.error('Lab '+actor+': verify onboarding acknowledgement.')}));
    result.onboardingResults=rows;
    Object.assign(result,readLocalLabReadiness(s));
-   result.code=recoverLead&&result.onboardingCurrent.includes('C')?'LAB_LEAD_ONBOARDING_VERIFIED':result.onboardingCurrent.length===3?'LAB_ONBOARDING_VERIFIED':'LAB_ONBOARDING_RECONCILIATION_REQUIRED';
+   result.code=benchmarkLead&&result.onboardingCurrent.includes('C')?'LAB_ENROLLMENT_READS_BENCHMARKED':recoverLead&&result.onboardingCurrent.includes('C')?'LAB_LEAD_ONBOARDING_VERIFIED':result.onboardingCurrent.length===3?'LAB_ONBOARDING_VERIFIED':'LAB_ONBOARDING_RECONCILIATION_REQUIRED';
   }
  }
 }catch(e){
@@ -144,4 +146,4 @@ try{
  renameSync(pending,join(dir,'latest.json'));
 }catch{result.receiptSaved=false;}
 console.log(JSON.stringify(result,null,2));
-if(!['LAB_LOCAL_ONLY','LAB_SESSIONS_VERIFIED','LAB_ONBOARDING_VERIFIED','LAB_LEAD_ONBOARDING_VERIFIED','LAB_LEAD_DRAFT_CHECKED','LAB_LEAD_DRAFT_PRESERVED','LAB_LEAD_JOB_TAB_CHECKED'].includes(result.code))process.exitCode=1;
+if(!['LAB_LOCAL_ONLY','LAB_SESSIONS_VERIFIED','LAB_ONBOARDING_VERIFIED','LAB_LEAD_ONBOARDING_VERIFIED','LAB_LEAD_DRAFT_CHECKED','LAB_LEAD_DRAFT_PRESERVED','LAB_LEAD_JOB_TAB_CHECKED','LAB_ENROLLMENT_READS_BENCHMARKED'].includes(result.code))process.exitCode=1;

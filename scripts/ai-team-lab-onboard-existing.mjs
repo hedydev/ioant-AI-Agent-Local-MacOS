@@ -2,6 +2,7 @@ import {join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {openTeamService} from '../console/team-service.mjs';
 import {createChatDockEnrollmentTransport} from '../console/team-chatdock-enrollment-transport.mjs';
+import {createLabProjectProofWindow} from './ai-team-lab-project-proof-window.mjs';
 import {scopedLeadRecovery} from './ai-team-lab-recover-lead.mjs';
 import {labKey,readLocalLabReadiness} from './ai-team-lab-mac-preflight.mjs';
 
@@ -25,9 +26,10 @@ export async function runExistingOnboarding(employees,{start,reconcile,onStep=()
  return rows;
 }
 
-export async function initializeBoundLab({identity,client,allowSend,selectChat,authorizePost,markAttempt,onStep,onInspection=()=>{},recoverLead=false,afterDraftCleanup=false,onRecovery=()=>{}}){
+export async function initializeBoundLab({identity,client,allowSend,selectChat,authorizePost,markAttempt,onStep,onInspection=()=>{},recoverLead=false,afterDraftCleanup=false,onRecovery=()=>{},onProofMetrics=()=>{},benchmarkLead=false}){
  const pins=new Map(identity.employees.map(e=>[e.id,e]));
  const local=readLocalLabReadiness(identity);
+ if(benchmarkLead&&(!local.onboardingCurrent.includes('C')||allowSend))throw Error('LAB_BENCHMARK_REQUIRES_EXISTING_C_RECEIPT');
  if(local.registryVerified.length!==3||local.onboardingIssues.some(e=>e.reason==='role_profile_missing'))throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
  const recovery=recoverLead?scopedLeadRecovery({identity,client,afterDraftCleanup,report:onRecovery}):null;
  const transport=createChatDockEnrollmentTransport({client:recovery?.client??client,inspectionOnly:!allowSend,...(recovery?{receiptRequestId:recovery.receiptRequestId}:{}),onInspection:({memberId,state})=>onInspection(pins.get(memberId).actor,state),scopes:[{projectKey:labKey,projectId:identity.providerProjectId,accountId:identity.accountId}]});
@@ -35,6 +37,13 @@ export async function initializeBoundLab({identity,client,allowSend,selectChat,a
   const e=pins.get(s.memberId);
   if(!e||s.projectKey!==labKey||e.generation!==s.generation||e.conversationId!==s.sessionKey)throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
   return e;
+ };
+ const sendVerified=async(e,s,stores)=>{
+  // Re-read project scope immediately before any write and after reconciliation begins.
+  proofs.invalidate();
+  try{return await authorizePost(e.conversationId,async()=>{
+   markAttempt();return transport.employeeOnboardingTransport.send(s,stores);
+  });}finally{proofs.invalidate();}
  };
  const deny=async()=>{throw Error('LAB_EXECUTION_DISABLED');};
  const service=openTeamService({dataRoot:identity.data,workspaceRoot:join(identity.data,'onboarding-inert-workspace'),providers:new Map(),
@@ -50,14 +59,12 @@ export async function initializeBoundLab({identity,client,allowSend,selectChat,a
      if(!allowSend||!await selectChat(e))throw Error('LAB_ONBOARDING_TARGET_NOT_IDLE');
      const m=stores.members.get(labKey,e.id);
      if(m.generation!==e.generation||m.session_key!==e.conversationId||m.state!=='idle'||m.task_id!==null)throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
-     return authorizePost(e.conversationId,async()=>{markAttempt();return transport.employeeOnboardingTransport.send(s,stores);});
+     return sendVerified(e,s,stores);
     },
     ...(recovery?{recoverUnsubmitted:async(s,stores)=>{
      const e=check(s);
      if(e.actor!=='C'||!await selectChat(e))throw Error('LAB_ONBOARDING_TARGET_NOT_IDLE');
-     return recovery.recover(s,()=>authorizePost(e.conversationId,async()=>{
-      markAttempt();return transport.employeeOnboardingTransport.send(s,stores);
-     }));
+     return recovery.recover(s,()=>sendVerified(e,s,stores));
     }}:{}),
     inspect(s,stores){check(s);return transport.employeeOnboardingTransport.inspect(s,stores);}
    }
@@ -76,8 +83,8 @@ export async function initializeBoundLab({identity,client,allowSend,selectChat,a
    }
    return [{actor:lead.actor,state:result.phase,ready:result.ready===true}];
   }
-  return await runExistingOnboarding(identity.employees,{allowSend,onStep,
+  return await runExistingOnboarding(benchmarkLead?identity.employees.filter(e=>e.actor==='C'):identity.employees,{allowSend,onStep,
    start:e=>service.initializeEmployeeChat(labKey,{memberId:e.id,chatId:e.conversationId,expectedGeneration:e.generation-1}),
    reconcile:e=>service.reconcileEmployeeInitialization(labKey,{memberId:e.id,generation:e.generation})});
- }finally{await service.close();}
+ }finally{onProofMetrics(proofs.metrics());await service.close();}
 }
