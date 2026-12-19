@@ -157,3 +157,20 @@ progress::-webkit-progress-value{background:var(--accent)}
 .employee-binding a,.employee-binding small{overflow-wrap:anywhere;min-width:0}
 @media (max-width:700px){.lobby-grid{grid-template-columns:minmax(0,1fr)}}
 .lab-preview-badge{width:fit-content;border:1px solid var(--line,#364153);border-radius:999px;padding:.35rem .75rem;font-size:.82rem;margin:0 0 1rem}
+
+.work-chat{display:grid;grid-template-columns:minmax(12rem,16rem) minmax(0,1fr);gap:1rem;align-items:start}
+.work-chat[hidden]{display:none}
+.work-chat aside,.work-chat-thread{border:1px solid var(--line,#364153);border-radius:14px;padding:1rem;min-width:0}
+#workChatPeople{display:grid;gap:.4rem}
+#workChatPeople button{text-align:left}
+#workChatPeople button[aria-pressed=true]{outline:2px solid var(--accent,#786bfa);outline-offset:-2px}
+#workChatMessages{display:flex;min-height:16rem;max-height:54vh;overflow:auto;flex-direction:column;gap:.65rem}
+.work-chat-bubble{max-width:82%;padding:.65rem .8rem;border:1px solid var(--line,#364153);border-radius:12px;overflow-wrap:anywhere;white-space:pre-wrap}
+.work-chat-bubble.owner{align-self:flex-end}
+.work-chat-bubble.employee{align-self:flex-start}
+.work-chat-bubble p{margin:.3rem 0 0}
+#workChatForm{display:grid;grid-template-columns:1fr auto;align-items:end;gap:.65rem;margin-top:.65rem}
+#workChatDraft{width:100%}
+@media(max-width:700px){.work-chat{grid-template-columns:minmax(0,1fr)}}
+
+.autonomous nav [hidden]{display:none}

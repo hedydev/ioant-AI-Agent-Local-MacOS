@@ -449,6 +449,57 @@ function renderLeader(b){
  renderProductRequests(b);
  const root=$('#leaderIdentity'),lead=b.members.find(m=>m.role==='lead');root.replaceChildren(employeeAvatar('lead'),node('strong',lead?.name??'尚未招聘 Leader'),node('small',lead?(memberState[lead.state]??lead.state):'请先组建项目团队'));
 }
+let chatMember=null,chatTimer,chatCycle=0,chatSending=false,chatSignature='',chatRosterSignature='',pendingDraft=null;
+const workEnabled=()=>document.body.classList.contains('lab-work-chat');
+const workMessages=$('#workChatMessages');
+function chooseWorkMember(id){chatMember=id;chatSignature='';$('#workChatDraft').value='';void refreshWorkChat();}
+async function refreshWorkChat(){
+ clearTimeout(chatTimer);
+ if(!workEnabled()||view()!=='work-chat'||!boardProject||boardProject!==picker.value)return;
+ const cycle=++chatCycle;
+ try{
+  const state=await api('labWorkChatList',chatMember?{memberId:chatMember}:{});
+  if(cycle!==chatCycle||view()!=='work-chat')return;
+  if(!chatMember&&state.members.length){chatMember=state.members[0].id;return void refreshWorkChat();}
+  const selected=state.members.find(m=>m.id===chatMember);
+  $('#workChatTitle').textContent=selected?selected.name+' · '+(memberRole(selected.role)):'暂无已绑定员工';
+  const rosterSignature=JSON.stringify([chatMember,state.members]);
+  if(rosterSignature!==chatRosterSignature){
+  chatRosterSignature=rosterSignature;
+  const list=$('#workChatPeople');list.replaceChildren();
+  for(const m of state.members){
+   const button=node('button',m.name+' · '+memberRole(m.role));
+   button.type='button';button.setAttribute('aria-pressed',String(m.id===chatMember));
+   button.onclick=()=>{if(m.id!==chatMember)chooseWorkMember(m.id);};list.append(button);
+  }
+  }
+  const signature=JSON.stringify(state.messages);
+  if(signature!==chatSignature){
+   chatSignature=signature;workMessages.replaceChildren();
+   for(const row of state.messages){
+    const bubble=(who,body,cls)=>{const b=node('article',undefined,'work-chat-bubble '+cls);b.append(node('strong',who),node('p',body));workMessages.append(b);};
+    bubble(row.from+' · 项目负责人',row.body,'owner');
+    if(row.reply)bubble(row.to+' · '+memberRole(row.role),row.reply,'employee');
+    else workMessages.append(node('small',({queued:state.busy?'等待投递':'投递未确认，请查终端，不要重发',sending:state.busy?'已开始投递，等待回复':'投递结果待核对，不要重发',not_sent:'未发送，请先检查终端',uncertain:'投递结果待核对，不要重发'})[row.state]??'等待状态确认'));
+   }
+   workMessages.scrollTop=workMessages.scrollHeight;
+  }
+  $('#workChatSend').disabled=!selected||state.busy||chatSending;
+  $('#workChatStatus').textContent=state.busy?'有一条消息正在处理…':'';
+ }catch(e){if(cycle===chatCycle){$('#workChatSend').disabled=true;$('#workChatStatus').textContent='读取工作聊天失败：'+e.message;}}
+ finally{if(cycle===chatCycle&&view()==='work-chat')chatTimer=setTimeout(refreshWorkChat,2200);}
+}
+function memberRole(role){return ({lead:'技术负责人',developer:'开发工程师',qa:'测试',devops:'运维'})[role]??role;}
+$('#workChatForm').onsubmit=async e=>{
+ e.preventDefault();if(chatSending||!chatMember||$('#workChatSend').disabled)return;
+ const box=$('#workChatDraft'),body=box.value.trim();
+ if(!body)return;
+ chatSending=true;$('#workChatSend').disabled=true;
+ if(pendingDraft?.memberId!==chatMember||pendingDraft?.body!==body)pendingDraft={memberId:chatMember,id:crypto.randomUUID(),body};
+ try{await api('labWorkChatSend',pendingDraft);box.value='';pendingDraft=null;}
+ catch(err){chatSending=false;$('#workChatSend').disabled=false;$('#workChatStatus').textContent='未确认发送：'+err.message;return;}
+ chatSending=false;await refreshWorkChat();
+};
 function renderTeamActivity(b){
  const name=id=>b.members.find(m=>m.id===id)?.name??'历史员工';
  const types={question:'提问',answer:'回复',update:'更新',notice:'通知',handoff:'交接'};
@@ -486,7 +537,11 @@ function renderMembers(b){
    renderEmployeeChat(body,m);
    $('#employeeDetail').showModal();
   };
-  const actions=node('div',undefined,'employee-actions');actions.append(detail);card.append(actions);root.append(card);
+  const actions=node('div',undefined,'employee-actions');actions.append(detail);
+  if(workEnabled()&&binding?.state==='bound'){
+   const chat=node('button','发消息');chat.onclick=()=>{chooseWorkMember(m.id);location.hash='work-chat';};actions.append(chat);
+  }
+card.append(actions);root.append(card);
  }
  if(!root.childElementCount)root.append(node('p','暂无员工，请招聘。'));
 }
@@ -593,6 +648,7 @@ function reflectPreview(){
 
 }
 function showView(){
+ const chatLink=$('[data-view="work-chat"]');if(chatLink)chatLink.hidden=!workEnabled();
  reflectPreview();
  const key=view(), home=key==='dashboard'
  for(const a of links){
@@ -602,7 +658,7 @@ function showView(){
  $('#viewTitle').textContent=links.find(a=>a.dataset.view===key).textContent
  $('#dashboardUpdated').hidden=$('#refreshDashboard').hidden=!['dashboard','projects'].includes(key)
  $('#refresh').hidden=globalView()||!picker.value
- const visible=key==='projects'?'dashboard':key
+ const visible=key==='projects'?'dashboard':key==='work-chat'&&!workEnabled()?'dashboard':key
  for(const section of panels)section.hidden=section.dataset.panel!==visible||(!globalView()&&(!board||boardProject!==picker.value))
  $('#dashboardMetrics').hidden=$('#dashboardAttention').hidden=!home
  if(home)$('#dashboardAttention').hidden=!$('#dashboardAttention').childElementCount
@@ -616,7 +672,7 @@ function showView(){
  $('#notice').textContent=note
 }
 function clearProject(){
- board=null;boardProject=null;hireCounts.clear();pendingHire=[];$('#hireDetails').close();$('#employeeDetail').close();
+ board=null;boardProject=null;chatMember=null;chatSignature='';chatRosterSignature='';clearTimeout(chatTimer);chatCycle++;hireCounts.clear();pendingHire=[];$('#hireDetails').close();$('#employeeDetail').close();
  for(const panel of panels.filter(p=>!['dashboard','talent'].includes(p.dataset.panel))){
   for(const el of panel.querySelectorAll('input,textarea'))el.value=el.id==='type'?'development':''
   for(const el of panel.querySelectorAll('select'))if(!['grantKind','taskState'].includes(el.id))el.replaceChildren();else if(el.id==='taskState')el.value=''
@@ -633,6 +689,7 @@ function choose(key,target){
 }
 function navigate(){
  showView()
+ if(view()==='work-chat')void refreshWorkChat();
  if(!ready||busy)return
  if(view()==='talent')run(refreshTalent,true)
  else if(globalView())renderProjects()
