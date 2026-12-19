@@ -24,11 +24,11 @@ export async function runExistingOnboarding(employees,{start,reconcile,onStep=()
  return rows;
 }
 
-export async function initializeBoundLab({identity,client,allowSend,selectChat,authorizePost,markAttempt,onStep}){
+export async function initializeBoundLab({identity,client,allowSend,selectChat,authorizePost,markAttempt,onStep,onInspection=()=>{}}){
  const pins=new Map(identity.employees.map(e=>[e.id,e]));
  const local=readLocalLabReadiness(identity);
  if(local.registryVerified.length!==3||local.onboardingIssues.some(e=>e.reason==='role_profile_missing'))throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
- const transport=createChatDockEnrollmentTransport({client,scopes:[{projectKey:labKey,projectId:identity.providerProjectId,accountId:identity.accountId}]});
+ const transport=createChatDockEnrollmentTransport({client,inspectionOnly:!allowSend,onInspection:({memberId,state})=>onInspection(pins.get(memberId).actor,state),scopes:[{projectKey:labKey,projectId:identity.providerProjectId,accountId:identity.accountId}]});
  const check=s=>{
   const e=pins.get(s.memberId);
   if(!e||s.projectKey!==labKey||e.generation!==s.generation||e.conversationId!==s.sessionKey)throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');

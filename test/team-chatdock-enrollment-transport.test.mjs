@@ -6,8 +6,8 @@ const id=n=>'aabbccdd-1111-4222-8333-'+String(n).padStart(12,'0');
 const config={projectKey:'lab',accountId:id(1),projectId:'g-p-'+'a'.repeat(32)};
 const session=id(2),operationId=id(3),digest='b'.repeat(64);
 const scope={projectKey:'lab',memberId:'employee',sessionKey:session,generation:1,operationId,digest};
-function fixture({wrong=false,wrongAck=false,verification=true,runtimeReady=true}={}){
- const posts=[];
+function fixture({wrong=false,wrongAck=false,verification=true,runtimeReady=true,inspectionOnly=false}={}){
+ const posts=[],inspections=[];
  const fetchImpl=async(url,opts)=>{
   const route=url.pathname.slice('/v1/provider/'.length),body=opts.body?JSON.parse(opts.body):null;
   assert.equal(url.hostname,'127.0.0.1');assert.equal(opts.redirect,'error');
@@ -28,9 +28,9 @@ function fixture({wrong=false,wrongAck=false,verification=true,runtimeReady=true
  const stores={members:{get:()=>member},chatRegistry:{get:()=>({member_id:member.id,generation:1}),
   verification:()=>verification?{account_id:config.accountId,generation:1}:null,
   listProjects:()=>[{project_key:config.projectKey,provider_project_id:config.projectId}]}};
- const client=createChatDockClient({token:'qa-fixture',fetchImpl,enrollmentWriteScopes:[config]});
- const bridge=createChatDockEnrollmentTransport({client,scopes:[config]});
- return {client,bridge,posts,stores,scope:{...scope,packet:{digest,employee:{projectKey:'lab',memberId:'employee',generation:1},roleGuide:{role:'qa'}}}};
+ const client=createChatDockClient({token:'qa-fixture',fetchImpl,...(inspectionOnly?{}:{enrollmentWriteScopes:[config]})});
+ const bridge=createChatDockEnrollmentTransport({client,scopes:[config],inspectionOnly,onInspection:e=>inspections.push(e.state)});
+ return {client,bridge,posts,inspections,stores,scope:{...scope,packet:{digest,employee:{projectKey:'lab',memberId:'employee',generation:1},roleGuide:{role:'qa'}}}};
 }
 test('only explicit configured scope can create; read-only clients still have no new POST methods',async()=>{
  const f=fixture();
@@ -59,5 +59,22 @@ test('missing creation capability and unverified registry prohibit writes',async
  const f=fixture({runtimeReady:false,verification:false});
  await assert.rejects(f.bridge.employeeChatCreator.createConversation({...config,requestId:operationId,text:'x'}),/create_denied/);
  await assert.rejects(f.bridge.employeeOnboardingTransport.send(f.scope,f.stores),/send_denied/);
+ assert.equal(f.posts.length,0);
+});
+
+test('reconciliation can verify a receipt with the real GET-only client and cannot send',async()=>{
+ const f=fixture({inspectionOnly:true});
+ assert.equal(f.client.postEnrollmentMessage,undefined);
+ assert.equal((await f.bridge.employeeOnboardingTransport.inspect(scope,f.stores)).acknowledged,true);
+ await assert.rejects(f.bridge.employeeOnboardingTransport.send(f.scope,f.stores),/send_denied/);
+ assert.equal(await f.bridge.employeeChatCreator.authorize({project_key:'lab'}),false);
+ await assert.rejects(f.bridge.employeeChatCreator.createConversation(config),/create_denied/);
+ assert.deepEqual(f.inspections,['acknowledgement_verified']);
+ assert.equal(f.posts.length,0);
+});
+test('reconciliation reports an ACK mismatch without accepting or leaking the reply',async()=>{
+ const f=fixture({inspectionOnly:true,wrongAck:true});
+ assert.equal(await f.bridge.employeeOnboardingTransport.inspect(scope,f.stores),null);
+ assert.deepEqual(f.inspections,['acknowledgement_mismatch']);
  assert.equal(f.posts.length,0);
 });

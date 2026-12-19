@@ -12,8 +12,9 @@ export function onboardingMarkerMatches(reply,marker){
  return wrapped?.[1].trim()===marker;
 }
 
-export function createChatDockEnrollmentTransport({client,scopes}={}){
- if(typeof client?.createEnrollmentConversation!=='function'||typeof client?.postEnrollmentMessage!=='function'||
+export function createChatDockEnrollmentTransport({client,scopes,inspectionOnly=false,onInspection=()=>{}}={}){
+ if(typeof client?.jobByRequest!=='function'||typeof onInspection!=='function'||
+  (!inspectionOnly&&(typeof client.createEnrollmentConversation!=='function'||typeof client.postEnrollmentMessage!=='function'))||
   !Array.isArray(scopes)||!scopes.length||!scopes.every(safeConfig))throw Error('chatdock_enrollment_not_configured');
  const byProject=new Map(scopes.map(s=>[s.projectKey,Object.freeze({...s})]));
  const pairs=new Map(scopes.map(s=>[s.accountId+'|'+s.projectId,s.projectKey]));
@@ -59,10 +60,12 @@ export function createChatDockEnrollmentTransport({client,scopes}={}){
  return {
   employeeChatCreator:{
    async authorize(s){
+    if(inspectionOnly)return false;
     const p=byProject.get(s.project_key);
     return !!p&&p.accountId===s.account_id&&p.projectId===s.project_id&&await ready(p,true)===true;
    },
    async createConversation(s){
+    requireMatch(!inspectionOnly,'chatdock_enrollment_create_denied');
     const p=byProject.get(pairs.get(s.accountId+'|'+s.projectId));
     requireMatch(p&&await ready(p,true)===true,'chatdock_enrollment_create_denied');
     return client.createEnrollmentConversation(s);
@@ -75,6 +78,7 @@ export function createChatDockEnrollmentTransport({client,scopes}={}){
   },
   employeeOnboardingTransport:{
    async send(s,stores){
+    requireMatch(!inspectionOnly,'chatdock_enrollment_send_denied');
     validatePacket(s);
     const config=await proof(s,stores);
     requireMatch(config&&await ready(config)===true&&eligiblePath(s,stores)===config,'chatdock_enrollment_send_denied');
@@ -85,10 +89,24 @@ export function createChatDockEnrollmentTransport({client,scopes}={}){
    async inspect(s,stores){
     validatePacket(s);
     const config=await proof(s,stores);
-    if(!config)return null;
-    const data=await client.jobByRequest(config.accountId,s.operationId);
+    const report=state=>onInspection({memberId:s.memberId,state});
+    if(!config){report('scope_unverified');return null;}
+    let data;
+    try{data=await client.jobByRequest(config.accountId,s.operationId);}
+    catch(error){report(error?.message==='chatdock_http_404'?'job_missing':'job_read_failed');return null;}
+    const j=data?.job;
+    if(!j){report('job_missing');return null;}
+    if(j.accountId!==config.accountId||j.projectId!==config.projectId||j.requestId!==s.operationId||
+       j.conversationId!==s.sessionKey||j.projectVerified!==true){report('job_scope_unverified');return null;}
     const evidence=inspectProviderJob(data,{...config,requestId:s.operationId,conversationId:s.sessionKey});
-    if(!evidence.completed||!onboardingMarkerMatches(data.job?.assistantText,marker(s))||eligiblePath(s,stores)!==config)return null;
+    if(!evidence.completed){
+     report(j.status==='error'&&j.submissionAttempted===false&&j.submitted===false&&!j.userMessageId
+      ?'not_submitted':evidence.state==='busy'?'in_progress':evidence.state==='uncertain'?'submission_unknown':'completion_unverified');
+     return null;
+    }
+    if(!onboardingMarkerMatches(j.assistantText,marker(s))){report('acknowledgement_mismatch');return null;}
+    if(eligiblePath(s,stores)!==config){report('scope_unverified');return null;}
+    report('acknowledgement_verified');
     return {...target(s),operationId:s.operationId,digest:s.digest,verified:true,completed:true,acknowledged:true};
    }
   }

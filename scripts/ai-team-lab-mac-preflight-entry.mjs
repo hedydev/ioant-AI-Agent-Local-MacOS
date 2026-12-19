@@ -90,11 +90,13 @@ try{
    if(enroll&&result.code!=='LAB_SESSIONS_VERIFIED')throw Error('LAB_ONBOARDING_TARGET_NOT_IDLE');
    const {initializeBoundLab}=await import('./ai-team-lab-onboard-existing.mjs');
    result.messagesAttempted=0;
+   result.onboardingInspection={};
    const rows=await step('employee_onboarding',()=>initializeBoundLab({identity:s,client,allowSend:enroll,
     selectChat:async e=>await selectVerifiedChat(e)&&inspectProviderActivity(await client.activeJob(s.accountId,e.conversationId))==='idle',
     authorizePost:async(id,send)=>{if(armedConversation)throw Error('LAB_ONBOARDING_POST_ALREADY_ARMED');armedConversation=id;
      try{return await send();}finally{armedConversation=null;}},
     markAttempt:()=>{result.messagesAttempted++;},
+    onInspection:(actor,inspection)=>{result.onboardingInspection[actor]=inspection;},
     onStep:actor=>console.error('Lab '+actor+': verify onboarding acknowledgement.')}));
    result.onboardingResults=rows;
    Object.assign(result,readLocalLabReadiness(s));
