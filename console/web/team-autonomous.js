@@ -533,6 +533,27 @@ function theme(value){
 theme(localStorage.teamTheme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))
 $('#theme').onclick=()=>theme(localStorage.teamTheme=document.body.dataset.theme==='dark'?'light':'dark')
 $('#refreshDashboard').prepend(navIcon('refresh'))
+let labPoll,labStateKnown=false;
+const hasLabWorkflow=()=>document.body.classList.contains('lab-workflow-preview');
+async function refreshLabWorkflow(){
+ if(!hasLabWorkflow()||view()!=='leader')return;
+ const btn=$('#labWorkflowStart'),status=$('#labWorkflowStatus');
+ try{
+  const r=await api('labWorkflowStatus');
+  labStateKnown=true;
+  const labels={ready:'尚未发送',running:'执行中',passed:'已通过',stopped:'已停止，请查看终端或回执'};
+  status.textContent=(labels[r.state]??'状态未知')+(r.stages?.length?' · '+r.stages.map(s=>s.actor+': '+s.stage+' '+(s.status==='completed'?'完成':'待确认')).join(' / '):'')+
+   (r.testsTotal?' · 测试 '+r.testsPassed+'/'+r.testsTotal:'')+(r.stopCode?' · '+r.stopCode:'');
+  btn.disabled=r.state!=='ready';
+  clearTimeout(labPoll);if(r.state==='running')labPoll=setTimeout(refreshLabWorkflow,1800);
+ }catch(e){btn.disabled=true;status.textContent='无法读取测试状态：'+e.message;}
+}
+$('#labWorkflowStart').onclick=async()=>{
+ if(!hasLabWorkflow())return;
+ $('#labWorkflowStart').disabled=true;
+ try{await api('labWorkflowStart');await refreshLabWorkflow();}
+ catch(e){$('#labWorkflowStatus').textContent='未启动：'+e.message;}
+};
 function reflectPreview(){
  if(!document.body.classList.contains('lab-preview'))return;
  for(const selector of ['#submitProductRequest','#openHire','#start','#stop','#tick','#approveStaffing','#rejectStaffing','#saveProfile','#saveGrant','#newTalent','#registerSkill','#approveSkill','#bindMember','#registerType','#registerRole']){
@@ -541,6 +562,8 @@ function reflectPreview(){
 }
 function showView(){
  reflectPreview();
+ $('#labWorkflowControls').hidden=!hasLabWorkflow();
+ if(hasLabWorkflow()&&view()==='leader'&&!labStateKnown&&!busy&&boardProject===picker.value)void refreshLabWorkflow();
  const key=view(), home=key==='dashboard'
  for(const a of links){
   if(a.dataset.view===key)a.setAttribute('aria-current','page')
@@ -563,7 +586,7 @@ function showView(){
  $('#notice').textContent=note
 }
 function clearProject(){
- board=null;boardProject=null;hireCounts.clear();pendingHire=[];$('#hireDetails').close();$('#employeeDetail').close();
+ board=null;boardProject=null;labStateKnown=false;clearTimeout(labPoll);hireCounts.clear();pendingHire=[];$('#hireDetails').close();$('#employeeDetail').close();
  for(const panel of panels.filter(p=>!['dashboard','talent'].includes(p.dataset.panel))){
   for(const el of panel.querySelectorAll('input,textarea'))el.value=el.id==='type'?'development':''
   for(const el of panel.querySelectorAll('select'))if(!['grantKind','taskState'].includes(el.id))el.replaceChildren();else if(el.id==='taskState')el.value=''
@@ -579,6 +602,7 @@ function choose(key,target){
  else navigate()
 }
 function navigate(){
+ if(hasLabWorkflow()&&view()==='leader')labStateKnown=false;
  showView()
  if(!ready||busy)return
  if(view()==='talent')run(refreshTalent,true)
