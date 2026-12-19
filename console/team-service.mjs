@@ -367,6 +367,20 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async tick(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return runtime.tick(projectKey);},
    async start(projectKey){ensure();const p=await adapters.policy(projectKey);ensure();if(p?.authorized!==true)throw new Error('project_not_authorized');if(runtime.start(projectKey))active.add(projectKey);},
    async stop(projectKey){ensure();await runtime.stop(projectKey);active.delete(projectKey);},
+   async listPlanRooms(projectKey){
+    ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
+    const requests=new Map(productRequests.list(projectKey).map(r=>[r.id,r]));
+    return planReview.list(projectKey).map(({requestId,requestRevision,version,state})=>({requestId,requestRevision,version,state,
+     title:requests.get(requestId)?.body.trim().slice(0,90)??'已确认需求'}));
+   },
+   async readPlanRoom(projectKey,args){
+    ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
+    return planReview.ownerRoomRead(projectKey,args);
+   },
+   async postPlanRoom(projectKey,args){
+    ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
+    return planReview.ownerRoomPost(projectKey,args);
+   },
    async listBehavior(projectKey,filters){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
     return behavior.list(projectKey,filters);

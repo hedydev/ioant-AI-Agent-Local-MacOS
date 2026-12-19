@@ -56,12 +56,20 @@
    </section>
    <section data-panel="talent" hidden><div class="projects-head"><h2>人力资源中心</h2><button id="newTalent">＋ 新建职业</button></div><div class="team-tabs" role="group" aria-label="人才分类"><button id="talentRoleTab" aria-pressed="true">职业人才库</button><button id="talentTeamTab" aria-pressed="false">团队模板</button></div><div id="talentRolePanel"><p>职业模板可被多个项目使用，招聘后员工归属当前项目。</p><p id="talentStatus" role="status"></p><div id="talentCards" class="talent-grid"></div></div><div id="talentTeamPanel" hidden><p>可复用的团队人员构成及默认汇报关系。</p><p id="teamTemplateStatus" role="status"></p><div id="teamTemplateCards" class="talent-grid"></div></div></section>
    <section data-panel="work-chat" class="work-chat" hidden>
-    <aside><h2>工作聊天</h2><div id="workChatPeople"></div><p class="legacy-leader-link"><a href="#leader">Leader 办公室与方案 →</a></p></aside>
-    <section class="work-chat-thread"><h2 id="workChatTitle">选择一位员工</h2>
+    <aside><h2>工作聊天</h2><div id="workChatPeople"></div><div id="planRoomContacts" aria-label="分工讨论群"></div><p class="legacy-leader-link"><a href="#leader">Leader 办公室与方案 →</a></p></aside>
+    <section class="work-chat-thread" id="workDirectThread"><h2 id="workChatTitle">选择一位员工</h2>
      <div id="workChatMessages" role="log" aria-live="polite"></div><div id="workChatCards"></div>
      <form id="workChatForm"><label>消息 <textarea id="workChatDraft" maxlength="4000" rows="2" placeholder="写消息…"></textarea></label>
       <button id="workChatSend" type="submit" disabled>发送</button></form>
      <p id="workChatStatus" role="status"></p>
+    </section>
+    <section class="work-chat-thread" id="planRoomThread" hidden>
+     <h2 id="planRoomTitle"></h2>
+     <p id="planRoomMembers"></p>
+     <div id="planRoomTimeline" role="log" aria-live="polite" tabindex="0"></div>
+     <form id="planRoomForm"><label>群消息 <textarea id="planRoomDraft" maxlength="4000" rows="2" placeholder="在分工群里留言…"></textarea></label>
+      <button id="planRoomSend" type="submit" disabled>发到群里</button></form>
+     <p id="planRoomStatus" role="status"></p>
     </section>
    </section>
    <section data-panel="approvals" hidden><div class="projects-head"><h2>项目审批</h2><button id="refreshApprovals" type="button">刷新</button></div>

@@ -1,0 +1,90 @@
+const labels={accept:'已接受',split:'建议拆分',blocked:'有阻塞',unavailable:'暂无档期'};
+const $=id=>document.getElementById(id);
+const el=(tag,text,cls)=>{
+ const node=document.createElement(tag);
+ if(text!==undefined)node.textContent=text;
+ if(cls)node.className=cls;
+ return node;
+};
+
+export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel}){
+ const contacts=$('planRoomContacts'),panel=$('planRoomThread'),directPanel=$('workDirectThread'),
+  log=$('planRoomTimeline'),form=$('planRoomForm'),box=$('planRoomDraft'),send=$('planRoomSend'),status=$('planRoomStatus');
+ let current=null, timer, cycle=0, signature='', roster='', pending=null, inFlight=false, visible=null;
+ const key=r=>r.requestId+':'+r.requestRevision;
+ const mode=()=>{panel.hidden=!current&&directEnabled();directPanel.hidden=!!current||!directEnabled();};
+ function select(id){
+  if(current!==id){current=id;visible=null;signature='';box.value='';status.textContent='';pending=null;send.disabled=true;}
+  mode();tick();
+ }
+ async function tick(){
+  clearTimeout(timer);
+  if(!active())return;
+  const seq=++cycle;
+  try{
+   const rooms=await api('listPlanRooms');
+   if(seq!==cycle||!active())return;
+   if(!directEnabled()&&!current&&rooms.length)current=key(rooms[0]);
+   mode();
+   const card=rooms.find(g=>key(g)===current);
+   const nextRoster=JSON.stringify([current,rooms]);
+   if(roster!==nextRoster){
+    roster=nextRoster;contacts.replaceChildren();
+    if(rooms.length)contacts.append(el('h3','分工群'));
+    for(const room of rooms){
+     const button=el('button','分工群 · '+room.title,'im-contact');
+     button.type='button';button.setAttribute('aria-pressed',String(current===key(room)));
+     button.onclick=()=>select(key(room));contacts.append(button);
+    }
+   }
+   if(!card){
+    visible=null;$('planRoomTitle').textContent='分工群';
+    $('planRoomMembers').textContent='暂无讨论。Lead 对已确认需求提出分工后，群会出现在这里。';
+    form.hidden=true;log.replaceChildren();signature='';return;
+   }
+   const room=await api('readPlanRoom',{id:card.requestId,requestRevision:card.requestRevision});
+   if(seq!==cycle||!active()||current!==key(card))return;
+   visible=room;form.hidden=room.state!=='discussion';
+   $('planRoomTitle').textContent=card.title+' · 分工群 · 第 '+room.version+' 版';
+   $('planRoomMembers').textContent=['项目负责人',...room.participants.map(m=>m.name+'（'+roleLabel(m.role)+'）')].join('、');
+   send.disabled=inFlight||form.hidden;
+   const text=JSON.stringify(room);
+   if(signature!==text){
+    const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<40;
+    const previous=signature;signature=text;log.replaceChildren();
+    const b=getBoard();
+    const names=new Map((b?.members??[]).map(m=>[m.id,m.name]));
+    const records=[...room.messages.map(m=>({...m,kind:'chat'})),...room.feedback.map(f=>({...f,at:f.updatedAt,kind:'feedback'}))];
+    records.sort((a,b)=>a.at-b.at);
+    for(const r of records){
+     const bubble=el('article',undefined,'work-chat-bubble '+(r.sender?.role==='owner'?'owner':'employee'));
+     const who=r.sender?.name??names.get(r.memberId)??'历史成员';
+     const text=r.kind==='feedback'?'任务「'+(r.title??r.nodeId)+'」：'+(labels[r.decision]??r.decision):r.body;
+     const time=el('small',new Date(r.at).toLocaleString());
+     bubble.append(el('strong',who+(r.sender?.role&&r.sender.role!=='owner'?' · '+roleLabel(r.sender.role):'')),el('p',text),time);log.append(bubble);
+    }
+    if(!records.length)log.append(el('p','分工讨论已开始。成员可留言，或回填本人任务的决定。'));
+    if(atBottom||!previous)log.scrollTop=log.scrollHeight;
+   }
+  }catch(e){
+   if(seq===cycle&&active()&&current){visible=null;status.textContent='暂时无法读取分工群：'+e.message;send.disabled=true;}
+  }finally{if(seq===cycle&&active())timer=setTimeout(tick,3000);}
+ }
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const room=visible,body=box.value.trim();
+  if(!active()||!current||!room||!body||inFlight||send.disabled)return;
+  if(!pending||pending.id!==room.requestId||pending.requestRevision!==room.requestRevision||pending.version!==room.version||pending.body!==body)
+   pending={id:room.requestId,requestRevision:room.requestRevision,version:room.version,messageId:crypto.randomUUID(),body};
+  const submitted=pending;
+  const selection=current;inFlight=true;send.disabled=true;status.textContent='';
+  try{await api('postPlanRoom',submitted);
+   if(current===selection&&pending===submitted){if(box.value.trim()===body)box.value='';pending=null;}
+  }catch(e){if(current===selection&&pending===submitted)status.textContent=e.message==='plan_version_conflict'?
+   '计划版本已更新。请先核对新分工，再决定是否发送。':'发送未确认：'+e.message;
+  }finally{inFlight=false;tick();}
+ };
+ return {tick,selected:()=>current!==null,direct:()=>select(null),reset(){
+  ++cycle;clearTimeout(timer);current=null;visible=null;pending=null;roster='';signature='';send.disabled=true;mode();
+ }};
+}

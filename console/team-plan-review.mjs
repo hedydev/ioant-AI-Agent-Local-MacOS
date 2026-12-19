@@ -1,4 +1,5 @@
 import {DatabaseSync} from 'node:sqlite';
+import {createTeamPlanRoom} from './team-plan-room.mjs';
 import {planKey,validateTeamPlan} from './team-plan-tree.mjs';
 
 // Planning only: no task creation, provider job or execution grant.
@@ -13,6 +14,7 @@ export function openTeamPlanReview(file,{requests,members}){
   project TEXT NOT NULL,request TEXT NOT NULL,request_revision INTEGER NOT NULL,
   version INTEGER NOT NULL,node TEXT NOT NULL,data TEXT NOT NULL,
   PRIMARY KEY(project,request,request_revision,version,node));`);
+ const rooms=createTeamPlanRoom(db);
  const approved=(p,id,revision)=>{
   if(!planKey(p)||!planKey(id)||!Number.isSafeInteger(revision)||revision<1)throw Error('invalid_plan_scope');
   const row=requests.get(p,id);
@@ -42,6 +44,28 @@ export function openTeamPlanReview(file,{requests,members}){
   if(!plan||plan.version!==version||plan.state!=='discussion')throw Error('plan_version_conflict');
   return plan;
  };
+ const participant=(plan,m)=>m.role==='lead'||plan?.nodes.some(n=>n.memberId===m.id&&n.generation===m.generation&&n.requiredRole===m.role);
+ const currentRoom=(p,id,rev)=>{
+  approved(p,id,rev);
+  const plan=current(p,id,rev);
+  if(!plan)throw Error('plan_room_not_found');
+  return plan;
+ };
+ const roomView=(p,plan)=>{
+  const decisions=reviews(p,plan.requestId,plan.requestRevision,plan.version);
+  const participants=new Map();
+  const lead=members.list(p).find(m=>m.role==='lead'&&active(m));
+  if(lead)participants.set(lead.id,{id:lead.id,name:lead.name,role:lead.role,generation:lead.generation});
+  for(const n of plan.nodes.filter(n=>n.kind==='task')){
+   const m=projectMember(p,n.memberId);
+   if(active(m)&&m.generation===n.generation&&m.role===n.requiredRole)
+    participants.set(m.id,{id:m.id,name:m.name,role:m.role,generation:m.generation});
+  }
+  const titles=new Map(plan.nodes.map(n=>[n.id,n.title]));
+  const feedback=decisions.map(({note,...entry})=>({...entry,title:titles.get(entry.nodeId)}));
+  return {requestId:plan.requestId,requestRevision:plan.requestRevision,version:plan.version,state:plan.state,
+   participants:[...participants.values()],messages:rooms.read(p,plan),feedback};
+ };
  const read=(p,plan,member)=>{
   if(!plan)return null;
   const feedback=reviews(p,plan.requestId,plan.requestRevision,plan.version);
@@ -65,7 +89,7 @@ export function openTeamPlanReview(file,{requests,members}){
    approved(p,id,requestRevision);
    const m=author(p,actor);
    const plan=current(p,id,requestRevision);
-   if(m.role!=='lead'&&!plan?.nodes.some(n=>n.memberId===m.id&&n.generation===m.generation))throw Error('plan_access_denied');
+   if(!participant(plan,m))throw Error('plan_access_denied');
    return read(p,plan,m);
   },
   feedback(p,{id,requestRevision,version,nodeId,decision,note=''},actor){
@@ -80,6 +104,31 @@ export function openTeamPlanReview(file,{requests,members}){
     const value={nodeId,memberId:m.id,generation:m.generation,decision,note:note.trim(),updatedAt:Date.now()};
     db.prepare('INSERT INTO team_plan_feedback VALUES (?,?,?,?,?,?) ON CONFLICT DO UPDATE SET data=excluded.data').run(p,id,requestRevision,version,nodeId,JSON.stringify(value));
     return value;
+   });
+  },
+  roomRead(p,{id,requestRevision},actor){
+   const plan=currentRoom(p,id,requestRevision);
+   const m=author(p,actor);
+   if(!participant(plan,m))throw Error('plan_access_denied');
+   return roomView(p,plan);
+  },
+  roomPost(p,args,actor){
+   return tx(()=>{
+    const plan=currentRoom(p,args.id,args.requestRevision);
+    const m=author(p,actor);
+    if(!participant(plan,m))throw Error('plan_access_denied');
+    if(plan.state!=='discussion'||args.version!==plan.version)throw Error('plan_version_conflict');
+    return rooms.post(p,plan,args,{id:m.id,name:m.name,role:m.role,generation:m.generation});
+   });
+  },
+  ownerRoomRead(p,{id,requestRevision}){
+   return roomView(p,currentRoom(p,id,requestRevision));
+  },
+  ownerRoomPost(p,args){
+   return tx(()=>{
+    const plan=currentRoom(p,args.id,args.requestRevision);
+    if(plan.state!=='discussion'||args.version!==plan.version)throw Error('plan_version_conflict');
+    return rooms.post(p,plan,args,{id:'operator',name:'项目负责人',role:'owner',generation:null});
    });
   },
   finalize(p,{id,requestRevision,version},actor){

@@ -6,6 +6,8 @@ import {join} from 'node:path';
 import {validateTeamPlan} from '../console/team-plan-tree.mjs';
 import {openTeamService} from '../console/team-service.mjs';
 import {openTeamProductRequests} from '../console/team-product-requests.mjs';
+import {createConsoleServer} from '../console/http-server.mjs';
+import {createTeamOperator} from '../console/team-operator.mjs';
 import {openTeamMembers} from '../console/team-members.mjs';
 
 const scope='snake';
@@ -59,7 +61,7 @@ function fixture(t){
  const call=(m,op,args,ctx=context)=>tools(m).call('openclaw_team_plan_'+op,{...at,...args},ctx);
  const propose=(expectedVersion=0)=>call(lead,'propose',{expectedVersion,nodes});
  const feedback=(m,nodeId,decision='accept',version=1,note='')=>call(m,'feedback',{nodeId,version,decision,note});
- return {at,ownerApprove,call,propose,feedback,alice,bob,lead,eve,members,board:()=>service.board(scope),
+ return {at,ownerApprove,call,propose,feedback,alice,bob,lead,eve,members,board:()=>service.board(scope),service:()=>service,
   restart:async()=>{await service.close();service=open();}};
 }
 test('bound production tools enforce owner approval, authorship, and a complete acceptance round',async t=>{
@@ -108,4 +110,58 @@ test('stop finalization when a member rebinds, even after all feedback',async t=
  assert.equal((await f.propose(1)).version,2);
  await f.feedback(next,'ui','accept',2);
  await assert.rejects(f.call(f.lead,'finalize',{version:2}),/plan_feedback_required/);
+});
+
+test('project IM owner endpoint and employee tools share a real durable group without dispatch',async t=>{
+ const f=fixture(t);
+ await f.ownerApprove();await f.propose();
+ const auth={kind:'owner'};
+ const execute=createTeamOperator({service:f.service(),authorize:async(p,{projectKey})=>p===auth&&projectKey===scope});
+ const denied=()=>execute({}, {action:'listPlanRooms',projectKey:scope});
+ await assert.rejects(denied(),/operator_access_denied/);
+ await assert.rejects(execute(auth,{action:'listPlanRooms',projectKey:'foreign'}),/operator_access_denied/);
+ const {server,token}=createConsoleServer({diagnostics:{record(){}}},{team:true,teamOperator:r=>execute(auth,r)});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const origin='http://127.0.0.1:'+server.address().port;
+ const http=(action,request={},authToken=token)=>fetch(origin+'/api/team/operator',{method:'POST',headers:{
+  origin,'x-console-token':authToken,'content-type':'application/json'
+ },body:JSON.stringify({action,projectKey:scope,...request})});
+ const send=async(action,args)=>{const r=await http(action,args);assert.equal(r.status,200);return r.json();};
+ const html=await fetch(origin+'/autonomous');
+ assert.match(await html.text(),/planRoomThread/);
+ const js=await fetch(origin+'/team-plan-room-ui.js');
+ assert.equal(js.status,200);assert.match(await js.text(),/createPlanRoomView/);
+ assert.equal((await http('listPlanRooms',{},'invalid')).status,403);
+ const rooms=await send('listPlanRooms');
+ assert.equal(rooms[0].requestId,f.at.id);
+ const scope1={...f.at,version:1};
+ const sent={...scope1,messageId:'owner-msg',body:'先约定接口，再并行做模块。'};
+ const post=await send('postPlanRoom',sent);
+ assert.equal(post.sender.role,'owner');
+ assert.deepEqual(await send('postPlanRoom',sent),post);
+ assert.notEqual((await http('postPlanRoom',{...sent,sender:{role:'lead'}})).status,200);
+ await assert.rejects(f.call(f.eve,'room_read',{}),/plan_access_denied/);
+ await assert.rejects(f.call(f.eve,'room_post',{version:1,messageId:'bad',body:'fake'}),/plan_access_denied/);
+ const a={version:1,messageId:'alice-msg',body:'我接受了（仅聊天，还未提交决定）'};
+ const row=await f.call(f.alice,'room_post',a);
+ assert.deepEqual(await f.call(f.alice,'room_post',a),row);
+ await assert.rejects(f.call(f.alice,'room_post',{...a,body:'changed'}),/plan_room_message_conflict/);
+ assert.equal((await f.call(f.bob,'room_read',{})).messages.length,2);
+ await assert.rejects(f.call(f.lead,'finalize',{version:1}),/plan_feedback_required/);
+ await f.feedback(f.alice,'logic','accept',1,'private feedback note');
+ const room=await send('readPlanRoom',f.at);
+ assert.equal(room.feedback[0].decision,'accept');assert.equal(room.feedback[0].note,undefined);
+ assert.equal(room.messages[1].sender.id,'alice');
+ await f.propose(1);
+ await assert.rejects(f.call(f.alice,'room_post',a),/plan_version_conflict/);
+ assert.deepEqual((await send('readPlanRoom',f.at)).messages,[]);
+ await f.feedback(f.alice,'logic','accept',2);
+ await f.feedback(f.alice,'merge','accept',2);
+ await f.feedback(f.bob,'ui','accept',2);
+ await f.call(f.lead,'finalize',{version:2});
+ assert.equal((await send('readPlanRoom',f.at)).state,'finalized');
+ assert.notEqual((await http('postPlanRoom',{...sent,version:2})).status,200);
+ const board=await f.board();
+ assert.equal(board.tasks.length,0);assert.equal(board.dispatches.length,0);
 });

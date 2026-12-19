@@ -1,3 +1,4 @@
+import {createPlanRoomView} from './team-plan-room-ui.js';
 import {renderTaskPlanReviews} from './team-plan-review-ui.js';
 import {createBehaviorView} from './team-behavior-ui.js';
 const $=s=>document.querySelector(s);
@@ -48,7 +49,7 @@ async function run(fn,quiet=false){
  if(!quiet){$('#status').dataset.state='loading';$('#status').textContent='正在加载…'}
  try{await fn();$('#status').dataset.state='ready';$('#status').textContent='';}
  catch(e){$('#status').dataset.state='error';$('#status').textContent=({team_service_not_connected:'团队服务尚未连接',team_operator_unavailable:'团队管理服务未启动',operator_access_denied:'当前环境未授权此操作'}[e.message]??e.message)+'；请核对状态后再操作。';}
- finally{busy=false;$('#project').disabled=false;buttons.forEach((b,i)=>b.disabled=previous[i]);if(board)renderHire(board);$('#newTalent').disabled=!talentAvailable;showView();}
+ finally{busy=false;$('#project').disabled=false;buttons.forEach((b,i)=>b.disabled=previous[i]);if(board)renderHire(board);$('#newTalent').disabled=!talentAvailable;showView();if(view()==='work-chat')planRoomUI.tick();}
 }
 $('#refresh').onclick=()=>run(async()=>{await refreshTalent();await refresh();});
 for(const action of ['start','stop','tick'])$('#'+action).onclick=()=>run(async()=>{await api(action);await refresh();});
@@ -496,10 +497,12 @@ function populateApprovals(b){
 $('#closeApproval').onclick=()=>$('#approvalDetails').close();
 $('#refreshApprovals').onclick=()=>run(refresh);
 const workMessages=$('#workChatMessages');
-function chooseWorkMember(id){chatMember=id;chatSignature='';$('#workChatDraft').value='';void refreshWorkChat();}
+const planRoomUI=createPlanRoomView({api,active:()=>view()==='work-chat'&&!!boardProject&&boardProject===picker.value,
+ getBoard:()=>board,directEnabled:workEnabled,roleLabel:memberRole});
+function chooseWorkMember(id){planRoomUI.direct();chatMember=id;chatSignature='';$('#workChatDraft').value='';void refreshWorkChat();}
 async function refreshWorkChat(){
  clearTimeout(chatTimer);
- if(!workEnabled()||view()!=='work-chat'||!boardProject||boardProject!==picker.value)return;
+ if(planRoomUI.selected()||!workEnabled()||view()!=='work-chat'||!boardProject||boardProject!==picker.value)return;
  const cycle=++chatCycle;
  try{
   const state=await api('labWorkChatList',chatMember?{memberId:chatMember}:{});
@@ -515,7 +518,7 @@ async function refreshWorkChat(){
    const button=node('button',undefined,'im-contact');
    const title=node('span');title.append(node('strong',m.name),node('small',memberRole(m.role)));button.append(employeeAvatar(m.role),title);
    button.type='button';button.setAttribute('aria-pressed',String(m.id===chatMember));
-   button.onclick=()=>{if(m.id!==chatMember)chooseWorkMember(m.id);};list.append(button);
+   button.onclick=()=>{if(m.id!==chatMember||planRoomUI.selected())chooseWorkMember(m.id);};list.append(button);
   }
   }
   const signature=JSON.stringify(state.messages);
@@ -710,7 +713,7 @@ function reflectPreview(){
 
 }
 function showView(){
- const chatLink=$('[data-view="work-chat"]');if(chatLink)chatLink.hidden=!workEnabled();
+ const chatLink=$('[data-view="work-chat"]');if(chatLink)chatLink.hidden=false;
  const leaderLink=$('[data-view="leader"]');if(leaderLink)leaderLink.hidden=imEnabled();
  const approvalsLink=$('[data-view="approvals"]');if(approvalsLink)approvalsLink.hidden=!imEnabled();
  reflectPreview();
@@ -722,7 +725,7 @@ function showView(){
  $('#viewTitle').textContent=links.find(a=>a.dataset.view===key).textContent
  $('#dashboardUpdated').hidden=$('#refreshDashboard').hidden=!['dashboard','projects'].includes(key)
  $('#refresh').hidden=globalView()||!picker.value
- const visible=key==='projects'?'dashboard':key==='work-chat'&&!workEnabled()?'dashboard':key
+ const visible=key==='projects'?'dashboard':key
  for(const section of panels)section.hidden=section.dataset.panel!==visible||(!globalView()&&(!board||boardProject!==picker.value))
  $('#dashboardMetrics').hidden=$('#dashboardAttention').hidden=!home
  if(home)$('#dashboardAttention').hidden=!$('#dashboardAttention').childElementCount
@@ -736,6 +739,7 @@ function showView(){
  $('#notice').textContent=note
 }
 function clearProject(){
+ planRoomUI.reset();
  board=null;boardProject=null;chatMember=null;chatSignature='';chatRosterSignature='';clearTimeout(chatTimer);chatCycle++;hireCounts.clear();pendingHire=[];$('#hireDetails').close();$('#employeeDetail').close();
  for(const panel of panels.filter(p=>!['dashboard','talent'].includes(p.dataset.panel))){
   for(const el of panel.querySelectorAll('input,textarea'))el.value=el.id==='type'?'development':''
@@ -753,8 +757,8 @@ function choose(key,target){
 }
 function navigate(){
  showView()
- if(imEnabled()&&location.hash==='#leader'){chatMember=board?.members.find(m=>m.role==='lead')?.id??'lab-lead';chatSignature='';}
- if(view()==='work-chat')void refreshWorkChat();
+ if(imEnabled()&&location.hash==='#leader'){planRoomUI.direct();chatMember=board?.members.find(m=>m.role==='lead')?.id??'lab-lead';chatSignature='';}
+ if(view()==='work-chat'){void refreshWorkChat();planRoomUI.tick();}
  if(view()==='behavior')void behaviorUI.load();
  if(!ready||busy)return
  if(view()==='talent')run(refreshTalent,true)

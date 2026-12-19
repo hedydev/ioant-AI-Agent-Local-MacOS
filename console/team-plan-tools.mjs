@@ -9,6 +9,8 @@ const node={type:'object',additionalProperties:false,required:['id','kind','titl
 const tool=(suffix,description,properties,optional=[])=>({name:prefix+suffix,description,inputSchema:{
  type:'object',additionalProperties:false,properties,required:Object.keys(properties).filter(k=>!optional.includes(k))}});
 const shared=[
+ tool('room_read','Read the current team planning group messages and recorded decision statuses.',base),
+ tool('room_post','Post a plain group message as yourself. To record a decision, use the separate feedback tool.',{...version,messageId:string,body:string}),
  tool('read','Read your current plan discussion. Only the lead and currently assigned members may read it.',base),
  tool('feedback','Respond to your proposed task only. This does not assign or start work.',{...version,nodeId:string,
  decision:{enum:['accept','split','blocked','unavailable']},note:string},['note'])
@@ -20,7 +22,7 @@ const lead=[
 ];
 export function withTeamPlanTools(baseTools,{plans,identity,transport,members,authorizeProject,observe}){
  const known=[...shared,...lead];
- const handlers={read:'get',feedback:'feedback',propose:'propose',finalize:'finalize'};
+ const handlers={read:'get',feedback:'feedback',propose:'propose',finalize:'finalize',room_read:'roomRead',room_post:'roomPost'};
  return {
   ...baseTools,
   catalog:()=>[...baseTools.catalog(),...shared,...(members.get(identity.projectKey,identity.memberId).role==='lead'?lead:[])],

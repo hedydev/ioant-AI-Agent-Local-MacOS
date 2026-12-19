@@ -181,3 +181,5 @@ progress::-webkit-progress-value{background:var(--accent)}
 .im-approval-card{display:grid;grid-template-columns:1fr auto;gap:.35rem .7rem;width:100%;margin:.45rem 0;padding:.65rem;text-align:left}
 .im-approval-card>span{grid-column:1/-1;font-size:.84rem;opacity:.8}
 #approvalDetails{max-width:min(42rem,calc(100vw - 2rem));max-height:85vh}
+
+#planRoomTimeline{display:flex;flex-direction:column;gap:.55rem;max-height:60vh;overflow:auto}
