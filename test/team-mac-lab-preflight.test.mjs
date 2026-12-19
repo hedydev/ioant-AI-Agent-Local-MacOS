@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {prepareLocalLabRoles} from '../scripts/ai-team-lab-prepare-roles.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {summarizeMacLabError,confirmMacLabLive,readMacLabIdentity,readLocalLabReadiness} from '../scripts/ai-team-lab-mac-preflight.mjs';
 import {DEVELOPMENT_POLICY_REVISION} from '../console/team-development-policy.mjs';
@@ -61,7 +62,7 @@ test('live read-only probe checks one profile, exact project, membership and idl
  assert.equal(result.code,'LAB_SESSIONS_VERIFIED');
  assert.equal(result.liveMembershipVerified,true);
  assert.doesNotMatch(JSON.stringify(result),/fixture-token|22222222/);
- active='busy';assert.equal((await confirmMacLabLive(s,client)).code,'LAB_ACTIVITY_NOT_IDLE');
+ active='busy';assert.equal((await confirmMacLabLive(s,client)).code,'LAB_ACTIVITY_BUSY');
  absent=true;assert.equal((await confirmMacLabLive(s,client)).code,'LAB_LIVE_MEMBERSHIP_UNVERIFIED');
  extra=true;assert.equal((await confirmMacLabLive(s,client)).code,'LAB_ACCOUNT_NOT_READY');
 });
@@ -72,4 +73,42 @@ test('Mac preflight reports actionable transport failures without echoing raw er
  assert.deepEqual(summarizeMacLabError(new TypeError('raw secret',{cause:{code:'ECONNREFUSED'}})),
   {code:'LAB_PROVIDER_CONNECTION_FAILED',networkCode:'ECONNREFUSED'});
  assert.deepEqual(summarizeMacLabError(new Error('raw secret')),{code:'LAB_PREFLIGHT_STOPPED'});
+});
+
+test('existing chats are selected only after membership and only while activity is not busy',async t=>{
+ const f=fixture(t),s=readMacLabIdentity(f.lab,f.qa),opened=[];
+ let active=null,busy=false;
+ const client={
+  runtime:async()=>({protocolVersion:13,providerApiVersion:'1.1',ready:true,capabilities:{persistentRequestIds:true,
+    verifiedCompletion:true,jobReconciliation:true,modelModeSelection:true,modelModes:['instant']}}),
+  accounts:async()=>({accounts:[{id:accountId,profileId:accountId,authorized:true,state:'ready'}]}),
+  projects:async()=>({projects:[{id:projectId,name:'AI-Team-Lab'}]}),
+  projectConversations:async()=>({projectId,cursor:null,conversations:f.employees.map(e=>({id:e.chatId,projectId}))}),
+  activeJob:async (_account,id)=>busy&&id===s.employees[0].conversationId?{runtime:{known:true,state:'busy'}}:
+   {runtime:{known:active===id,state:active===id?'idle':'unknown'}}
+ };
+ const selectVerifiedChat=async e=>{opened.push(e.actor);active=e.conversationId;return true;};
+ const ok=await confirmMacLabLive(s,client,{selectVerifiedChat});
+ assert.equal(ok.code,'LAB_SESSIONS_VERIFIED');
+ assert.deepEqual(opened,['A','B','C']);
+ busy=true;opened.length=0;
+ const halted=await confirmMacLabLive(s,client,{selectVerifiedChat});
+ assert.equal(halted.code,'LAB_ACTIVITY_BUSY');
+ assert.deepEqual(opened,[]);
+});
+test('explicit local setup creates only missing roles and does not mark employees onboarded',t=>{
+ const f=fixture(t),s=readMacLabIdentity(f.lab,f.qa);
+ const roles=new DatabaseSync(join(f.data,'role-profiles.sqlite'));
+ roles.exec("CREATE TABLE team_role_profiles(project_key TEXT,role TEXT,revision INTEGER,data TEXT,PRIMARY KEY(project_key,role));"+
+  "INSERT INTO team_role_profiles VALUES('ai-team-lab','developer',9,'custom');"+
+  "INSERT INTO team_role_profiles VALUES('other','lead',3,'untouched')");
+ roles.close();
+ assert.deepEqual(prepareLocalLabRoles(s),['lead']);
+ assert.deepEqual(prepareLocalLabRoles(s),[]);
+ const after=new DatabaseSync(join(f.data,'role-profiles.sqlite'),{readOnly:true});
+ assert.equal(after.prepare("SELECT data FROM team_role_profiles WHERE project_key='ai-team-lab' AND role='developer'").get().data,'custom');
+ assert.equal(after.prepare("SELECT data FROM team_role_profiles WHERE project_key='other' AND role='lead'").get().data,'untouched');
+ after.close();
+ assert.deepEqual(readLocalLabReadiness(s).onboardingCurrent,[]);
+ assert.deepEqual(readLocalLabReadiness(s).onboardingIssues.map(x=>x.reason),Array(3).fill('receipt_missing'));
 });

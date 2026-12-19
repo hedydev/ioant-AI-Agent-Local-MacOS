@@ -121,7 +121,7 @@ async function scanLabMembership(s,client,clock){
  }
  return false;
 }
-export async function confirmMacLabLive(s,client,{step=direct,clock=Date.now,knownAccounts,onMembershipVerified=()=>{}}={}){
+export async function confirmMacLabLive(s,client,{step=direct,clock=Date.now,knownAccounts,onMembershipVerified=()=>{},selectVerifiedChat=null}={}){
  const caps=inspectProviderRuntime(await step('provider_runtime',()=>client.runtime()));
  const accounts=knownAccounts??(await step('provider_accounts',()=>client.accounts())).accounts??[];
  if(accounts.length!==1||accounts[0]?.id!==s.accountId||accounts[0]?.profileId!==s.accountId||
@@ -134,8 +134,27 @@ export async function confirmMacLabLive(s,client,{step=direct,clock=Date.now,kno
  const matched=await step('project_chat_membership',()=>scanLabMembership(s,client,clock));
  if(!matched)return {code:'LAB_LIVE_MEMBERSHIP_UNVERIFIED'};
  onMembershipVerified();
+
  const rows=[];
- for(const e of s.employees)rows.push({actor:e.actor,activity:inspectProviderActivity(
-  await step('activity_'+e.actor,()=>client.activeJob(s.accountId,e.conversationId)))});
- return {code:rows.every(r=>r.activity==='idle')?'LAB_SESSIONS_VERIFIED':'LAB_ACTIVITY_NOT_IDLE',liveMembershipVerified:true,employees:rows};
+ let unsafeToSwitch=false;
+ for(const e of s.employees){
+  const view=await step('activity_'+e.actor,()=>client.activeJob(s.accountId,e.conversationId));
+  const activity=inspectProviderActivity(view);
+  if(activity==='busy'||view?.uncertainJob)unsafeToSwitch=true;
+  rows.push({actor:e.actor,activity});
+ }
+ if(selectVerifiedChat&&!unsafeToSwitch){
+  for(let i=0;i<s.employees.length;i++){
+   if(rows[i].activity!=='unknown')continue;
+   const e=s.employees[i];
+   const selected=await step('select_chat_'+e.actor,()=>selectVerifiedChat(e));
+   if(!selected)break;
+   const current=await step('selected_activity_'+e.actor,()=>client.activeJob(s.accountId,e.conversationId));
+   rows[i].activity=inspectProviderActivity(current);
+   if(rows[i].activity!=='idle')break;
+  }
+ }
+ const code=rows.every(r=>r.activity==='idle')?'LAB_SESSIONS_VERIFIED':
+  rows.some(r=>r.activity==='busy')?'LAB_ACTIVITY_BUSY':'LAB_ACTIVITY_UNVERIFIED';
+ return {code,liveMembershipVerified:true,employees:rows};
 }

@@ -3,13 +3,16 @@ import {homedir,tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as wait} from 'node:timers/promises';
+import {prepareLocalLabRoles} from './ai-team-lab-prepare-roles.mjs';
 import {createChatDockClient} from '../console/team-chatdock-client.mjs';
 import {safeDirectory,readMacLabIdentity,readLocalLabReadiness,confirmMacLabLive,summarizeMacLabError} from './ai-team-lab-mac-preflight.mjs';
 
 const [mode,serverModule]=process.argv.slice(2);
 const temp=safeDirectory(realpathSync(tmpdir()));
 const receiptDir=join(temp,'openclaw-ai-team-lab-preflight');
-const base={schema:2,project:'AI-Team-Lab',mode,readOnly:true,messagesSent:0,
+const prepare=mode==='--prepare-local';
+const live=mode==='--open-isolated'||prepare;
+const base={schema:3,project:'AI-Team-Lab',mode,readOnly:!prepare,messagesSent:0,
  chatsCreated:0,automaticDispatchChanged:false,realDispatchReady:false};
 const steps=[];
 let server,started=false,result={...base,steps};
@@ -26,11 +29,11 @@ try{
   console.log(await fd.readFile(path,'utf8'));process.exit(0);
  }
  const lab=join(homedir(),'Documents','workspace','openclaw-ai-team-lab');
- const qa=mode==='--open-isolated'?join(temp,'chatdock-live03-i1DwgQ'):undefined;
+ const qa=live?join(temp,'chatdock-live03-i1DwgQ'):undefined;
  const s=await step('local_identity',()=>readMacLabIdentity(lab,qa));
  const readiness=await step('local_enrollment',()=>readLocalLabReadiness(s));
  Object.assign(result,{localBindingsVerified:true,...readiness,liveMembershipVerified:false});
- if(mode!=='--open-isolated')result.code='LAB_LOCAL_ONLY';
+ if(!live)result.code='LAB_LOCAL_ONLY';
  else{
   const {createSessionManagerServer}=await import(pathToFileURL(serverModule).href);
   server=createSessionManagerServer({env:{},host:'127.0.0.1',port:s.runtime.port,dataDir:s.runtime.dir,providerJobTabs:true});
@@ -56,7 +59,22 @@ try{
    }while(Date.now()-started<30000);
    throw Error('LAB_ACCOUNT_NOT_READY');
   });
-  Object.assign(result,await confirmMacLabLive(s,client,{step,knownAccounts,onMembershipVerified:()=>{result.liveMembershipVerified=true;}}));
+
+  const selectVerifiedChat=employee=>server.browserRuntime.runExclusive(s.accountId,'lab-preflight-read',async()=>{
+   const foreground=await server.browserRuntime.generationState(s.accountId);
+   if(foreground?.known!==true||foreground.active===true)return false;
+   const url='https://chatgpt.com/g/'+s.providerProjectId+'/c/'+employee.conversationId;
+   await server.browserRuntime.navigateConversation(s.accountId,url);
+   return true;
+  });
+  Object.assign(result,await confirmMacLabLive(s,client,{step,knownAccounts,selectVerifiedChat,onMembershipVerified:()=>{result.liveMembershipVerified=true;}}));
+  if(prepare&&result.liveMembershipVerified===true){
+   const after=await step('confirm_local_scope',()=>readMacLabIdentity(lab,qa));
+   if(after.accountId!==s.accountId||after.providerProjectId!==s.providerProjectId||JSON.stringify(after.employees)!==JSON.stringify(s.employees)||
+      readLocalLabReadiness(after).registryVerified.length!==3)throw Error('LAB_REGISTRY_SCOPE_CHANGED');
+   result.rolesCreated=await step('prepare_local_roles',()=>prepareLocalLabRoles(after));
+   Object.assign(result,await step('check_local_roles',()=>readLocalLabReadiness(after)));
+  }
  }
 }catch(e){
  Object.assign(result,summarizeMacLabError(e));

@@ -17,6 +17,8 @@ files = (
     "console/team-chatdock-client.mjs",
     "console/team-chatdock-verification.mjs",
     "console/team-development-policy.mjs",
+    "console/team-default-roles.mjs",
+    "scripts/ai-team-lab-prepare-roles.mjs",
 )
 raw = io.BytesIO()
 with tarfile.open(fileobj=raw, mode="w") as archive:
@@ -32,7 +34,7 @@ digest = hashlib.sha256(bundle).hexdigest()
 header = r'''#!/bin/bash
 set -euo pipefail
 umask 077
-case "${1:---local}" in --local|--open-isolated|--result) ;; *) echo 'Usage: bash ai-team-lab-mac-preflight.sh [--local|--open-isolated|--result]' >&2; exit 2;; esac
+case "${1:---local}" in --local|--open-isolated|--prepare-local|--result) ;; *) echo 'Usage: bash ai-team-lab-mac-preflight.sh [--local|--open-isolated|--prepare-local|--result]' >&2; exit 2;; esac
 [[ "$#" -le 1 ]] || exit 2
 node_bin="$HOME/.openclaw/tools/node/bin/node"
 if ! test -x "$node_bin" || ! "$node_bin" -e 'require("node:sqlite")' >/dev/null 2>&1; then node_bin="$(command -v node || true)"; fi
