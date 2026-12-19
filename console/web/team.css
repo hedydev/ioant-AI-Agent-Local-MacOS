@@ -187,3 +187,8 @@ progress::-webkit-progress-value{background:var(--accent)}
 .team-phase-digest{display:grid;gap:.25rem;padding:.55rem 0;overflow-wrap:anywhere}
 .team-phase-digest + .team-phase-digest{border-top:1px solid var(--line,#364153)}
 .team-phase-digest p{margin:.1rem 0}
+
+.employee-enrollment-status{display:grid;gap:.38rem;margin-top:.35rem;min-width:0}
+.employee-enrollment-status .pill{justify-self:start}
+.employee-enrollment-status p,.employee-enrollment-status small{margin:0;overflow-wrap:anywhere}
+.employee-enrollment-status code{overflow-wrap:anywhere;font-size:.78em}

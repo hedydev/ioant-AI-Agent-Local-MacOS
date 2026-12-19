@@ -2,6 +2,7 @@ import {renderLeadDraftAction} from './team-lead-draft-ui.js';
 import {createPlanRoomView} from './team-plan-room-ui.js';
 import {renderProjectPhaseDigest} from './team-plan-execution-ui.js';
 import {renderTaskPlanReviews} from './team-plan-review-ui.js';
+import {renderEnrollmentStatus,renderOpenEnrollmentIssues} from './team-enrollment-status-ui.js';
 import {createBehaviorView} from './team-behavior-ui.js';
 const $=s=>document.querySelector(s);
 let busy=false,board=null,boardProject=null;
@@ -32,6 +33,7 @@ async function refresh(){
  render('#skillInventory',b.skills,s=>[s.id,s.version,s.active?'已启用':'未启用'].join(' · '));
  fillRoles('#bindMemberId',(b.members??[]).filter(m=>['unbound','idle'].includes(m.state)&&!m.task_id).map(m=>({role:m.id,label:m.name+' / g'+m.generation})));
  renderMembers(b);renderHire(b);
+ renderOpenEnrollmentIssues({container:$('#enrollmentIssues'),members:b.members??[],node});
  const memberName=id=>b.members?.find(m=>m.id===id)?.name??id;
  render('#readiness',b.readiness?.checks,c=>c.id+' · '+(c.configured?'已配置':'未配置'));
  $('#schedulerState').textContent='自动调度：'+(b.scheduler?.automatic?'运行中':'已停止')+' · 当前：'+(b.scheduler?.state??'未知');
@@ -605,10 +607,13 @@ function renderMembers(b){
   }else if(binding?.title)link=node('small',binding.title);
   if(link)line.append(link);
   card.append(line);
+  const leadName=id=>b.members?.find(x=>x.id===id)?.name;
+  renderEnrollmentStatus({m,container:card,node,leadName});
   const detail=node('button','员工详情');detail.onclick=()=>{
    if(busy)return;$('#employeeDetailTitle').textContent=m.name;
    const body=$('#employeeDetailBody'),profile=b.roleProfiles?.find(p=>p.role===m.role);
    body.replaceChildren(employeeAvatar(m.role),node('p','职业：'+roleLabel),node('p','状态：'+(memberState[m.state]??m.state)),node('p','职责：'+(profile?.responsibilities??'未配置')),node('p','Skills：'+((profile?.skills??[]).join('、')||'未配置')),node('p','当前任务：'+(b.tasks?.find(t=>t.id===m.task_id)?.title??'暂无')));
+   renderEnrollmentStatus({m,container:body,node,leadName,expanded:true});
    renderEmployeeChat(body,m);
    $('#employeeDetail').showModal();
   };
