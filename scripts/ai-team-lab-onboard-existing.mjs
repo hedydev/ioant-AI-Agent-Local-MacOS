@@ -1,0 +1,62 @@
+import {join} from 'node:path';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {openTeamService} from '../console/team-service.mjs';
+import {createChatDockEnrollmentTransport} from '../console/team-chatdock-enrollment-transport.mjs';
+import {labKey,readLocalLabReadiness} from './ai-team-lab-mac-preflight.mjs';
+
+export async function runExistingOnboarding(employees,{start,reconcile,onStep=()=>{},allowSend,clock=Date.now,delay=sleep,maxWaitMs=55000}){
+ const rows=[];
+ for(const e of [...employees].sort((a,b)=>b.actor.localeCompare(a.actor))){
+  onStep(e.actor);
+  let result;
+  try{result=await reconcile(e);}catch(error){
+   if(error.message!=='employee_initialization_receipt_missing')throw error;
+   if(!allowSend){rows.push({actor:e.actor,state:'not_started',ready:false});continue;}
+   result=await start(e);
+  }
+  const began=clock();
+  while(allowSend&&!result.ready&&result.phase==='reconciliation_required'&&clock()-began<maxWaitMs){
+   await delay(7000);result=await reconcile(e);
+  }
+  rows.push({actor:e.actor,state:result.ready?'ready':result.phase,ready:result.ready===true});
+  if(allowSend&&!result.ready)break;
+ }
+ return rows;
+}
+
+export async function initializeBoundLab({identity,client,allowSend,selectChat,authorizePost,markAttempt,onStep}){
+ const pins=new Map(identity.employees.map(e=>[e.id,e]));
+ const local=readLocalLabReadiness(identity);
+ if(local.registryVerified.length!==3||local.onboardingIssues.some(e=>e.reason==='role_profile_missing'))throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
+ const transport=createChatDockEnrollmentTransport({client,scopes:[{projectKey:labKey,projectId:identity.providerProjectId,accountId:identity.accountId}]});
+ const check=s=>{
+  const e=pins.get(s.memberId);
+  if(!e||s.projectKey!==labKey||e.generation!==s.generation||e.conversationId!==s.sessionKey)throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
+  return e;
+ };
+ const deny=async()=>{throw Error('LAB_EXECUTION_DISABLED');};
+ const service=openTeamService({dataRoot:identity.data,workspaceRoot:join(identity.data,'onboarding-inert-workspace'),providers:new Map(),
+  adapters:{
+   policy:async p=>({authorized:p===labKey,requireOnboarding:true,allowEmployeeInitialization:true,paused:true}),
+   resolveProjectBrief:async()=> 'AI-Team-Lab 隔离验收。只接收岗位规则和身份初始化。此轮没有开发、测试或发布任务。',
+   resolveSession:async()=>null,resolveRepository:deny,resolveBase:deny,acquireLeases:deny,verifyLeases:deny,
+   buildContext:deny,health:async()=>[],verifyTaskEvidence:deny,withSettlementLock:deny,verifyAcceptance:deny,revokeTaskAccess:deny,
+   resolveSessionEvidence:async(s,stores)=>{check(s);return transport.resolveSessionEvidence(s,stores);},
+   employeeOnboardingTransport:{
+    async send(s,stores){
+     const e=check(s);
+     if(!allowSend||!await selectChat(e))throw Error('LAB_ONBOARDING_TARGET_NOT_IDLE');
+     const m=stores.members.get(labKey,e.id);
+     if(m.generation!==e.generation||m.session_key!==e.conversationId||m.state!=='idle'||m.task_id!==null)throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
+     return authorizePost(e.conversationId,async()=>{markAttempt();return transport.employeeOnboardingTransport.send(s,stores);});
+    },
+    inspect(s,stores){check(s);return transport.employeeOnboardingTransport.inspect(s,stores);}
+   }
+  }
+ });
+ try{
+  return await runExistingOnboarding(identity.employees,{allowSend,onStep,
+   start:e=>service.initializeEmployeeChat(labKey,{memberId:e.id,chatId:e.conversationId,expectedGeneration:e.generation-1}),
+   reconcile:e=>service.reconcileEmployeeInitialization(labKey,{memberId:e.id,generation:e.generation})});
+ }finally{await service.close();}
+}

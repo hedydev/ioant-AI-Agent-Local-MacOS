@@ -4,6 +4,14 @@ const safeConfig=p=>typeof p?.projectKey==='string'&&/^[a-z0-9_-]{1,100}$/i.test
  id(p.accountId)&&/^g-p-[a-f0-9]{32}$/.test(p.projectId??'');
 const requireMatch=(yes,code)=>{if(!yes)throw Error(code);};
 
+export function onboardingMarkerMatches(reply,marker){
+ if(typeof reply!=='string'||reply.length>1024)return false;
+ const text=reply.trim();
+ if(text===marker)return true;
+ const wrapped=text.match(/^<escape>\s*([^<>]*?)\s*<\/escape>$/);
+ return wrapped?.[1].trim()===marker;
+}
+
 export function createChatDockEnrollmentTransport({client,scopes}={}){
  if(typeof client?.createEnrollmentConversation!=='function'||typeof client?.postEnrollmentMessage!=='function'||
   !Array.isArray(scopes)||!scopes.length||!scopes.every(safeConfig))throw Error('chatdock_enrollment_not_configured');
@@ -80,7 +88,7 @@ export function createChatDockEnrollmentTransport({client,scopes}={}){
     if(!config)return null;
     const data=await client.jobByRequest(config.accountId,s.operationId);
     const evidence=inspectProviderJob(data,{...config,requestId:s.operationId,conversationId:s.sessionKey});
-    if(!evidence.completed||String(data.job?.assistantText??'').trim()!==marker(s)||eligiblePath(s,stores)!==config)return null;
+    if(!evidence.completed||!onboardingMarkerMatches(data.job?.assistantText,marker(s))||eligiblePath(s,stores)!==config)return null;
     return {...target(s),operationId:s.operationId,digest:s.digest,verified:true,completed:true,acknowledged:true};
    }
   }

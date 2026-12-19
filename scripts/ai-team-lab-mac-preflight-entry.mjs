@@ -4,6 +4,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as wait} from 'node:timers/promises';
 import {prepareLocalLabRoles} from './ai-team-lab-prepare-roles.mjs';
+import {inspectProviderActivity} from '../console/team-chatdock-verification.mjs';
 import {createChatDockClient} from '../console/team-chatdock-client.mjs';
 import {safeDirectory,readMacLabIdentity,readLocalLabReadiness,confirmMacLabLive,summarizeMacLabError} from './ai-team-lab-mac-preflight.mjs';
 
@@ -11,17 +12,22 @@ const [mode,serverModule]=process.argv.slice(2);
 const temp=safeDirectory(realpathSync(tmpdir()));
 const receiptDir=join(temp,'openclaw-ai-team-lab-preflight');
 const prepare=mode==='--prepare-local';
-const live=mode==='--open-isolated'||prepare;
-const base={schema:3,project:'AI-Team-Lab',mode,readOnly:!prepare,messagesSent:0,
+const enroll=mode==='--initialize-existing',reconcile=mode==='--reconcile-onboarding';
+const live=mode==='--open-isolated'||prepare||enroll||reconcile;
+const base={schema:3,project:'AI-Team-Lab',mode,readOnly:!prepare&&!enroll&&!reconcile,messagesSent:enroll?null:0,
  chatsCreated:0,automaticDispatchChanged:false,realDispatchReady:false};
 const steps=[];
-let server,started=false,result={...base,steps};
+let server,started=false,armedConversation=null,result={...base,steps};
 const step=async(name,fn)=>{
  const then=Date.now();
  try{const output=await fn();steps.push({name,elapsedMs:Date.now()-then,state:'read'});return output;}
  catch(e){steps.push({name,elapsedMs:Date.now()-then,state:'stopped'});result.stoppedAt=name;throw e;}
 };
 try{
+ if(mode==='--self-test'){
+  await import('./ai-team-lab-onboard-existing.mjs');
+  console.log('PASS: bundled onboarding modules import. No local state or browser opened.');process.exit(0);
+ }
  if(mode==='--result'){
   const fd=await import('node:fs/promises');
   const root=safeDirectory(receiptDir),path=join(root,'latest.json');
@@ -42,13 +48,17 @@ try{
   server.server.removeAllListeners('request');
   server.server.on('request',(req,res)=>{
    const path=String(req.url??'').split('?')[0];
+   if(enroll&&armedConversation&&req.method==='POST'&&path==='/v1/provider/conversations/'+armedConversation+'/messages'&&
+      new URL(req.url,'http://127.0.0.1').searchParams.get('accountId')===s.accountId)return handler(req,res);
+   if((enroll||reconcile)&&req.method==='GET'&&path==='/v1/provider/jobs'&&
+      new URL(req.url,'http://127.0.0.1').searchParams.get('accountId')===s.accountId)return handler(req,res);
    if(req.method==='GET'&&(/^\/v1\/provider\/(?:runtime|accounts|projects|project-conversations)$/.test(path)||
       /^\/v1\/provider\/conversations\/[a-f0-9-]{36}\/active-job$/.test(path)))return handler(req,res);
    res.writeHead(405,{'cache-control':'no-store'});res.end();
   });
   await step('isolated_provider_start',()=>server.listen());started=true;
   console.error('Checking only the existing isolated QA Chrome profile. Sign in there if prompted.');
-  const client=createChatDockClient({baseUrl:'http://127.0.0.1:'+s.runtime.port,token:s.runtime.token,timeoutMs:35000});
+  const client=createChatDockClient({baseUrl:'http://127.0.0.1:'+s.runtime.port,token:s.runtime.token,timeoutMs:35000,...(enroll?{enrollmentWriteScopes:[{accountId:s.accountId,projectId:s.providerProjectId}]}:{})});
 
   const knownAccounts=await step('isolated_account_ready',async()=>{
    const started=Date.now();
@@ -75,6 +85,21 @@ try{
    result.rolesCreated=await step('prepare_local_roles',()=>prepareLocalLabRoles(after));
    Object.assign(result,await step('check_local_roles',()=>readLocalLabReadiness(after)));
   }
+  if(enroll||reconcile){
+   if(!result.liveMembershipVerified||result.registryVerified?.length!==3)throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
+   if(enroll&&result.code!=='LAB_SESSIONS_VERIFIED')throw Error('LAB_ONBOARDING_TARGET_NOT_IDLE');
+   const {initializeBoundLab}=await import('./ai-team-lab-onboard-existing.mjs');
+   result.messagesAttempted=0;
+   const rows=await step('employee_onboarding',()=>initializeBoundLab({identity:s,client,allowSend:enroll,
+    selectChat:async e=>await selectVerifiedChat(e)&&inspectProviderActivity(await client.activeJob(s.accountId,e.conversationId))==='idle',
+    authorizePost:async(id,send)=>{if(armedConversation)throw Error('LAB_ONBOARDING_POST_ALREADY_ARMED');armedConversation=id;
+     try{return await send();}finally{armedConversation=null;}},
+    markAttempt:()=>{result.messagesAttempted++;},
+    onStep:actor=>console.error('Lab '+actor+': verify onboarding acknowledgement.')}));
+   result.onboardingResults=rows;
+   Object.assign(result,readLocalLabReadiness(s));
+   result.code=result.onboardingCurrent.length===3?'LAB_ONBOARDING_VERIFIED':'LAB_ONBOARDING_RECONCILIATION_REQUIRED';
+  }
  }
 }catch(e){
  Object.assign(result,summarizeMacLabError(e));
@@ -90,4 +115,4 @@ try{
  renameSync(pending,join(dir,'latest.json'));
 }catch{result.receiptSaved=false;}
 console.log(JSON.stringify(result,null,2));
-if(!['LAB_LOCAL_ONLY','LAB_SESSIONS_VERIFIED'].includes(result.code))process.exitCode=1;
+if(!['LAB_LOCAL_ONLY','LAB_SESSIONS_VERIFIED','LAB_ONBOARDING_VERIFIED'].includes(result.code))process.exitCode=1;

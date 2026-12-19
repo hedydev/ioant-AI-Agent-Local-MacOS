@@ -3,6 +3,7 @@
 import base64
 import gzip
 import hashlib
+import re
 import io
 from pathlib import Path
 import sys
@@ -19,7 +20,24 @@ files = (
     "console/team-development-policy.mjs",
     "console/team-default-roles.mjs",
     "scripts/ai-team-lab-prepare-roles.mjs",
+    "scripts/ai-team-lab-onboard-existing.mjs",
 )
+# Source-only transitive relative imports; never package state, SQL files, or credentials.
+relative_import = re.compile(r"""\b(?:from\s*|import\s*(?:\(\s*)?)['"]([.]{1,2}/[^'"\r\n]+)['"]""")
+selected = set()
+pending = [root / item for item in files]
+while pending:
+    path = pending.pop().resolve()
+    item = path.relative_to(root).as_posix()
+    if item in selected:
+        continue
+    if path.suffix not in {".sh", ".mjs", ".js", ".cjs", ".json"} or not path.is_file():
+        raise SystemExit("missing or non-source dependency: " + item)
+    selected.add(item)
+    if path.suffix in {".mjs", ".js", ".cjs"}:
+        for target in relative_import.findall(path.read_text(encoding="utf-8")):
+            pending.append(path.parent / target)
+files = sorted(selected)
 raw = io.BytesIO()
 with tarfile.open(fileobj=raw, mode="w") as archive:
     for item in files:
@@ -34,7 +52,7 @@ digest = hashlib.sha256(bundle).hexdigest()
 header = r'''#!/bin/bash
 set -euo pipefail
 umask 077
-case "${1:---local}" in --local|--open-isolated|--prepare-local|--result) ;; *) echo 'Usage: bash ai-team-lab-mac-preflight.sh [--local|--open-isolated|--prepare-local|--result]' >&2; exit 2;; esac
+case "${1:---local}" in --local|--open-isolated|--prepare-local|--initialize-existing|--reconcile-onboarding|--result|--self-test) ;; *) echo 'Usage: bash ai-team-lab-mac-preflight.sh [--local|--open-isolated|--prepare-local|--initialize-existing|--reconcile-onboarding|--result|--self-test]' >&2; exit 2;; esac
 [[ "$#" -le 1 ]] || exit 2
 node_bin="$HOME/.openclaw/tools/node/bin/node"
 if ! test -x "$node_bin" || ! "$node_bin" -e 'require("node:sqlite")' >/dev/null 2>&1; then node_bin="$(command -v node || true)"; fi
