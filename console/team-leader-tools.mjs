@@ -1,7 +1,13 @@
 import {productProgress} from './team-product-progress.mjs';
 // Identity is derived from authenticated transport, never tool arguments.
-export function createTeamLeaderTools({members,requests,reports,tasks,inspectCheckpoint,resolveIdentity,authorizeProject}){
+export function createTeamLeaderTools({members,requests,reports,tasks,inspectCheckpoint,continuations,resolveIdentity,authorizeProject}){
  const catalog=()=>[
+ ...(continuations?[
+  {name:'openclaw_team_task_round_status',description:'Read the current task conversation round and whether it is time for a formal checkpoint. This does not inspect Git.',inputSchema:{type:'object',additionalProperties:false,required:['id'],properties:{id:{type:'string'}}}},
+  {name:'openclaw_team_continue_task',description:'Propose one small follow-up only in the active task after the previous reply, using its current version and last round.',inputSchema:{type:'object',additionalProperties:false,required:['id','expectedRevision','expectedRound','nextStep','reportBack'],properties:{
+   id:{type:'string'},expectedRevision:{type:'integer'},expectedRound:{type:'integer',minimum:0},nextStep:{type:'string',maxLength:450},reportBack:{type:'string',maxLength:280}
+  }}}
+ ]:[]),
  ...(inspectCheckpoint?[{name:'openclaw_team_task_checkpoint',description:'Inspect work evidence only at a completion report, handoff gate or blocker. Never sends a follow-up.',inputSchema:{type:'object',additionalProperties:false,required:['id','expectedRevision','reason'],properties:{id:{type:'string'},expectedRevision:{type:'integer'},reason:{enum:['employee_reported_done','handoff_gate','blocker']},priorCommit:{type:'string'}}}}]:[]),
  ...(reports&&tasks?[{name:'openclaw_team_product_delivery_status',description:'Read approved task progress, evidence identifiers and current report revision.',inputSchema:{type:'object',additionalProperties:false,required:['id'],properties:{id:{type:'string'}}}}]:[]),
  ...(reports&&tasks?[{name:'openclaw_team_submit_product_report',description:'Submit delivery summary after all approved tasks have completed with evidence.',inputSchema:{type:'object',additionalProperties:false,required:['id','summary','expectedRevision'],properties:{id:{type:'string'},summary:{type:'string'},expectedRevision:{type:'integer'}}}}]:[]),
@@ -14,6 +20,11 @@ export function createTeamLeaderTools({members,requests,reports,tasks,inspectChe
   const m=members.get(identity.projectKey,identity.memberId);
   if(m.role!=='lead'||m.generation!==identity.generation||m.session_key!==identity.sessionKey||!['idle','working'].includes(m.state))throw Error('leader_access_denied');
   if(!args||typeof args!=='object'||Array.isArray(args))throw Error('invalid_leader_arguments');
+  if(name==='openclaw_team_task_round_status'&&continuations&&Object.keys(args).length===1&&typeof args.id==='string')
+   return continuations.status(identity.projectKey,args);
+  if(name==='openclaw_team_continue_task'&&continuations&&Object.keys(args).length===5&&
+     Object.keys(args).every(k=>['id','expectedRevision','expectedRound','nextStep','reportBack'].includes(k)))
+   return continuations.queue(identity.projectKey,args,identity);
   if(name==='openclaw_team_task_checkpoint'&&inspectCheckpoint&&Object.keys(args).every(k=>['id','expectedRevision','reason','priorCommit'].includes(k)))
    return inspectCheckpoint(identity.projectKey,args);
   if(name==='openclaw_team_product_requests'&&Object.keys(args).length===0)return requests.list(identity.projectKey);

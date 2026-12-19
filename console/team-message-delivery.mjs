@@ -1,17 +1,17 @@
 // Adapter receipts must independently establish delivery and response completion.
-export function createTeamMessageDelivery({execution,resolveRecipient,send,verifyDelivery,verifyCompletion}={}){
- if(!execution||![resolveRecipient,send,verifyDelivery,verifyCompletion].every(f=>typeof f==='function'))throw Error('message_delivery_dependencies_required');
+export function createTeamMessageDelivery({execution,resolveRecipient,send,verifyDelivery,verifyCompletion,allowDelivery=async()=>true}={}){
+ if(!execution||![resolveRecipient,send,verifyDelivery,verifyCompletion,allowDelivery].every(f=>typeof f==='function'))throw Error('message_delivery_dependencies_required');
  return {
   async deliver(projectKey,message){
    if(message?.project!==projectKey||typeof message.id!=='string'||typeof message.recipient!=='string')throw Error('invalid_delivery_message');
    const member=await resolveRecipient(projectKey,message.recipient);
-   if(member?.verified!==true||member.id!==message.recipient||member.projectKey!==projectKey||!['idle','waiting','working'].includes(member.state)||member.responseIdle!==true)return {state:'queued',deliveryAttempted:false};
+   if(member?.verified!==true||member.id!==message.recipient||member.projectKey!==projectKey||!['idle','waiting','working'].includes(member.state)||member.responseIdle!==true||await allowDelivery(projectKey,message,member.generation)!==true)return {state:'queued',deliveryAttempted:false};
    let lane;
    try{lane=execution.reserve({projectKey,memberId:member.id,generation:member.generation,kind:'message',workKey:'msg:'+message.id});}
    catch(e){if(e.message==='employee_response_busy')return {state:'queued',deliveryAttempted:false};throw e;}
    if(lane.state!=='reserved')return {state:lane.state,executionId:lane.id,deliveryAttempted:false};
    const current=await resolveRecipient(projectKey,member.id);
-   if(current?.verified!==true||current.projectKey!==projectKey||current.id!==member.id||current.generation!==member.generation||!['idle','waiting','working'].includes(current.state)||current.responseIdle!==true){
+   if(current?.verified!==true||current.projectKey!==projectKey||current.id!==member.id||current.generation!==member.generation||!['idle','waiting','working'].includes(current.state)||current.responseIdle!==true||await allowDelivery(projectKey,message,member.generation)!==true){
     execution.transition(projectKey,lane.id,{generation:member.generation,expectedState:'reserved',state:'cancelled',verified:true});return {state:'cancelled',deliveryAttempted:false};
    }
    execution.transition(projectKey,lane.id,{generation:member.generation,expectedState:'reserved',state:'running',verified:true});
