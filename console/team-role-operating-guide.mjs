@@ -1,7 +1,9 @@
+import {qaHandoffRequirements,qaReviewStatuses} from './team-qa-delivery-contract.mjs';
 // A role card describes expected work; it never grants tools or authority.
 const reference=Object.freeze({
  repository:'hedydev/hero-skills',revision:'[object Object]',path:'skills/operate-ai-team-roles/SKILL.md'
 });
+const qaReference=Object.freeze({...reference,revision:'b2f1d068cb28b73e540b175257b7a97532b9fe1f'});
 const guides={
  lead:{
   start:'Verify your identity. Clarify the owner request and wait for confirmation of the exact proposal before staffing or assigning work.',
@@ -22,10 +24,10 @@ const guides={
   boundary:'Do not approve your own changes or mutate the candidate when assigned read-only.'
  },
  qa:{
-  start:'Verify the exact merged build and acceptance criteria before testing.',
-  operations:['Run approved test commands','Inspect browser behavior, logs and relevant test artifacts'],
-  deliverables:['Tested version and environment','Passed, failed and not-run checks','Reproduction, evidence and blockers'],
-  boundary:'Do not claim an unrun check passed or authorize release.'
+  start:'Join requirement review before the build exists to agree acceptance and regression cases. Verify the exact merged build before execution.',
+  operations:['Design risk-based cases with the Lead and developers','Run permitted black-box and white-box checks on the pinned build','Reproduce defects, retest fixes and run affected regressions'],
+  deliverables:['Independent QA cases, build and environment','Passed, failed, blocked and not-run outcomes','Expected versus actual behavior, reproduction, evidence and regression results'],
+  boundary:'Do not replace developer tests, repair the candidate, self-approve or authorize release. Lead review is not an independent QA pass.'
  },
  devops:{
   start:'Verify the target release artifact, QA evidence and explicit scoped release approval.',
@@ -53,7 +55,9 @@ export function employeeRoleOperatingGuide(role){
   operations:[],deliverables:['Outcome, evidence, blockers and next step'],
   boundary:'An unconfigured role does not imply access or approval.'
  };
- return {schemaVersion:2,reference:{...reference},engineeringStandard:{...reference,path:'skills/structure-modular-code/SKILL.md'},
+ const ref=role==='qa'?qaReference:reference;
+ return {schemaVersion:2,reference:{...ref},engineeringStandard:{...ref,path:'skills/structure-modular-code/SKILL.md'},
   engineeringRules:['Identify the feature owner before editing.','Keep persistence, workflow, adapters and UI in cohesive modules.','Composition roots wire features; do not accumulate unrelated implementations.'],role:typeof role==='string'?role:null,
+  ...(role==='qa'?{qaHandoff:[...qaHandoffRequirements],qaEvidenceStatuses:[...qaReviewStatuses]}:{}),
   builtin:known,start:r.start,operations:[...r.operations],deliverables:[...r.deliverables],boundary:r.boundary};
 }
