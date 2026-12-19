@@ -16,6 +16,11 @@ export function qaIntentPrompt({sender,nonce}){
 
 function parseIntent(text){
  expect(typeof text==='string'&&text.length<=300,'QA_MODEL_INTENT_FORMAT_INVALID');
+ text=text.trim();
+ // Some provider history serializes a text-only model reply in one escape
+ // envelope. Strip only that exact envelope, then apply the same schema.
+ if(text.startsWith('<escape>')&&text.endsWith('</escape>'))
+  text=text.slice('<escape>'.length,-'</escape>'.length);
  let value;
  try{value=JSON.parse(text);}catch{
   // The exact next_step enum can be escaped by Markdown even in a JSON reply.

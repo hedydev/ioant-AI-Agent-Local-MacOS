@@ -62,3 +62,24 @@ test('saved QA replies need exact prompt provenance and unique completed jobs',t
  f.jobs[1].promptHash='wrong';
  assert.throws(()=>recoverQaModelArms(shape),/PROMPT_UNVERIFIED/);
 });
+
+test('recovers the exact escape envelopes seen in saved QA replies while keeping prompt and nonce checks',async t=>{
+ const f=fixture(t),promptDigest=text=>'fixture-digest:'+text;
+ for(const [i,j] of f.jobs.entries()){
+  j.assistantText='<escape>'+j.assistantText+'</escape>';
+  j.promptHash=promptDigest(qaIntentPrompt(f.armed[i]));
+ }
+ assert.deepEqual(recoverQaModelArms({jobs:f.jobs,accountId:f.accountId,projectId:f.projectId,chatIds:f.chatIds,promptDigest}),f.armed);
+ assert.deepEqual(await f.run(),{source:'verified_model_intents',count:2});
+});
+test('envelopes with attributes, nested envelopes or commentary are not accepted',async t=>{
+ for(const wrap of [
+  s=>'<escape trusted="true">'+s+'</escape>',s=>'<escape><escape>'+s+'</escape></escape>',
+  s=>'<escape>'+s+'</escape> extra'
+ ]){
+  const f=fixture(t);
+  f.jobs[1].assistantText=wrap(f.jobs[1].assistantText);
+  await assert.rejects(f.run(),/FORMAT_INVALID/);
+  assert.equal(f.mailbox.inbox(f.projectKey,'C').length,0);
+ }
+});
