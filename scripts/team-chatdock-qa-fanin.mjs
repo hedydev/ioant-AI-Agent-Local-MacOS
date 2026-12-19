@@ -5,11 +5,13 @@ import {createTeamMessageScheduler} from '../console/team-message-scheduler.mjs'
 import {openTeamMailbox} from '../console/team-mailbox.mjs';
 import {openEmployeeExecution} from '../console/team-employee-execution.mjs';
 import {join} from 'node:path';
+import {enqueueQaModelQuestions} from './team-chatdock-qa-model-intent.mjs';
 
 const waitDefault=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const ensure=(ok,code)=>{if(!ok)throw Error(code);};
-export async function runQaFanIn({baseUrl,token,accountId,projectId,chatIds,dataDir,onProgress=()=>{},onBindingsVerified=async()=>{},wait=waitDefault,fetchImpl,runNumber=14}){
+export async function runQaFanIn({baseUrl,token,accountId,projectId,chatIds,dataDir,onProgress=()=>{},onBindingsVerified=async()=>{},wait=waitDefault,fetchImpl,runNumber=14,collectQaModelIntents}){
  ensure(Number.isSafeInteger(runNumber)&&runNumber>=14&&runNumber<=99,'QA_RUN_NUMBER_INVALID');
+ ensure(runNumber<19||typeof collectQaModelIntents==='function','QA_MODEL_INTENTS_REQUIRED');
  const projectKey='isolated-qa',actors=['A','B','C'];
  ensure(Array.isArray(chatIds)&&chatIds.length===3&&new Set(chatIds).size===3,'QA_BINDINGS_MISMATCH');
  const bindings=actors.map((memberId,index)=>({memberId,conversationId:chatIds[index],projectKey,projectId,accountId,
@@ -27,9 +29,16 @@ export async function runQaFanIn({baseUrl,token,accountId,projectId,chatIds,data
   const delivery=createTeamMessageDelivery({execution,...bridge});
   const scheduler=createTeamMessageScheduler({members,mailbox,execution,delivery});
   const marker=who=>'OPENCLAW-FANIN-'+runNumber+'-'+who+'-OK';
-  for(const from of actors.slice(0,2)){
-   mailbox.send(projectKey,from,{recipient:'C',requestKey:'qa-question-'+from,type:'question',
-    body:'QA fixture for sender '+from+'. Reply only with this marker: '+marker(from)});
+  if(runNumber>=19){
+   const armed=await collectQaModelIntents({client,accountId,projectId,chatIds:[...chatIds]});
+   const intake=await enqueueQaModelQuestions({client,mailbox,projectKey,accountId,projectId,chatIds,armed,runNumber});
+   result.questionSource=intake.source;
+   result.verifiedModelIntents=intake.count;
+  }else{
+   for(const from of actors.slice(0,2)){
+    mailbox.send(projectKey,from,{recipient:'C',requestKey:'qa-question-'+from,type:'question',
+     body:'QA fixture for sender '+from+'. Reply only with this marker: '+marker(from)});
+   }
   }
   const queued=mailbox.inbox(projectKey,'C');
   ensure(queued.length===2&&new Set(queued.map(m=>m.sender)).size===2,'QA_QUESTIONS_NOT_DISTINCT');

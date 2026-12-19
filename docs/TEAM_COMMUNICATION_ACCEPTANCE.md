@@ -55,3 +55,15 @@ different QA conversations. The runner checks each real response marker and
 routes the reply into the correct OpenClaw QA mailbox. This verifies the
 transport and router, not the ability of A and B's models to invoke employee
 tools by themselves. No Alpha dispatch switch is enabled.
+
+## Model-originated QA intent (not native MCP)
+
+A dedicated employee MCP connection remains a separate requirement. The shared
+entrypoint supplies a project binding but not authenticated caller Chat IDs.
+For the isolated pilot only, A/B instead choose among pre-approved harmless
+questions via a structured reply. The runner pins the provider job, Chat,
+project, account, nonce, creation time, and verified completion, and derives
+the sender from this evidence. The only recipient is QA C. Freeform or
+mis-scoped output is never treated as a tool call, and the provider request
+identity is the mailbox deduplication key. This does not enable Alpha or grant
+the models native tools.
