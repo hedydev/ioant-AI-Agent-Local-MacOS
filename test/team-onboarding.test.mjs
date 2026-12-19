@@ -19,3 +19,16 @@ test('default role profile preserves existing customization and grants nothing',
  saved={responsibilities:'custom'};
  assert.equal(ensureDefaultTeamRoleProfile(args).responsibilities,'custom');
 });
+test('role guide is in the authenticated onboarding receipt and grants nothing',async()=>{
+ const make=role=>createTeamOnboarding({
+  whoami:async()=>({projectKey:'p',memberId:'m',generation:1,role,permissions:[]}),
+  organization:{relationships:()=>({superiors:[],subordinates:[],peers:[]})}});
+ const ops=await make('devops')({}),qa=await make('qa')({}),custom=await make('custom')({});
+ assert.equal(ops.schemaVersion,3);
+ assert.match(ops.roleGuide.start,/QA evidence.*approval/);
+ assert.match(qa.roleGuide.deliverables.join(';'),/not-run/);
+ assert.notEqual(ops.digest,qa.digest);
+ assert.deepEqual(ops.employee.permissions,[]);
+ assert.equal(custom.roleGuide.builtin,false);
+ assert.deepEqual(custom.roleGuide.operations,[]);
+});

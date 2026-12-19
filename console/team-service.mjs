@@ -187,7 +187,24 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async approveSkill(projectKey,{id,version}){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();skills.approve(projectKey,id,version);return {id,version,approved:true};},
    async saveRoleProfile(projectKey,role,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return roleProfiles.save(projectKey,role,input);},
    async registerRole(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return projectTypes.registerRole(projectKey,input);},
-   async decideStaffing(projectKey,{id,approve}){ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw Error('project_not_authorized');ensure();const r=staffing.list(projectKey).find(v=>v.id===id);if(!r||!projectTypes.hasRole(projectKey,r.role))throw Error('staffing_role_invalid');return staffing.decide(projectKey,id,{approver:'authorized-operator',approve,maxMembers:policy.maxMembers??12,currentMembers:members.list(projectKey).length});},
+   async decideStaffing(projectKey,{id,approve}){ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw Error('project_not_authorized');ensure();const r=staffing.list(projectKey).find(v=>v.id===id);if(!r||!projectTypes.hasRole(projectKey,r.role))throw Error('staffing_role_invalid');const decision=staffing.decide(projectKey,id,{approver:'authorized-operator',approve,maxMembers:policy.maxMembers??12,currentMembers:members.list(projectKey).length});
+    if(approve===true&&policy.provisionApprovedStaffing===true){
+     try{
+      const created=staffingProvision.run(projectKey,{requestId:id});
+      for(const m of created)ensureDefaultTeamRoleProfile({profiles:roleProfiles,projectTypes,projectKey,role:m.role});
+      return {...decision,provisioned:staffing.slots(projectKey,id).filter(s=>!!s.member_id).length,activation:'local_only'};
+     }catch{return {...decision,activation:'pending_reconciliation'};}
+    }
+    return decision;},
+   async provisionApprovedStaffing(projectKey,id){
+    ensure();const policy=await adapters.policy(projectKey);
+    if(policy?.authorized!==true||policy.provisionApprovedStaffing!==true)throw Error('staffing_provision_not_enabled');
+    const request=staffing.list(projectKey).find(r=>r.id===id);
+    if(request?.state!=='approved'||!projectTypes.hasRole(projectKey,request.role))throw Error('approved_staffing_required');
+    const created=staffingProvision.run(projectKey,{requestId:id});
+    ensureDefaultTeamRoleProfile({profiles:roleProfiles,projectTypes,projectKey,role:request.role});
+    return {requestId:id,created,provisioned:staffing.slots(projectKey,id).filter(s=>!!s.member_id).length,activation:'local_only'};
+   },
    async recruitTalent(projectKey,{template,name,provisionId}){
     ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw Error('project_not_authorized');ensure();
     const {role,label,responsibilities,skills,requestedCapabilities,builtin}=template;
@@ -210,6 +227,24 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     if(execution.active(projectKey,memberId))throw Error('employee_response_busy');
     if(sessionBindingVerifier?await sessionBindingVerifier({projectKey,memberId,sessionKey,expectedGeneration})!==true:typeof adapters.verifyBinding!=='function'||await adapters.verifyBinding({projectKey,memberId,sessionKey,expectedGeneration},stores)!==true)throw new Error('session_binding_unverified');
     ensure();if(execution.active(projectKey,memberId))throw Error('employee_response_busy');const {session_key,...member}=members.bind(projectKey,memberId,{sessionKey,expectedGeneration});return member;
+   },
+   async retireMember(projectKey,{memberId,expectedGeneration}){
+    ensure();const policy=await adapters.policy(projectKey);
+    if(policy?.authorized!==true||policy.allowRetirement!==true)throw Error('employee_retirement_disabled');
+    const available=()=>{
+     const m=members.get(projectKey,memberId);
+     if(m.generation!==expectedGeneration)throw Error('stale_generation');
+     if(!['unbound','idle'].includes(m.state)||m.task_id!==null||m.dispatch_id!==null||
+      execution.active(projectKey,memberId)||dispatches.unsettled(projectKey).some(d=>d.member_id===memberId)||
+      mailbox.inbox(projectKey,memberId,{limit:1}).length)throw Error('retirement_handoff_required');
+     return m;
+    };
+    const m=available();
+    const revoked=m.session_key===null||typeof adapters.verifyEmployeeAccessRevoked==='function'&&
+     await adapters.verifyEmployeeAccessRevoked({projectKey,memberId,generation:m.generation,sessionKey:m.session_key},stores)===true;
+    ensure();available();
+    const {session_key,...retired}=members.retire(projectKey,memberId,{expectedGeneration,oldAccessRevoked:revoked});
+    return retired;
    },
    async createTask(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return tasks.create(projectKey,input);},
    async deliverEmployeeMessage(projectKey,messageId,recipient){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(!messageDelivery)throw Error('message_delivery_adapter_unavailable');const message=mailbox.inbox(projectKey,recipient,{limit:100}).find(m=>m.id===messageId);if(!message)throw Error('pending_message_not_found');return messageDelivery.deliver(projectKey,message);},

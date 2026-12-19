@@ -20,12 +20,12 @@ export function openTeamMembers(file,{hasRole=(_p,r)=>['lead','developer','revie
    return tx(()=>{
     const existing=db.prepare('SELECT * FROM team_members WHERE project_key=? AND id=?').get(project,id);
     if(existing){if(provisionId===null||existing.role!==role||existing.name!==name.trim())throw Error('member_provision_conflict');return existing;}
-    if(role==='lead'&&db.prepare("SELECT id FROM team_members WHERE project_key=? AND role='lead'").get(project))throw new Error('project_lead_exists');
+    if(role==='lead'&&db.prepare("SELECT id FROM team_members WHERE project_key=? AND role='lead' AND state<>'retired'").get(project))throw new Error('project_lead_exists');
     db.prepare('INSERT INTO team_members(project_key,id,name,role,updated_at) VALUES (?,?,?,?,?)').run(project,id,name.trim(),role,Date.now());
     return get(project,id);
    });
   },
-  list(project){return db.prepare('SELECT * FROM team_members WHERE project_key=? ORDER BY role,name,id').all(project);},
+  list(project){return db.prepare("SELECT * FROM team_members WHERE project_key=? AND state<>'retired' ORDER BY role,name,id").all(project);},
   get,
   bind(project,id,{sessionKey,expectedGeneration}){
    if(!valid(sessionKey)||!Number.isSafeInteger(expectedGeneration))throw new Error('invalid_binding');
@@ -67,6 +67,17 @@ export function openTeamMembers(file,{hasRole=(_p,r)=>['lead','developer','revie
   released(project,id,{taskId,dispatchId,generation}){
    const r=db.prepare('SELECT * FROM team_member_releases WHERE project_key=? AND dispatch_id=?').get(project,dispatchId);
    return !!r&&r.member_id===id&&r.task_id===taskId&&r.generation===generation;
+  },
+  retire(project,id,{expectedGeneration,oldAccessRevoked=false}={}){
+   return tx(()=>{
+    const row=get(project,id);
+    if(row.generation!==expectedGeneration)throw Error('stale_generation');
+    if(!['idle','unbound'].includes(row.state)||row.task_id!==null||row.dispatch_id!==null)
+     throw Error('retirement_handoff_required');
+    if(row.session_key!==null&&oldAccessRevoked!==true)throw Error('retirement_access_revocation_required');
+    db.prepare("UPDATE team_members SET session_key=NULL,generation=generation+1,state='retired',updated_at=? WHERE project_key=? AND id=?").run(Date.now(),project,id);
+    return get(project,id);
+   });
   },
   // Internal handoff state machine. External task credentials and worktree
   // leases must also be revoked by the coordinator before replacement.

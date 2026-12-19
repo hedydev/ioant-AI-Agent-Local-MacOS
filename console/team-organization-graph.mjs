@@ -4,7 +4,9 @@ export function openTeamOrganizationGraph(file,{members}={}){
  const db=new DatabaseSync(file);
  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS reporting_edges(project TEXT NOT NULL,superior TEXT NOT NULL,subordinate TEXT NOT NULL,kind TEXT NOT NULL,scope TEXT NOT NULL,priority INTEGER NOT NULL,PRIMARY KEY(project,superior,subordinate,kind,scope))');
  db.exec('CREATE TABLE IF NOT EXISTS reporting_defaults_seen(project TEXT NOT NULL,member TEXT NOT NULL,PRIMARY KEY(project,member))');
- const list=p=>db.prepare('SELECT superior,subordinate,kind,scope,priority FROM reporting_edges WHERE project=? ORDER BY priority DESC,superior,subordinate,kind,scope').all(p);
+ db.exec('CREATE TABLE IF NOT EXISTS reporting_default_lead(project TEXT PRIMARY KEY,lead TEXT NOT NULL)');
+ const active=(p,id)=>{try{const r=members.get(p,id);return r&&r.state!=='retired';}catch(e){if(e.message==='member_not_found')return false;throw e;}};
+ const list=p=>db.prepare('SELECT superior,subordinate,kind,scope,priority FROM reporting_edges WHERE project=? ORDER BY priority DESC,superior,subordinate,kind,scope').all(p).filter(e=>active(p,e.superior)&&active(p,e.subordinate));
  const valid=s=>typeof s==='string'&&/^[a-zA-Z0-9_.:-]{1,128}$/.test(s);
  return {
   list,
@@ -14,6 +16,9 @@ export function openTeamOrganizationGraph(file,{members}={}){
    const lead=leads[0];let count=0;
    db.exec('BEGIN IMMEDIATE');
    try{
+    const priorLead=db.prepare('SELECT lead FROM reporting_default_lead WHERE project=?').get(p);
+    if(priorLead&&priorLead.lead!==lead.id)db.prepare('DELETE FROM reporting_defaults_seen WHERE project=?').run(p);
+    db.prepare('INSERT INTO reporting_default_lead(project,lead) VALUES (?,?) ON CONFLICT(project) DO UPDATE SET lead=excluded.lead').run(p,lead.id);
     const edges=list(p);
     for(const m of roster){
      if(m.id===lead.id||db.prepare('SELECT 1 FROM reporting_defaults_seen WHERE project=? AND member=?').get(p,m.id))continue;
@@ -29,7 +34,7 @@ export function openTeamOrganizationGraph(file,{members}={}){
   },
   add(p,{superior,subordinate,kind,scope='project',priority=0}={}){
    if(![p,superior,subordinate,kind,scope].every(valid)||superior===subordinate||!Number.isSafeInteger(priority)||priority<0||priority>1000)throw Error('invalid_reporting_edge');
-   if(!members.get(p,superior)||!members.get(p,subordinate))throw Error('reporting_member_missing');
+   if(!active(p,superior)||!active(p,subordinate))throw Error('reporting_member_missing');
    db.exec('BEGIN IMMEDIATE');
    try{
     const edges=list(p),seen=new Set(),pending=[subordinate];
@@ -41,7 +46,7 @@ export function openTeamOrganizationGraph(file,{members}={}){
   },
   setDirectSuperior(p,{subordinate,superior}={}){
    if(![p,subordinate].every(valid)||!(superior===null||valid(superior))||superior===subordinate)throw Error('invalid_reporting_edge');
-   if(!members.get(p,subordinate)||(superior!==null&&!members.get(p,superior)))throw Error('reporting_member_missing');
+   if(!active(p,subordinate)||(superior!==null&&!active(p,superior)))throw Error('reporting_member_missing');
    db.exec('BEGIN IMMEDIATE');
    try{
     db.prepare("DELETE FROM reporting_edges WHERE project=? AND subordinate=? AND kind='reporting' AND scope='project'").run(p,subordinate);
