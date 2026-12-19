@@ -14,7 +14,7 @@ export function createTeamCommunicationTools({members,profiles,organization,mail
    const i=await resolveIdentity(principal);
    if(i?.verified!==true||await authorizeProject(i.projectKey)!==true)throw Error('communication_identity_unverified');
    const m=members.get(i.projectKey,i.memberId);
-   if(!m||m.generation!==i.generation||m.session_key!==i.sessionKey||!['idle','working'].includes(m.state))throw Error('communication_session_stale');
+   if(!m||m.generation!==i.generation||m.session_key!==i.sessionKey||!['idle','working','waiting'].includes(m.state))throw Error('communication_session_stale');
    const p=i.projectKey,id=m.id;
    if(k==='directory')return members.list(p).map(v=>({id:v.id,name:v.name,role:v.role,state:v.state,responsibilities:profiles.get(p,v.role)?.responsibilities??''}));
    if(k==='my_relationships')return organization.relationships(p,id);
@@ -22,7 +22,7 @@ export function createTeamCommunicationTools({members,profiles,organization,mail
    if(k==='my_staffing_requests')return staffing.list(p).filter(v=>v.requester===id);
    if(k==='message_wait')return waits.begin(p,id,{...args,generation:m.generation});
    if(k==='my_waits')return waits.list(p).filter(w=>w.waiter===id);
-   if(k==='message_send'){const msg=mailbox.send(p,id,args);if(waits&&msg.reply_to){const w=waits.list(p).find(v=>v.message_id===msg.reply_to&&v.state==='waiting');if(w)waits.resolve(p,w.message_id,msg.id);}return msg;}
+   if(k==='message_send'){const msg=mailbox.send(p,id,args);if(msg.reply_to)waits?.noticeReply(p,msg);return msg;}
    if(k==='message_inbox')return mailbox.inbox(p,id,args);
    if(k==='message_ack')return {acknowledged:mailbox.acknowledge(p,id,args.id)};
   }

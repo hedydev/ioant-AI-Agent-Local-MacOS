@@ -5,7 +5,7 @@ export function createTeamWaitEscalation({waits,members,organization,mailbox,eve
   for(const w of waits.list(projectKey).filter(w=>w.state==='timed_out')){
    const member=members.get(projectKey,w.waiter);
    const current=member?.generation===w.generation;
-   const eligible=id=>{const m=members.get(projectKey,id);return id!==w.waiter&&m&&['idle','working'].includes(m.state);};
+   const eligible=id=>{const m=members.get(projectKey,id);return id!==w.waiter&&id!==w.recipient&&m&&['idle','working','waiting'].includes(m.state);};
    const supervisors=current?organization.relationships(projectKey,w.waiter).superiors.filter(e=>e.scope==='project'||e.scope===member.task_id).map(e=>e.superior).filter(eligible):[];
    const lead=members.list(projectKey).find(m=>m.role==='lead'&&eligible(m.id));
    const recipient=supervisors[0]??(current?lead?.id:undefined);
