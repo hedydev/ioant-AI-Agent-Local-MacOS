@@ -6,6 +6,7 @@ export function openTeamMailbox(file,{members}={}){
  if(!members)throw Error('mailbox_members_required');
  const db=new DatabaseSync(file);
  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS employee_messages(id TEXT PRIMARY KEY,project TEXT NOT NULL,sender TEXT NOT NULL,recipient TEXT NOT NULL,request_key TEXT NOT NULL,digest TEXT NOT NULL,type TEXT NOT NULL,body TEXT NOT NULL,reply_to TEXT,created_at INTEGER NOT NULL,ack_at INTEGER,UNIQUE(project,sender,request_key)); CREATE INDEX IF NOT EXISTS employee_inbox ON employee_messages(project,recipient,ack_at,created_at)');
+ db.exec('CREATE TABLE IF NOT EXISTS team_continuation_reports(project TEXT NOT NULL,message TEXT NOT NULL PRIMARY KEY,parent TEXT NOT NULL,generation INTEGER NOT NULL,recorded_at INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS team_continuation_reports_parent ON team_continuation_reports(project,parent,recorded_at)');
  const valid=s=>typeof s==='string'&&/^[a-zA-Z0-9_.:-]{1,128}$/.test(s);
  const index=createContinuationIndex(db);
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}};
@@ -28,6 +29,30 @@ export function openTeamMailbox(file,{members}={}){
   send(p,sender,args={}){
    if(args?.requestKey?.startsWith?.(continuationPrefix))throw Error('reserved_continuation_key');
    return tx(()=>write(p,sender,args));
+  },
+  // The worker identity/generation is derived from the authenticated tool boundary.
+  sendAuthenticated(p,sender,args,actor){
+   if(args?.requestKey?.startsWith?.(continuationPrefix))throw Error('reserved_continuation_key');
+   return tx(()=>{
+    const parent=args?.replyTo?index.byMessage(p,args.replyTo):null;
+    if(!parent||!['progress','blocker','review_request','handoff'].includes(args.type))return write(p,sender,args);
+    const member=members.get(p,sender);
+    if(parent.member!==sender||parent.lead!==args.recipient||actor?.memberId!==sender||
+       actor.projectKey!==p||actor.generation!==parent.generation||member.generation!==parent.generation||
+       actor.sessionKey!==member.session_key||!member.session_key)throw Error('continuation_report_scope_changed');
+    const row=write(p,sender,args);
+    db.prepare('INSERT OR IGNORE INTO team_continuation_reports(project,message,parent,generation,recorded_at) VALUES (?,?,?,?,?)')
+     .run(p,row.id,parent.message,parent.generation,Date.now());
+    return row;
+   });
+  },
+  continuationRound:index.byRound,
+  formalReport(p,id){return db.prepare('SELECT parent,generation FROM team_continuation_reports WHERE project=? AND message=?').get(p,id)??null;},
+  wakeReports(p,parent){
+   return db.prepare(`SELECT m.id,m.type,m.body,m.sender,m.recipient,r.generation FROM team_continuation_reports r
+    JOIN employee_messages m ON m.id=r.message AND m.project=r.project
+    WHERE r.project=? AND r.parent=? ORDER BY CASE WHEN m.type='progress' THEN 0 ELSE 1 END DESC,
+    r.recorded_at DESC,r.rowid DESC LIMIT 1`).get(p,parent)??null;
   },
   latestContinuation:index.latest,
   continuationFor:index.byMessage,

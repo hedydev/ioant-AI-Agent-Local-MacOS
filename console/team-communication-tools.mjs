@@ -22,7 +22,7 @@ export function createTeamCommunicationTools({members,profiles,organization,mail
    if(k==='my_staffing_requests')return staffing.list(p).filter(v=>v.requester===id);
    if(k==='message_wait')return waits.begin(p,id,{...args,generation:m.generation});
    if(k==='my_waits')return waits.list(p).filter(w=>w.waiter===id);
-   if(k==='message_send'){const msg=mailbox.send(p,id,args);if(msg.reply_to)waits?.noticeReply(p,msg);return msg;}
+   if(k==='message_send'){const msg=typeof mailbox.sendAuthenticated==='function'?mailbox.sendAuthenticated(p,id,args,i):mailbox.send(p,id,args);if(msg.reply_to)waits?.noticeReply(p,msg);return msg;}
    if(k==='message_inbox')return mailbox.inbox(p,id,args);
    if(k==='message_ack')return {acknowledged:mailbox.acknowledge(p,id,args.id)};
   }

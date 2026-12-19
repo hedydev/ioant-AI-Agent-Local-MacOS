@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createLeadRoundWake} from '../console/team-lead-round-wake.mjs';
+import {openPlanDraftOperations} from '../console/team-plan-draft-store.mjs';
 import {openTeamTaskPlan} from '../console/team-task-plan.mjs';
 import {openTeamDispatchStore} from '../console/team-dispatch-store.mjs';
 import {openTeamMembers} from '../console/team-members.mjs';
@@ -42,7 +44,7 @@ function setup(t){
  const queue=(v={},as=lead)=>tools.call('openclaw_team_continue_task',{...defaults,...v},as);
  const status=()=>tools.call('openclaw_team_task_round_status',{id:task.id},lead);
  const finishBase=()=>execution.transition(p,base.id,{generation:1,expectedState:'running',state:'settled',verified:true});
- return {tasks,execution,members,d,mailbox,outcome,calls,scheduler,queue,policy,status,finishBase,delivery,task};
+ return {tasks,execution,members,d,dispatches,continuations,mailbox,outcome,calls,scheduler,queue,policy,status,finishBase,delivery,task};
 }
 test('Lead advances a single scoped small step after the prior verified response; acceptance is separate',async t=>{
  const f=setup(t);
@@ -97,4 +99,60 @@ test('uncertain delivery is neither resent nor treated as permission to advance'
  await f.scheduler.tick(p);
  assert.equal(f.calls.length,1);
  await assert.rejects(f.queue({expectedRound:1}),/continuation_waiting_for_reply/);
+});
+
+function wakeFixture(t){
+ const f=setup(t);f.finishBase();f.policy.allowLeadRoundWake=true;
+ let sent=null,receipt=null,checks=0,wakes=0;
+ const operations=openPlanDraftOperations(':memory:');t.after(()=>operations.close());
+ const service=createLeadRoundWake({...f,operations,stores:{},isReady:()=>true,getPolicy:async()=>f.policy,pollMs:0,
+  record:()=>{},transport:{ready:async()=>true,send:async x=>{sent=x;wakes++;},inspect:async()=>receipt},
+  inspectCheckpoint:async()=>{checks++;return {state:'tests_missing'};}});
+ const actor={projectKey:p,memberId:'dev',sessionKey:'dev-session',generation:1,verified:true};
+ const formal=(job,type)=>f.mailbox.sendAuthenticated(p,'dev',{recipient:'lead',requestKey:'worker-'+type+'-'+job.round,type,
+  replyTo:job.messageId,body:'Report for this step.'},actor);
+ const reply=(decision,override={})=>{
+  receipt={...sent,verified:true,reply:JSON.stringify({operationId:sent.operationId,decision,
+   nextStep:decision==='continue'?'Fix the boundary only.':'',reportBack:decision==='continue'?'Say what changed.':''}),...override};
+ };
+ return {...f,service,formal,reply,counts:()=>[wakes,checks]};
+}
+test('verified formal progress wakes Lead exactly once and queues a bounded next round without Git',async t=>{
+ const f=wakeFixture(t);const first=await f.queue();
+ const [delivery]=await f.scheduler.tick(p);
+ f.mailbox.send(p,'dev',{recipient:'lead',type:'progress',requestKey:'ordinary',body:'done'});
+ assert.equal(await f.service.tick(p),null);
+ const progress=f.formal(first,'progress');
+ assert.equal(await f.service.allowMessage(p,progress),false);
+ assert.equal(await f.service.tick(p),null);
+ f.outcome.completed=true;await f.delivery.reconcile(p,delivery.executionId,{});
+ assert.equal((await f.service.tick(p)).state,'running');
+ f.reply('continue',{sessionKey:'not-lead'});
+ assert.equal(await f.service.tick(p),null);
+ f.reply('continue');
+ assert.equal((await f.service.tick(p)).outcome,'queued_next');
+ assert.equal(await f.service.allowMessage(p,progress),false);
+ assert.equal((await f.status()).round,2);
+ assert.deepEqual(f.counts(),[1,0]);
+ assert.equal(await f.service.tick(p),null);
+});
+test('reported completion checks evidence once and cannot trigger another development turn',async t=>{
+ const f=wakeFixture(t);const first=await f.queue();
+ f.outcome.completed=true;await f.scheduler.tick(p);
+ f.formal(first,'review_request');
+ assert.equal((await f.service.tick(p)).state,'running');
+ f.reply('continue');
+ assert.equal((await f.service.tick(p)).outcome,'invalid_reply');
+ assert.equal((await f.status()).round,1);
+ assert.deepEqual(f.counts(),[1,1]);
+});
+test('a formal terminal report arriving after progress still blocks the queued successor',async t=>{
+ const f=wakeFixture(t);const first=await f.queue();
+ f.outcome.completed=true;await f.scheduler.tick(p);
+ f.formal(first,'progress');await f.service.tick(p);
+ f.reply('continue');assert.equal((await f.service.tick(p)).outcome,'queued_next');
+ const stop=f.formal(first,'blocker');
+ assert.equal(await f.service.allowMessage(p,stop),true);
+ const next=f.mailbox.get(p,f.mailbox.latestContinuation(p,f.d.id).message);
+ assert.equal(await f.continuations.allowDelivery(p,next,1),false);
 });

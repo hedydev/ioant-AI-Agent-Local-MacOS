@@ -81,6 +81,8 @@ export function createTeamTaskContinuation({tasks,dispatches,members,mailbox,exe
    try{
     currentLead(p,scope.lead,scope.lead_generation);
     const {t,d}=active(p,scope.task);
+    const previous=scope.round>1?mailbox.continuationRound(p,scope.dispatch,scope.round-1):null;
+    if(previous&&stopReport(p,previous))return false;
     return t.revision===scope.task_revision&&d.id===scope.dispatch&&d.generation===scope.generation&&
      mailbox.latestContinuation(p,d.id)?.message===row.id&&!stopReport(p,scope);
    }catch{return false;}

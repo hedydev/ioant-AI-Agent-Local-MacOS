@@ -10,6 +10,7 @@ import {productProgress} from './team-product-progress.mjs';
 import {createLeaderDelivery} from './team-leader-delivery.mjs';
 import {createLeaderScheduler} from './team-leader-scheduler.mjs';
 import {inspectLeaderQueue} from './team-leader-queue.mjs';
+import {createLeadRoundWake} from './team-lead-round-wake.mjs';
 import {createTeamTaskContinuation} from './team-task-continuation.mjs';
 import {createTeamTaskCheckpoint} from './team-task-checkpoint.mjs';
 import {createTeamLeaderTools} from './team-leader-tools.mjs';
@@ -137,12 +138,19 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const messageEnabled=responseEnabled&&['resolveMessageRecipient','sendEmployeeMessage','verifyMessageDelivery'].every(k=>typeof adapters[k]==='function');
   const continuations=createTeamTaskContinuation({tasks,dispatches,members,mailbox,execution,getPolicy:p=>adapters.policy(p),
    available:messageEnabled});
-  const messageDelivery=messageEnabled?createTeamMessageDelivery({execution,allowDelivery:continuations.allowDelivery,resolveRecipient:createTeamRecipientVerifier({members,resolveRecipient:(p,m)=>adapters.resolveMessageRecipient(p,m,stores)}),send:v=>adapters.sendEmployeeMessage(v,stores),verifyDelivery:(...args)=>adapters.verifyMessageDelivery(...args),verifyCompletion:(lane,receipt)=>adapters.verifyResponseCompletion(lane,receipt,stores)}):null;
-  const messageScheduler=messageDelivery?createTeamMessageScheduler({members,mailbox,execution,delivery:messageDelivery,allowDelivery:continuations.allowDelivery,onError:adapters.onError}):null;
+  let leadRoundWake;
+  const allowTeamMessage=async(p,row,generation)=>await continuations.allowDelivery(p,row,generation)&&
+   (leadRoundWake?await leadRoundWake.allowMessage(p,row):true);
+  const messageDelivery=messageEnabled?createTeamMessageDelivery({execution,allowDelivery:allowTeamMessage,resolveRecipient:createTeamRecipientVerifier({members,resolveRecipient:(p,m)=>adapters.resolveMessageRecipient(p,m,stores)}),send:v=>adapters.sendEmployeeMessage(v,stores),verifyDelivery:(...args)=>adapters.verifyMessageDelivery(...args),verifyCompletion:(lane,receipt)=>adapters.verifyResponseCompletion(lane,receipt,stores)}):null;
+  const messageScheduler=messageDelivery?createTeamMessageScheduler({members,mailbox,execution,delivery:messageDelivery,allowDelivery:allowTeamMessage,onError:adapters.onError}):null;
   const memberLease=createTeamMemberLease({members,tasks,dispatches});
   mkdirSync(workspaceRoot,{recursive:true,mode:0o700});
   const git=createWorkspaceGit({workspaceRoot,resolveRepository:p=>adapters.resolveRepository(p,stores)});
   const inspectCheckpoint=createTeamTaskCheckpoint({tasks,dispatches,members,workspaces,git,reviews,execution});
+  if(messageEnabled&&adapters.planReviewTransport&&draftOps)leadRoundWake=createLeadRoundWake({tasks,dispatches,members,mailbox,
+   execution,operations:draftOps,continuations,transport:adapters.planReviewTransport,stores,
+   getPolicy:p=>adapters.policy(p),isReady:(p,m)=>onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
+   inspectCheckpoint,record:(p,e)=>recordBehavior(p,{actorKind:'system',actorId:'openclaw',source:'system',...e})});
   const workspaceLease=createTeamWorkspaceLease({workspaces,git,resolveBase:s=>adapters.resolveBase(s,stores),verifyMember:s=>memberLease.verify(s)});
   const isLogical=s=>projectTypes.typeOf(s.projectKey)!=='development';
   const acquireEnvironment=async s=>{if(!isLogical(s))return workspaceLease.acquire(s);if(adapters.supportsLogicalEnvironment!==true)throw Error('logical_environment_disabled');return {...logical.acquire(s),kind:'logical'};};
@@ -191,6 +199,9 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    waits.expire(projectKey);
    if(policy.paused!==true)waitEscalation.tick(projectKey);
    if(policy.paused!==true&&policy.allowLeaderDelivery===true&&leaderScheduler)await leaderScheduler.tick(projectKey);
+   if(policy.paused!==true&&leadRoundWake){
+    try{await leadRoundWake.tick(projectKey);}catch(e){adapters.onError?.(e);}
+   }
    if(policy.paused!==true&&messageScheduler)await messageScheduler.tick(projectKey,{maxAttempts:4});
    return {tasks:tasks.list(projectKey),members:members.list(projectKey).filter(m=>(policy.requireOnboarding!==true||onboardingReceipts.ready(projectKey,m.id,m.generation,roleProfiles.get(projectKey,m.role)?.revision??0))&&!execution.active(projectKey,m.id)&&!waits.list(projectKey).some(w=>w.waiter===m.id&&w.generation===m.generation&&w.state==='waiting')),health:await adapters.health(projectKey,stores),paused:policy.paused===true,maxParallel:policy.maxParallel??4};
   };
