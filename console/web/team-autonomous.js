@@ -281,7 +281,7 @@ function renderEmployeeChat(body,m){
 const taskLabels={ready:'待处理',assigned:'已分配',running:'进行中',review:'待验收',completed:'已完成',blocked:'阻塞',cancelled:'已取消'};
 $('#taskSearch').oninput=$('#taskState').onchange=()=>{if(board)renderTaskBoard(board);};
 function renderTaskBoard(b){
- const pending=(b.productRequests??[]).filter(r=>['submitted','proposed','revision_requested'].includes(r.state)).length;
+ const pending=(b.productRequests??[]).filter(r=>['submitted','proposed','revision_requested','clarification_requested'].includes(r.state)).length;
  $('#taskIntakeStatus').textContent=pending?pending+' 条需求仍在 Leader 办公室等待方案或批准。方案批准后，任务才进入看板。':'这里只显示已建立的任务；需求与方案在 Leader 办公室。';
 
  const metrics=$('#taskMetrics'),root=$('#tasks');metrics.replaceChildren();root.replaceChildren();
@@ -374,11 +374,29 @@ function renderProductRequests(b){
  const root=$('#productRequests');root.replaceChildren();
  const a=b.productAttention;if(a)root.append(node('p','待审批 '+a.proposals.length+' · 待验收 '+a.acceptance.length+' · 待 Leader 汇报 '+a.reportWork.length+' · 异常 '+a.blocked.length));
  const q=b.leaderQueue;if(q){const labels={empty:'暂无待处理需求',waiting_binding:'等待 Leader 绑定',waiting_employee:'等待 Leader 空闲',ready_for_delivery:'等待 Provider 投递（尚未发送）'};root.append(node('p',labels[q.state]+' · 本批待处理 '+q.pending.length+' 项','muted'));}
- const labels={submitted:b.leaderDeliveryEnabled?'待 Leader 处理':'已保存 · 未投递',proposed:'待审批',approved:'已批准',revision_requested:'待修改'};
+ const labels={submitted:b.leaderDeliveryEnabled?'待 Leader 处理':'已保存 · 未投递',proposed:'待审批',approved:b.manualLeadReview?'已确认方案 · 待评估人手':'已批准',revision_requested:'待修改',clarification_requested:'等待你补充'};
  for(const r of b.productRequests??[]){
   const card=node('article',undefined,'team-task-card');card.append(node('small',new Date(r.created_at).toLocaleString()+' · '+labels[r.state]),node('p',r.body));
   const pending=q?.pending.find(x=>x.id===r.id&&x.revision===r.revision);
   if(pending){const labels={pending:'待投递',reserved:'已预约响应通道',running:'正在处理，等待完成确认',uncertain:'投递结果不确定，禁止自动重发',settled:'响应已结束，尚未提交方案',cancelled:'发送前取消，待恢复'};card.append(node('small',labels[pending.deliveryState]??'未知状态'));if(pending.executionId)card.append(node('small','执行记录：'+pending.executionId));}
+  if(b.manualLeadReview){
+   for(const d of r.dialogue??[])card.append(node('strong',d.kind==='question'?'Leader 追问':'你的补充'),node('p',d.body));
+   if(r.state==='clarification_requested'){
+    const input=node('textarea');input.maxLength=4000;input.setAttribute('aria-label','回答 Leader 的追问');
+    const reply=node('button','保存补充');reply.onclick=()=>run(async()=>{
+     const body=input.value.trim();if(!body)throw Error('请先补充内容');
+     await api('labLeadAnswer',{id:r.id,expectedRevision:r.revision,body});await refresh();
+    });card.append(input,reply);
+   }
+   if(r.leadReview){
+    const state=r.leadReview.state;
+    const label={ready:'送给 Leader',running:'等待 Leader 回复',needs_review:'结果待核对，不要重发',preflight_failed:'发送前检查失败，见终端；重试检查'}[state]??'状态未知';
+    const deliver=node('button',label);
+    deliver.disabled=!['ready','preflight_failed'].includes(state);
+    deliver.onclick=()=>run(async()=>{await api('labLeadSend',{id:r.id,expectedRevision:r.revision});await refresh();});
+    card.append(deliver);
+   }
+  }
   if(r.proposal)card.append(node('strong','Leader 方案'),node('p',r.proposal));
   const progress=b.productProgress?.find(p=>p.requestId===r.id&&p.revision===r.revision);
   if(progress&&r.state==='approved'){const labels={no_task_plan:'无任务计划',activation_pending:'等待任务创建',tasks_completed:'关联任务已完成（不代表已部署）',attention_required:'需要处理阻塞或取消任务',in_progress:'执行中'};card.append(node('strong',labels[progress.state]??progress.state),node('p','完成 '+progress.counts.completed+' / '+progress.planned+' · 审查 '+progress.counts.review+' · 阻塞 '+progress.counts.blocked));for(const t of progress.tasks)card.append(node('small',t.title+' · '+t.state+(t.evidenceId?' · 验收证据 '+t.evidenceId:'')));}
@@ -393,13 +411,13 @@ function renderProductRequests(b){
     if(created.length!==plans.length){const retry=node('button','恢复任务创建');retry.onclick=()=>run(async()=>{await api('activateProductRequest',{id:r.id,expectedRevision:r.revision});await refresh();});card.append(retry);}
    }
   }
-  if(r.state==='proposed')for(const [label,approve] of [['批准方案',true],['要求修改',false]]){const btn=node('button',label);btn.onclick=()=>run(async()=>{await api('decideProductRequest',{id:r.id,expectedRevision:r.revision,approve});await refresh();});card.append(btn);}
+  if(r.state==='proposed')for(const [label,approve] of [[b.manualLeadReview?'确认方案（暂不派单）':'批准方案',true],['要求修改',false]]){const btn=node('button',label);btn.onclick=()=>run(async()=>{await api('decideProductRequest',{id:r.id,expectedRevision:r.revision,approve});await refresh();});card.append(btn);}
   root.append(card);
  }
  if(!(b.productRequests??[]).length)root.append(node('p','暂无产品需求'));
 }
 function renderLeader(b){
- $('#requestDeliveryStatus').textContent=b.leaderDeliveryEnabled?
+ $('#requestDeliveryStatus').textContent=b.manualLeadReview?'保存后在需求卡上点「送给 Leader」。等他回来后点刷新，查看追问或方案。':b.leaderDeliveryEnabled?
   '提交后进入需求队列；负责人确认前不算送达。':
   '可保存正式需求。负责人自动投递未接通，提交不等于已发到 Chat。';
  const button=$('#submitProductRequest');
