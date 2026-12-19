@@ -58,13 +58,20 @@ export function createTeamEmployeeInitialization({members,execution,receipts,ver
    }
    return verifyAndSettle(c,lane);
   },
-  async reconcile(projectKey,{memberId,generation}){
+  async reconcile(projectKey,{memberId,generation,recoverUnsubmitted=false}){
    const c=await current(projectKey,memberId,generation);
    const lane=execution.find(projectKey,memberId,generation,c.workKey);
    if(!lane)throw Error('employee_initialization_receipt_missing');
    if(lane.state==='settled'&&receipts.ready(projectKey,memberId,generation,c.packet.employee.profileRevision))return result(lane,'ready',true);
    if(!['running','uncertain'].includes(lane.state))throw Error('employee_initialization_not_reconcilable');
-   return verifyAndSettle(c,lane);
+   const observed=await verifyAndSettle(c,lane);
+   if(observed.ready||!recoverUnsubmitted||typeof transport.recoverUnsubmitted!=='function')return observed;
+   const now=await current(projectKey,memberId,generation);
+   const live=execution.get(projectKey,lane.id);
+   if(now.digest!==c.digest||now.s.sessionKey!==c.s.sessionKey||!['running','uncertain'].includes(live?.state))
+    throw Error('employee_initialization_context_changed');
+   if(await transport.recoverUnsubmitted({...descriptor(now.s,live,now.digest),packet:now.packet})!==true)return observed;
+   return verifyAndSettle(now,live);
   }
  };
 }

@@ -12,7 +12,7 @@ export function onboardingMarkerMatches(reply,marker){
  return wrapped?.[1].trim()===marker;
 }
 
-export function createChatDockEnrollmentTransport({client,scopes,inspectionOnly=false,onInspection=()=>{}}={}){
+export function createChatDockEnrollmentTransport({client,scopes,inspectionOnly=false,onInspection=()=>{},receiptRequestId=async s=>s.operationId}={}){
  if(typeof client?.jobByRequest!=='function'||typeof onInspection!=='function'||
   (!inspectionOnly&&(typeof client.createEnrollmentConversation!=='function'||typeof client.postEnrollmentMessage!=='function'))||
   !Array.isArray(scopes)||!scopes.length||!scopes.every(safeConfig))throw Error('chatdock_enrollment_not_configured');
@@ -92,13 +92,18 @@ export function createChatDockEnrollmentTransport({client,scopes,inspectionOnly=
     const report=state=>onInspection({memberId:s.memberId,state});
     if(!config){report('scope_unverified');return null;}
     let data;
-    try{data=await client.jobByRequest(config.accountId,s.operationId);}
+    let requestId;
+    try{
+     requestId=await receiptRequestId(s,config);
+     requireMatch(id(requestId),'chatdock_enrollment_invalid_receipt');
+     data=await client.jobByRequest(config.accountId,requestId);
+    }
     catch(error){report(error?.message==='chatdock_http_404'?'job_missing':'job_read_failed');return null;}
     const j=data?.job;
     if(!j){report('job_missing');return null;}
-    if(j.accountId!==config.accountId||j.projectId!==config.projectId||j.requestId!==s.operationId||
+    if(j.accountId!==config.accountId||j.projectId!==config.projectId||j.requestId!==requestId||
        j.conversationId!==s.sessionKey||j.projectVerified!==true){report('job_scope_unverified');return null;}
-    const evidence=inspectProviderJob(data,{...config,requestId:s.operationId,conversationId:s.sessionKey});
+    const evidence=inspectProviderJob(data,{...config,requestId,conversationId:s.sessionKey});
     if(!evidence.completed){
      report(j.status==='error'&&j.submissionAttempted===false&&j.submitted===false&&!j.userMessageId
       ?'not_submitted':evidence.state==='busy'?'in_progress':evidence.state==='uncertain'?'submission_unknown':'completion_unverified');

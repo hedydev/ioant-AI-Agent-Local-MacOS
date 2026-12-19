@@ -2,6 +2,7 @@ import {join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {openTeamService} from '../console/team-service.mjs';
 import {createChatDockEnrollmentTransport} from '../console/team-chatdock-enrollment-transport.mjs';
+import {scopedLeadRecovery} from './ai-team-lab-recover-lead.mjs';
 import {labKey,readLocalLabReadiness} from './ai-team-lab-mac-preflight.mjs';
 
 export async function runExistingOnboarding(employees,{start,reconcile,onStep=()=>{},allowSend,clock=Date.now,delay=sleep,maxWaitMs=55000}){
@@ -24,11 +25,12 @@ export async function runExistingOnboarding(employees,{start,reconcile,onStep=()
  return rows;
 }
 
-export async function initializeBoundLab({identity,client,allowSend,selectChat,authorizePost,markAttempt,onStep,onInspection=()=>{}}){
+export async function initializeBoundLab({identity,client,allowSend,selectChat,authorizePost,markAttempt,onStep,onInspection=()=>{},recoverLead=false,onRecovery=()=>{}}){
  const pins=new Map(identity.employees.map(e=>[e.id,e]));
  const local=readLocalLabReadiness(identity);
  if(local.registryVerified.length!==3||local.onboardingIssues.some(e=>e.reason==='role_profile_missing'))throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
- const transport=createChatDockEnrollmentTransport({client,inspectionOnly:!allowSend,onInspection:({memberId,state})=>onInspection(pins.get(memberId).actor,state),scopes:[{projectKey:labKey,projectId:identity.providerProjectId,accountId:identity.accountId}]});
+ const recovery=recoverLead?scopedLeadRecovery({identity,client,report:onRecovery}):null;
+ const transport=createChatDockEnrollmentTransport({client:recovery?.client??client,inspectionOnly:!allowSend,...(recovery?{receiptRequestId:recovery.receiptRequestId}:{}),onInspection:({memberId,state})=>onInspection(pins.get(memberId).actor,state),scopes:[{projectKey:labKey,projectId:identity.providerProjectId,accountId:identity.accountId}]});
  const check=s=>{
   const e=pins.get(s.memberId);
   if(!e||s.projectKey!==labKey||e.generation!==s.generation||e.conversationId!==s.sessionKey)throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
@@ -37,7 +39,7 @@ export async function initializeBoundLab({identity,client,allowSend,selectChat,a
  const deny=async()=>{throw Error('LAB_EXECUTION_DISABLED');};
  const service=openTeamService({dataRoot:identity.data,workspaceRoot:join(identity.data,'onboarding-inert-workspace'),providers:new Map(),
   adapters:{
-   policy:async p=>({authorized:p===labKey,requireOnboarding:true,allowEmployeeInitialization:true,paused:true}),
+   policy:async p=>({authorized:p===labKey,requireOnboarding:true,allowEmployeeInitialization:true,allowKnownUnsubmittedInitializationRecovery:recoverLead,paused:true}),
    resolveProjectBrief:async()=> 'AI-Team-Lab 隔离验收。只接收岗位规则和身份初始化。此轮没有开发、测试或发布任务。',
    resolveSession:async()=>null,resolveRepository:deny,resolveBase:deny,acquireLeases:deny,verifyLeases:deny,
    buildContext:deny,health:async()=>[],verifyTaskEvidence:deny,withSettlementLock:deny,verifyAcceptance:deny,revokeTaskAccess:deny,
@@ -50,11 +52,30 @@ export async function initializeBoundLab({identity,client,allowSend,selectChat,a
      if(m.generation!==e.generation||m.session_key!==e.conversationId||m.state!=='idle'||m.task_id!==null)throw Error('LAB_ONBOARDING_SCOPE_UNVERIFIED');
      return authorizePost(e.conversationId,async()=>{markAttempt();return transport.employeeOnboardingTransport.send(s,stores);});
     },
+    ...(recovery?{recoverUnsubmitted:async(s,stores)=>{
+     const e=check(s);
+     if(e.actor!=='C'||!await selectChat(e))throw Error('LAB_ONBOARDING_TARGET_NOT_IDLE');
+     return recovery.recover(s,()=>authorizePost(e.conversationId,async()=>{
+      markAttempt();return transport.employeeOnboardingTransport.send(s,stores);
+     }));
+    }}:{}),
     inspect(s,stores){check(s);return transport.employeeOnboardingTransport.inspect(s,stores);}
    }
   }
  });
  try{
+  if(recovery){
+   const {lead}=recovery;onStep(lead.actor);
+   let result=await service.reconcileEmployeeInitialization(labKey,{memberId:lead.id,generation:lead.generation,recoverUnsubmitted:true});
+   if(!result.ready){
+    const retryState=await recovery.readRetryState();
+    if(retryState==='pending'){
+     await sleep(12000);
+     result=await service.reconcileEmployeeInitialization(labKey,{memberId:lead.id,generation:lead.generation});
+    }
+   }
+   return [{actor:lead.actor,state:result.phase,ready:result.ready===true}];
+  }
   return await runExistingOnboarding(identity.employees,{allowSend,onStep,
    start:e=>service.initializeEmployeeChat(labKey,{memberId:e.id,chatId:e.conversationId,expectedGeneration:e.generation-1}),
    reconcile:e=>service.reconcileEmployeeInitialization(labKey,{memberId:e.id,generation:e.generation})});

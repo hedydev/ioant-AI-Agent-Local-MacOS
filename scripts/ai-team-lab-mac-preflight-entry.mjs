@@ -12,7 +12,8 @@ const [mode,serverModule]=process.argv.slice(2);
 const temp=safeDirectory(realpathSync(tmpdir()));
 const receiptDir=join(temp,'openclaw-ai-team-lab-preflight');
 const prepare=mode==='--prepare-local';
-const enroll=mode==='--initialize-existing',reconcile=mode==='--reconcile-onboarding';
+const recoverLead=mode==='--recover-lead-onboarding';
+const enroll=mode==='--initialize-existing'||recoverLead,reconcile=mode==='--reconcile-onboarding';
 const live=mode==='--open-isolated'||prepare||enroll||reconcile;
 const base={schema:3,project:'AI-Team-Lab',mode,readOnly:!prepare&&!enroll&&!reconcile,messagesSent:enroll?null:0,
  chatsCreated:0,automaticDispatchChanged:false,realDispatchReady:false};
@@ -91,7 +92,8 @@ try{
    const {initializeBoundLab}=await import('./ai-team-lab-onboard-existing.mjs');
    result.messagesAttempted=0;
    result.onboardingInspection={};
-   const rows=await step('employee_onboarding',()=>initializeBoundLab({identity:s,client,allowSend:enroll,
+   const rows=await step('employee_onboarding',()=>initializeBoundLab({identity:s,client,allowSend:enroll,recoverLead,
+    onRecovery:state=>{result.recoveryState=state;},
     selectChat:async e=>await selectVerifiedChat(e)&&inspectProviderActivity(await client.activeJob(s.accountId,e.conversationId))==='idle',
     authorizePost:async(id,send)=>{if(armedConversation)throw Error('LAB_ONBOARDING_POST_ALREADY_ARMED');armedConversation=id;
      try{return await send();}finally{armedConversation=null;}},
@@ -100,7 +102,7 @@ try{
     onStep:actor=>console.error('Lab '+actor+': verify onboarding acknowledgement.')}));
    result.onboardingResults=rows;
    Object.assign(result,readLocalLabReadiness(s));
-   result.code=result.onboardingCurrent.length===3?'LAB_ONBOARDING_VERIFIED':'LAB_ONBOARDING_RECONCILIATION_REQUIRED';
+   result.code=recoverLead&&result.onboardingCurrent.includes('C')?'LAB_LEAD_ONBOARDING_VERIFIED':result.onboardingCurrent.length===3?'LAB_ONBOARDING_VERIFIED':'LAB_ONBOARDING_RECONCILIATION_REQUIRED';
   }
  }
 }catch(e){
@@ -117,4 +119,4 @@ try{
  renameSync(pending,join(dir,'latest.json'));
 }catch{result.receiptSaved=false;}
 console.log(JSON.stringify(result,null,2));
-if(!['LAB_LOCAL_ONLY','LAB_SESSIONS_VERIFIED','LAB_ONBOARDING_VERIFIED'].includes(result.code))process.exitCode=1;
+if(!['LAB_LOCAL_ONLY','LAB_SESSIONS_VERIFIED','LAB_ONBOARDING_VERIFIED','LAB_LEAD_ONBOARDING_VERIFIED'].includes(result.code))process.exitCode=1;

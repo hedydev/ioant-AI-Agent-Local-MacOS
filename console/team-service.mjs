@@ -127,7 +127,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const onboardingTransport=adapters.employeeOnboardingTransport;
   const employeeInitialization=onboardingTransport&&sessionBindingVerifier?createTeamEmployeeInitialization({
    members,execution,receipts:onboardingReceipts,verifyBinding:sessionBindingVerifier,transport:{
-    send:s=>onboardingTransport.send(s,stores),inspect:s=>onboardingTransport.inspect(s,stores)
+    send:s=>onboardingTransport.send(s,stores),inspect:s=>onboardingTransport.inspect(s,stores),
+    ...(typeof onboardingTransport.recoverUnsubmitted==='function'?{recoverUnsubmitted:s=>onboardingTransport.recoverUnsubmitted(s,stores)}:{})
    },
    createPacket:async scope=>{
     const principal=Object.freeze({});
@@ -432,11 +433,12 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     if(row.session_key!==chatId||row.generation!==intended||row.state!=='idle')throw Error('employee_initialization_binding_invalid');
     return employeeInitialization.start(projectKey,{memberId,generation:intended});
    },
-   async reconcileEmployeeInitialization(projectKey,{memberId,generation}){
+   async reconcileEmployeeInitialization(projectKey,{memberId,generation,recoverUnsubmitted=false}){
     ensure();const policy=await adapters.policy(projectKey);ensure();
     if(policy?.authorized!==true||policy.requireOnboarding!==true||policy.allowEmployeeInitialization!==true||!employeeInitialization)
      throw Error('employee_initialization_disabled');
-    return employeeInitialization.reconcile(projectKey,{memberId,generation});
+    if(recoverUnsubmitted&&policy.allowKnownUnsubmittedInitializationRecovery!==true)throw Error('employee_initialization_recovery_disabled');
+    return employeeInitialization.reconcile(projectKey,{memberId,generation,recoverUnsubmitted});
    },
    async createTask(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return tasks.create(projectKey,input);},
    async deliverEmployeeMessage(projectKey,messageId,recipient){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(!messageDelivery)throw Error('message_delivery_adapter_unavailable');const message=mailbox.inbox(projectKey,recipient,{limit:100}).find(m=>m.id===messageId);if(!message)throw Error('pending_message_not_found');return messageDelivery.deliver(projectKey,message);},
