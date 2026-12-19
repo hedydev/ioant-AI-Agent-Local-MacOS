@@ -164,3 +164,31 @@ test('runner stops immediately after a proved pre-submit failure, without pollin
   fetchImpl:async(u,o)=>f.response(u,o),wait:async()=>{polls++;}}),/QA_PROVIDER_NOT_SUBMITTED/);
  assert.equal(f.posts.length,1);assert.equal(polls,0);
 });
+
+test('initial QA check uses one shared inventory scan and does not queue or send before launcher admission',async t=>{
+ const f=setup(t,{autoComplete:true}),dataDir=mkdtempSync(join(tmpdir(),'fanin-admission-'));
+ t.after(()=>rmSync(dataDir,{recursive:true,force:true}));
+ const seen=[];
+ const stopAtAdmission=runQaFanIn({baseUrl:url,token:'fixture',accountId,projectId,chatIds:[A,B,C],dataDir,
+  fetchImpl:async(u,o)=>{seen.push(u.pathname);return f.response(u,o);},wait:async()=>{},
+  onBindingsVerified:async()=>{throw Error('launcher_paused');}});
+ await assert.rejects(stopAtAdmission,/launcher_paused/);
+ assert.deepEqual(seen,['runtime','accounts','projects','project-conversations'].map(r=>'/v1/provider/'+r));
+ assert.equal(f.posts.length,0);
+});
+
+test('three QA pins require positive membership across pages and refuse a foreign Chat before admission',async t=>{
+ const f=setup(t),dataDir=mkdtempSync(join(tmpdir(),'fanin-project-'));
+ t.after(()=>rmSync(dataDir,{recursive:true,force:true}));
+ let pages=0,admitted=false;
+ await assert.rejects(runQaFanIn({baseUrl:url,token:'fixture',accountId,projectId,chatIds:[A,B,C],dataDir,
+  fetchImpl:async(u,o)=>{
+   if(!u.pathname.endsWith('project-conversations'))return f.response(u,o);
+   pages++;
+   if(u.searchParams.get('cursor')==='0')return Response.json({projectId,conversations:[{id:A,projectId},{id:B,projectId}],cursor:'next'});
+   return Response.json({projectId,conversations:[{id:C,projectId:'other'}],cursor:null});
+  },
+  onBindingsVerified:async()=>{admitted=true;}
+ }),/QA_MEMBERSHIP_UNVERIFIED/);
+ assert.equal(pages,2);assert.equal(admitted,false);assert.equal(f.posts.length,0);
+});

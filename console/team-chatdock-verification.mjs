@@ -24,8 +24,11 @@ export function inspectProviderActivity(response){
  if(response.job&&response.job.status==='uncertain')return 'unknown';
  return ['busy','idle'].includes(response.runtime.state)?response.runtime.state:'unknown';
 }
-export async function verifyChatDockMembership(client,{accountId,projectId,conversationId},maxPages=20){
- if(![accountId,projectId,conversationId].every(v=>typeof v==='string'&&v.length>0)||!Number.isInteger(maxPages)||maxPages<1||maxPages>100)throw Error('invalid_chatdock_scope');
+export async function verifyChatDockMemberships(client,{accountId,projectId,conversationIds},maxPages=20){
+ if(![accountId,projectId].every(v=>typeof v==='string'&&v.length>0)||!Array.isArray(conversationIds)||
+    !conversationIds.length||conversationIds.length>20||!conversationIds.every(v=>typeof v==='string'&&v.length>0)||
+    new Set(conversationIds).size!==conversationIds.length||!Number.isInteger(maxPages)||maxPages<1||maxPages>100)throw Error('invalid_chatdock_scope');
+ const requested=[...conversationIds],missing=new Set(requested);
  const runtime=inspectProviderRuntime(await client.runtime());
  if(!runtime.compatible||!runtime.ready)return {verified:false,reason:'provider_not_ready'};
  const accounts=await client.accounts();
@@ -39,14 +42,17 @@ export async function verifyChatDockMembership(client,{accountId,projectId,conve
   visited.add(cursor);
   const page=await client.projectConversations(accountId,projectId,cursor);
   if(page.projectId!==projectId||!Array.isArray(page.conversations))return {verified:false,reason:'invalid_project_page'};
-  if(page.conversations.some(c=>c.id===conversationId&&c.projectId===projectId)){
-   return {verified:true,accountId,projectId,conversationId};
-  }
+  for(const scoped of page.conversations)if(scoped?.projectId===projectId)missing.delete(scoped.id);
+  if(!missing.size)return {verified:true,accountId,projectId,conversationIds:requested};
   if(page.cursor===null)return {verified:false,reason:'conversation_not_found'};
   if(typeof page.cursor!=='string'||!page.cursor)return {verified:false,reason:'invalid_cursor'};
   cursor=page.cursor;
  }
  return {verified:false,reason:'page_limit'};
+}
+export async function verifyChatDockMembership(client,{accountId,projectId,conversationId},maxPages=20){
+ const result=await verifyChatDockMemberships(client,{accountId,projectId,conversationIds:[conversationId]},maxPages);
+ return result.verified?{verified:true,accountId,projectId,conversationId}:result;
 }
 
 // Creation evidence must establish the new identity before normal job verification.

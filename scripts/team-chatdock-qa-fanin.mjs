@@ -1,5 +1,4 @@
 import {createChatDockClient} from '../console/team-chatdock-client.mjs';
-import {verifyChatDockMembership} from '../console/team-chatdock-verification.mjs';
 import {createTeamChatDockQaDelivery} from '../console/team-chatdock-qa-delivery.mjs';
 import {createTeamMessageDelivery} from '../console/team-message-delivery.mjs';
 import {createTeamMessageScheduler} from '../console/team-message-scheduler.mjs';
@@ -9,7 +8,7 @@ import {join} from 'node:path';
 
 const waitDefault=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const ensure=(ok,code)=>{if(!ok)throw Error(code);};
-export async function runQaFanIn({baseUrl,token,accountId,projectId,chatIds,dataDir,onProgress=()=>{},wait=waitDefault,fetchImpl,runNumber=14}){
+export async function runQaFanIn({baseUrl,token,accountId,projectId,chatIds,dataDir,onProgress=()=>{},onBindingsVerified=async()=>{},wait=waitDefault,fetchImpl,runNumber=14}){
  ensure(Number.isSafeInteger(runNumber)&&runNumber>=14&&runNumber<=99,'QA_RUN_NUMBER_INVALID');
  const projectKey='isolated-qa',actors=['A','B','C'];
  ensure(Array.isArray(chatIds)&&chatIds.length===3&&new Set(chatIds).size===3,'QA_BINDINGS_MISMATCH');
@@ -18,12 +17,13 @@ export async function runQaFanIn({baseUrl,token,accountId,projectId,chatIds,data
  const rows=bindings.map(b=>({id:b.memberId,generation:b.generation,state:'idle',session_key:b.sessionKey}));
  const members={get:(p,id)=>p===projectKey?rows.find(m=>m.id===id):null,list:p=>p===projectKey?rows:[]};
  const client=createChatDockClient({baseUrl,token,fetchImpl,timeoutMs:60000,qaWriteScope:{accountId,projectId,conversationIds:chatIds}});
- for(const b of bindings)ensure((await verifyChatDockMembership(client,b)).verified===true,'QA_MEMBERSHIP_UNVERIFIED');
  const mailbox=openTeamMailbox(join(dataDir,'mail.sqlite'),{members});
  const execution=openEmployeeExecution(join(dataDir,'lanes.sqlite'));
  try{
   const result={bindingsVerified:true,questionsQueued:0,jobReceipts:0,serialDelivery:false,repliesCorrelated:false,completed:[]};
   const bridge=createTeamChatDockQaDelivery({bindings,members,mailbox,execution,client});
+  ensure(await bridge.verifyBindings(),'QA_MEMBERSHIP_UNVERIFIED');
+  await onBindingsVerified();
   const delivery=createTeamMessageDelivery({execution,...bridge});
   const scheduler=createTeamMessageScheduler({members,mailbox,execution,delivery});
   const marker=who=>'OPENCLAW-FANIN-'+runNumber+'-'+who+'-OK';
