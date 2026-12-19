@@ -1,5 +1,5 @@
 // ChatDock discovery is read-only unless an isolated write scope is supplied.
-export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fetchImpl=globalThis.fetch,timeoutMs=10000,qaWriteScope,enrollmentWriteScopes,planReviewWriteScopes}={}){
+export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fetchImpl=globalThis.fetch,timeoutMs=10000,qaWriteScope,enrollmentWriteScopes,planReviewWriteScopes,employeeDialogueWriteScopes}={}){
  const base=new URL(baseUrl);
  if(base.protocol!=='http:'||!['127.0.0.1','[::1]'].includes(base.hostname)||base.username||base.password||base.pathname!=='/'||base.search||base.hash)throw Error('chatdock_loopback_required');
  if(typeof token!=='string'||!token.trim()||/[\r\n]/.test(token))throw Error('chatdock_provider_token_required');
@@ -36,6 +36,17 @@ export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fet
    if(!uuid(p?.accountId)||!/^g-p-[a-f0-9]{32}$/.test(p.projectId??'')||reviewPairs.has(pair))
     throw Error('chatdock_invalid_plan_review_scope');
    reviewPairs.add(pair);
+  }
+ }
+ const dialoguePairs=new Set();
+ if(employeeDialogueWriteScopes!==undefined){
+  if(qa||!Array.isArray(employeeDialogueWriteScopes)||!employeeDialogueWriteScopes.length||employeeDialogueWriteScopes.length>20)
+   throw Error('chatdock_invalid_employee_dialogue_scope');
+  for(const p of employeeDialogueWriteScopes){
+   const key=p?.accountId+'|'+p?.projectId;
+   if(!uuid(p?.accountId)||!/^g-p-[a-f0-9]{32}$/.test(p.projectId??'')||dialoguePairs.has(key))
+    throw Error('chatdock_invalid_employee_dialogue_scope');
+   dialoguePairs.add(key);
   }
  }
  async function read(path,query={},body){
@@ -76,6 +87,12 @@ export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fet
   ...(reviewPairs.size?{postPlanReviewMessage:({accountId,projectId,conversationId,requestId,text})=>{
    if(!reviewPairs.has(accountId+'|'+projectId)||!uuid(conversationId)||!uuid(requestId)||
       typeof text!=='string'||!text.trim()||text.length>22000)throw Error('chatdock_plan_review_scope_mismatch');
+   return read('conversations/'+segment(conversationId)+'/messages',{accountId},
+    {projectId,requestId,text,modelMode:'instant',modelFamily:'gpt-6.2-sol'});
+  }}:{}),
+  ...(dialoguePairs.size?{postEmployeeDialogue:({accountId,projectId,conversationId,requestId,text})=>{
+   if(!dialoguePairs.has(accountId+'|'+projectId)||!uuid(conversationId)||!uuid(requestId)||
+      typeof text!=='string'||!text.trim()||text.length>22000)throw Error('chatdock_employee_dialogue_scope_mismatch');
    return read('conversations/'+segment(conversationId)+'/messages',{accountId},
     {projectId,requestId,text,modelMode:'instant',modelFamily:'gpt-6.2-sol'});
   }}:{}),

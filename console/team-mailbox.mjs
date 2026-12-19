@@ -27,12 +27,12 @@ export function openTeamMailbox(file,{members}={}){
  }
  return {
   send(p,sender,args={}){
-   if(args?.requestKey?.startsWith?.(continuationPrefix))throw Error('reserved_continuation_key');
+   if((args?.requestKey?.startsWith?.(continuationPrefix)||args?.requestKey?.startsWith?.('provider-round:')))throw Error('reserved_continuation_key');
    return tx(()=>write(p,sender,args));
   },
   // The worker identity/generation is derived from the authenticated tool boundary.
   sendAuthenticated(p,sender,args,actor){
-   if(args?.requestKey?.startsWith?.(continuationPrefix))throw Error('reserved_continuation_key');
+   if((args?.requestKey?.startsWith?.(continuationPrefix)||args?.requestKey?.startsWith?.('provider-round:')))throw Error('reserved_continuation_key');
    return tx(()=>{
     const parent=args?.replyTo?index.byMessage(p,args.replyTo):null;
     if(!parent||!['progress','blocker','review_request','handoff'].includes(args.type))return write(p,sender,args);
@@ -53,6 +53,19 @@ export function openTeamMailbox(file,{members}={}){
     JOIN employee_messages m ON m.id=r.message AND m.project=r.project
     WHERE r.project=? AND r.parent=? ORDER BY CASE WHEN m.type='progress' THEN 0 ELSE 1 END DESC,
     r.recorded_at DESC,r.rowid DESC LIMIT 1`).get(p,parent)??null;
+  },
+  recordVerifiedProviderRound(p,{messageId,memberId,generation,sessionKey,laneId,type,body}){
+   if(!['progress','review_request','handoff','blocker'].includes(type)||!valid(laneId)||!valid(messageId))
+    throw Error('invalid_provider_round_report');
+   return tx(()=>{
+    const parent=index.byMessage(p,messageId),m=members.get(p,memberId);
+    if(!parent||parent.member!==memberId||generation!==parent.generation||
+       m.generation!==generation||m.session_key!==sessionKey||!m.session_key)throw Error('continuation_report_scope_changed');
+    const row=write(p,memberId,{recipient:parent.lead,requestKey:'provider-round:'+laneId,type,body,replyTo:messageId});
+    db.prepare('INSERT OR IGNORE INTO team_continuation_reports(project,message,parent,generation,recorded_at) VALUES (?,?,?,?,?)')
+     .run(p,row.id,parent.message,generation,Date.now());
+    return row;
+   });
   },
   latestContinuation:index.latest,
   continuationFor:index.byMessage,

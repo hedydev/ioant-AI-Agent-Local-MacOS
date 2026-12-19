@@ -11,6 +11,7 @@ import {createLeaderDelivery} from './team-leader-delivery.mjs';
 import {createLeaderScheduler} from './team-leader-scheduler.mjs';
 import {inspectLeaderQueue} from './team-leader-queue.mjs';
 import {createLeadRoundWake} from './team-lead-round-wake.mjs';
+import {createMessageResponsePoller} from './team-message-response-poller.mjs';
 import {createTeamTaskContinuation} from './team-task-continuation.mjs';
 import {createTeamTaskCheckpoint} from './team-task-checkpoint.mjs';
 import {createTeamLeaderTools} from './team-leader-tools.mjs';
@@ -143,6 +144,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const allowTeamMessage=async(p,row,generation)=>await continuations.allowDelivery(p,row,generation)&&
    (leadRoundWake?await leadRoundWake.allowMessage(p,row):true);
   const messageDelivery=messageEnabled?createTeamMessageDelivery({execution,allowDelivery:allowTeamMessage,resolveRecipient:createTeamRecipientVerifier({members,resolveRecipient:(p,m)=>adapters.resolveMessageRecipient(p,m,stores)}),send:v=>adapters.sendEmployeeMessage(v,stores),verifyDelivery:(...args)=>adapters.verifyMessageDelivery(...args),verifyCompletion:(lane,receipt)=>adapters.verifyResponseCompletion(lane,receipt,stores)}):null;
+  const pollEmployeeResponses=messageDelivery&&typeof adapters.shouldPollMessage==='function'?
+   createMessageResponsePoller({members,execution,delivery:messageDelivery,shouldPoll:adapters.shouldPollMessage,onError:adapters.onError}):null;
   const messageScheduler=messageDelivery?createTeamMessageScheduler({members,mailbox,execution,delivery:messageDelivery,allowDelivery:allowTeamMessage,onError:adapters.onError}):null;
   const memberLease=createTeamMemberLease({members,tasks,dispatches});
   mkdirSync(workspaceRoot,{recursive:true,mode:0o700});
@@ -208,6 +211,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    waits.expire(projectKey);
    if(policy.paused!==true)waitEscalation.tick(projectKey);
    if(policy.paused!==true&&policy.allowLeaderDelivery===true&&leaderScheduler)await leaderScheduler.tick(projectKey);
+   if(policy.paused!==true&&pollEmployeeResponses)await pollEmployeeResponses(projectKey);
    if(policy.paused!==true&&leadRoundWake){
     try{await leadRoundWake.tick(projectKey);}catch(e){adapters.onError?.(e);}
    }
