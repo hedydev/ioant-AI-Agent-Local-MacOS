@@ -56,7 +56,11 @@ test('authorized employee message uses one scoped Provider job and imports only 
  const first=await delivery.deliver(projectKey,row);
  assert.equal(first.state,'running');assert.equal(posts,1);
  assert.equal(sent.requestId,first.executionId);assert.equal(sent.modelMode,'instant');
- assert.match(sent.text,/来自：lead（lead）[\s\S]*收件人：dev（developer）/);
+ const envelope=JSON.parse(sent.text.split('\n')[1]);
+ assert.equal(envelope.v,1);
+ assert.deepEqual(envelope.from,{id:'lead',name:'lead',role:'lead'});
+ assert.deepEqual(envelope.to,{id:'dev',name:'dev',role:'developer'});
+ assert.equal(envelope.body,'small step');
  assert.equal(mailbox.wakeReports(projectKey,row.id),null);
  const poll=createMessageResponsePoller({members,execution,delivery,shouldPoll:adapter.shouldPollMessage,intervalMs:1,clock:()=>++clock});
  job={...job,status:'complete',submitted:true,completionVerified:true,projectVerified:true,userMessageId:'u',assistantMessageId:'a',

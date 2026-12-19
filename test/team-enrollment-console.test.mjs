@@ -32,6 +32,12 @@ test('dashboard exposes only a scoped enrollment count and the board shows the o
  const page=await fetch(origin+'/autonomous');
  assert.equal(page.status,200);
  assert.match(await page.text(),/id="leadEnrollmentInbox"/);
+ for(const path of ['/team-work-chat-files.js','/team-drive-references.js']){
+  const asset=await fetch(origin+path);
+  assert.equal(asset.status,200);
+  assert.match(asset.headers.get('content-type'),/javascript/);
+  await asset.text();
+ }
  const r=await post({action:'dashboard'});
  assert.equal(r.status,200);
  const dashboard=await r.json();

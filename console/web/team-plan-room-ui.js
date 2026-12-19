@@ -1,5 +1,6 @@
 import {renderLeadFinalization} from './team-lead-finalization-ui.js';
 import {renderPlanInvitationActions} from './team-plan-invitation-ui.js';
+import {renderWorkChatMessageBody} from './team-work-chat-files.js';
 const labels={accept:'已接受',split:'建议拆分',blocked:'有阻塞',unavailable:'暂无档期'};
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{
@@ -68,7 +69,10 @@ export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel}
      const who=r.sender?.name??names.get(r.memberId)??'历史成员';
      const text=r.kind==='feedback'?'任务「'+(r.title??r.nodeId)+'」：'+(labels[r.decision]??r.decision):r.body;
      const time=el('small',new Date(r.at).toLocaleString());
-     bubble.append(el('strong',who+(r.sender?.role&&r.sender.role!=='owner'?' · '+roleLabel(r.sender.role):'')),el('p',text),time);log.append(bubble);
+     bubble.append(el('strong',who+(r.sender?.role&&r.sender.role!=='owner'?' · '+roleLabel(r.sender.role):'')));
+     if(r.kind==='chat')renderWorkChatMessageBody(bubble,text,el);
+     else bubble.append(el('p',text));
+     bubble.append(time);log.append(bubble);
     }
     if(!records.length)log.append(el('p','分工讨论已开始。成员可留言，或回填本人任务的决定。'));
     if(atBottom||!previous)log.scrollTop=log.scrollHeight;

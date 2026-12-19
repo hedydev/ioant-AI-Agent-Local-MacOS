@@ -4,6 +4,7 @@ import {renderProjectPhaseDigest} from './team-plan-execution-ui.js';
 import {renderTaskPlanReviews} from './team-plan-review-ui.js';
 import {renderEnrollmentStatus,renderOpenEnrollmentIssues} from './team-enrollment-status-ui.js';
 import {createBehaviorView} from './team-behavior-ui.js';
+import {renderWorkChatMessageBody} from './team-work-chat-files.js';
 const $=s=>document.querySelector(s);
 let busy=false,board=null,boardProject=null;
 const lines=s=>s.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
@@ -538,7 +539,7 @@ async function refreshWorkChat(){
   if(signature!==chatSignature){
    chatSignature=signature;workMessages.replaceChildren();
    for(const row of state.messages){
-    const bubble=(who,body,cls)=>{const b=node('article',undefined,'work-chat-bubble '+cls);b.append(node('strong',who),node('p',body));workMessages.append(b);};
+    const bubble=(who,body,cls)=>{const b=node('article',undefined,'work-chat-bubble '+cls);b.append(node('strong',who));renderWorkChatMessageBody(b,body,node);workMessages.append(b);};
     bubble(row.from+' · 项目负责人',row.body,'owner');
     if(row.reply)bubble(row.to+' · '+memberRole(row.role),row.reply,'employee');
     else workMessages.append(node('small',({queued:state.busy?'等待投递':'投递未确认，请查终端，不要重发',sending:state.busy?'已开始投递，等待回复':'投递结果待核对，不要重发',not_sent:'未发送，请先检查终端',uncertain:'投递结果待核对，不要重发'})[row.state]??'等待状态确认'));

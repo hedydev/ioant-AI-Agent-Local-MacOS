@@ -169,6 +169,8 @@ progress::-webkit-progress-value{background:var(--accent)}
 .work-chat-bubble.owner{align-self:flex-end}
 .work-chat-bubble.employee{align-self:flex-start}
 .work-chat-bubble p{margin:.3rem 0 0}
+.work-chat-file{display:grid;gap:.25rem;padding:.55rem .7rem;margin-top:.5rem;border:1px solid var(--line,#364153);border-radius:8px}
+.work-chat-file a{color:var(--accent,#786bfa);text-decoration:underline}
 #workChatForm{display:grid;grid-template-columns:1fr auto;align-items:end;gap:.65rem;margin-top:.65rem}
 #workChatDraft{width:100%}
 @media(max-width:700px){.work-chat{grid-template-columns:minmax(0,1fr)}}

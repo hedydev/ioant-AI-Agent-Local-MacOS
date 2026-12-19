@@ -15,7 +15,7 @@ test('owner work IM shows participant discussion and sends to the exact visible 
  const api=async(action,args)=>{
   if(action==='listPlanRooms')return [group];
   if(action==='readPlanRoom')return {...group,state,participants:[{id:'a',name:'Dev A',role:'developer'}],
-   messages:[{sender:{id:'a',name:'Dev A',role:'developer'},body:'我来做规则',at:3}],feedback:[{
+   messages:[{sender:{id:'a',name:'Dev A',role:'developer'},body:'我来做规则 https://drive.google.com/file/d/Test_Screenshot_ID/view',at:3}],feedback:[{
     memberId:'a',nodeId:'logic',title:'规则模块',decision:'accept',updatedAt:4}]};
   if(action==='postPlanRoom'){post=args;return {messageId:args.messageId};}
   throw Error('unexpected action');
@@ -28,6 +28,7 @@ test('owner work IM shows participant discussion and sends to the exact visible 
  assert.equal(nodes.planRoomThread.hidden,false);
  assert.match(nodes.planRoomMembers.textContent,/Dev A/);
  assert.match(allText(nodes.planRoomTimeline),/我来做规则[\s\S]*规则模块.*已接受/);
+ assert.match(allText(nodes.planRoomTimeline),/Drive 文件[\s\S]*未核验访问/);
  nodes.planRoomDraft.value='确认接口再动工';
  await nodes.planRoomForm.onsubmit({preventDefault(){}});
  assert.equal(post.id,'snake');assert.equal(post.requestRevision,3);assert.equal(post.version,2);assert.equal(post.body,'确认接口再动工');

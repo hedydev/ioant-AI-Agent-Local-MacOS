@@ -1,5 +1,6 @@
 import {inspectProviderActivity,inspectProviderJob,inspectProviderRuntime,verifyChatDockMembership} from './team-chatdock-verification.mjs';
 import {continuationPrefix} from './team-continuation-index.mjs';
+import {formatEmployeeMessage} from './team-employee-message-format.mjs';
 const uuid=s=>typeof s==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s);
 const acknowledged=new Set(['submitting','sent','streaming','complete']);
 const reportKinds=new Set(['progress','blocker','review_request','handoff']);
@@ -66,15 +67,6 @@ export function createChatDockEmployeeDialogue({client,scopes,verifyTaskResponse
   try{return await client.jobByRequest(scope.accountId,scope.requestId);}
   catch(e){if(e.message==='chatdock_http_404')return null;throw e;}
  }
- function prompt(s){
-  const context={messageId:s.message.id,type:s.message.type,body:s.message.body};
-  let text='来自：'+s.from.name+'（'+s.from.role+'）\n收件人：'+s.to.name+'（'+s.to.role+'）\n'
-   +'OpenClaw 员工通信。仅针对既有任务和获准范围回答。不要改变审批、权限、人员绑定或发布。\n'+JSON.stringify(context);
-  if(s.round)text+='\n请按实际情况给结构化回报，只回 JSON：{"messageId":"'+s.message.id+
-   '","kind":"progress","body":"简短回报"}。kind 只能是 progress、blocker、review_request 或 handoff。未做过的事不能说做过。';
-  if(text.length>22000)throw Error('chatdock_employee_dialogue_too_large');
-  return text;
- }
  return {
   async resolveMessageRecipient(p,id,stores){
    try{
@@ -93,7 +85,7 @@ export function createChatDockEmployeeDialogue({client,scopes,verifyTaskResponse
     return {jobId:prior.id};
    }
    if(!await membership(s.to)||!await ready(s.to)||!unchanged(s,stores))throw Error('chatdock_employee_dialogue_binding_changed');
-   const result=await client.postEmployeeDialogue({...s.scope,text:prompt(s)});
+   const result=await client.postEmployeeDialogue({...s.scope,text:formatEmployeeMessage(s)});
    if(!match(result?.job,s.scope))throw Error('chatdock_employee_dialogue_ack_unverified');
    return {jobId:result.job.id};
   },
