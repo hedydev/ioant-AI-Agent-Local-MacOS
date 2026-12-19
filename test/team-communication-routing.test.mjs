@@ -9,6 +9,8 @@ import {openTeamMessageWaits} from '../console/team-message-waits.mjs';
 import {openEmployeeExecution} from '../console/team-employee-execution.mjs';
 import {createTeamMessageDelivery} from '../console/team-message-delivery.mjs';
 import {createTeamMessageScheduler} from '../console/team-message-scheduler.mjs';
+import {createTeamSessionBindingVerifier} from '../console/team-session-binding-verifier.mjs';
+import {createTeamTransportBinding} from '../console/team-transport-binding.mjs';
 
 function fixture(t){
  const p='project',rows=new Map(['A','B','C','D'].map(id=>[id,{id,state:'idle',generation:1,session_key:'chat-'+id}]));
@@ -19,9 +21,15 @@ function fixture(t){
  const waits=openTeamMessageWaits(join(dir,'waits.sqlite'),{members,mailbox,now:()=>time});
  const lanePath=join(dir,'lanes.sqlite');
  let lanes=openEmployeeExecution(lanePath);
- const tools=createTeamCommunicationTools({members,profiles:{get:()=>null},organization:{},mailbox,waits,
-  authorizeProject:async project=>project===p,resolveIdentity:async i=>({...i,verified:true})});
- const call=(id,name,input)=>tools.call('openclaw_team_'+name,input,{projectKey:p,memberId:id,generation:rows.get(id).generation,sessionKey:rows.get(id).session_key});
+ const verifyBinding=createTeamSessionBindingVerifier({members,resolveEvidence:async scope=>({...scope,verified:true,authorized:true,shared:false})});
+ const call=async(id,name,input)=>{
+  const identity={projectKey:p,memberId:id,generation:rows.get(id).generation,sessionKey:rows.get(id).session_key};
+  const transport=createTeamTransportBinding({identity,projectKey:p,verifyBinding});
+  const tools=createTeamCommunicationTools({members,profiles:{get:()=>null},organization:{},mailbox,waits,
+    authorizeProject:async project=>project===p,resolveIdentity:transport.resolveIdentity});
+  const principal=await transport.resolvePrincipal({route:{shared:false},binding:{projectKey:p}});
+  return tools.call('openclaw_team_'+name,input,principal);
+ };
  const send=(from,to,key,{replyTo,type='question'}={})=>call(from,'message_send',{recipient:to,requestKey:key,type,body:'fixture '+key,...(replyTo?{replyTo}:{})});
  const begin=(from,messageId,timeoutMs=1000)=>call(from,'message_wait',{messageId,timeoutMs});
  const read=(id)=>waits.list(p).find(w=>w.message_id===id);

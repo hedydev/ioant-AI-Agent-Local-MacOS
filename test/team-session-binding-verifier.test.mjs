@@ -18,3 +18,15 @@ test('invalid binding scope is rejected before evidence lookup',async()=>{
  const scope={projectKey:'p',memberId:'m',sessionKey:'s',expectedGeneration:0};
  for(const patch of [{projectKey:''},{memberId:null},{sessionKey:' '},{expectedGeneration:null,generation:0},{generation:0},{expectedGeneration:-1},{expectedGeneration:Number.MAX_SAFE_INTEGER}])assert.equal(await verify({...scope,...patch}),false);
 });
+
+test('waiting employee retains its exact binding, not a stale generation or offline binding',async()=>{
+ let row={generation:2,session_key:'s',state:'waiting',task_id:null};
+ const verify=createTeamSessionBindingVerifier({members:{get:()=>row},
+   resolveEvidence:async s=>({...s,verified:true,authorized:true,shared:false})});
+ const scope={projectKey:'p',memberId:'m',sessionKey:'s',generation:2};
+ assert.equal(await verify(scope),true);
+ assert.equal(await verify({...scope,generation:1}),false);
+ assert.equal(await verify({...scope,sessionKey:'other'}),false);
+ row={...row,state:'offline'};
+ assert.equal(await verify(scope),false);
+});
