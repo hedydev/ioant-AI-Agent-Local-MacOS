@@ -1,15 +1,25 @@
-// ChatDock protocol 13 discovery. No browser credentials or mutation routes.
-export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fetchImpl=globalThis.fetch,timeoutMs=10000}={}){
+// ChatDock discovery is read-only unless an isolated write scope is supplied.
+export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fetchImpl=globalThis.fetch,timeoutMs=10000,qaWriteScope}={}){
  const base=new URL(baseUrl);
  if(base.protocol!=='http:'||!['127.0.0.1','[::1]'].includes(base.hostname)||base.username||base.password||base.pathname!=='/'||base.search||base.hash)throw Error('chatdock_loopback_required');
  if(typeof token!=='string'||!token.trim()||/[\r\n]/.test(token))throw Error('chatdock_provider_token_required');
  if(!Number.isInteger(timeoutMs)||timeoutMs<100||timeoutMs>60000)throw Error('chatdock_invalid_timeout');
- async function read(path,query={}){
+ const uuid=s=>typeof s==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(s);
+ const qa=qaWriteScope===undefined?null:{
+  accountId:qaWriteScope?.accountId,projectId:qaWriteScope?.projectId,
+  conversationIds:Array.isArray(qaWriteScope?.conversationIds)?[...qaWriteScope.conversationIds]:[]
+ };
+ if(qa&&(!base.port||base.port==='38473'||!uuid(qa.accountId)||!/^g-p-[a-f0-9]{32}$/.test(qa.projectId??'')||
+     qa.conversationIds.length!==3||new Set(qa.conversationIds).size!==3||!qa.conversationIds.every(uuid)))
+  throw Error('chatdock_isolated_qa_write_scope_required');
+ async function read(path,query={},body){
   const url=new URL('/v1/provider/'+path,base);
   for(const [key,value] of Object.entries(query)){if(typeof value!=='string'||!value||value.length>1024)throw Error('chatdock_invalid_query');url.searchParams.set(key,value);}
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
   try{
-   const response=await fetchImpl(url,{method:'GET',headers:{authorization:'Bearer '+token,accept:'application/json'},redirect:'error',signal:controller.signal});
+   const response=await fetchImpl(url,{method:body===undefined?'GET':'POST',
+     headers:{authorization:'Bearer '+token,accept:'application/json',...(body===undefined?{}:{'content-type':'application/json'})},
+     body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:controller.signal});
    if(!response.ok)throw Error('chatdock_http_'+response.status);
    const reader=response.body?.getReader();if(!reader)throw Error('chatdock_empty_response');
    let size=0;const chunks=[];
@@ -19,6 +29,13 @@ export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fet
  }
  const segment=value=>{if(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(value))throw Error('chatdock_invalid_identifier');return value;};
  return Object.freeze({
+  ...(qa?{postQaMessage:({accountId,projectId,conversationId,requestId,text})=>{
+   if(qa.accountId!==accountId||qa.projectId!==projectId||!qa.conversationIds.includes(conversationId)||
+      !/^oc-qa-[0-9a-f-]{36}$/.test(requestId??'')||typeof text!=='string'||!text.trim()||text.length>22000)
+    throw Error('chatdock_qa_write_scope_mismatch');
+   return read('conversations/'+segment(conversationId)+'/messages',{accountId},
+    {projectId,requestId,text,modelMode:'instant',modelFamily:'gpt-6.2-sol'});
+  }}:{}),
   runtime:()=>read('runtime'),
   conversation:(accountId,id)=>read('conversations/'+segment(id),{accountId}),
   activeJob:(accountId,id)=>read('conversations/'+segment(id)+'/active-job',{accountId}),

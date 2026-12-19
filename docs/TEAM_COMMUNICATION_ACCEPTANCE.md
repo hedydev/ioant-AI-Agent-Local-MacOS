@@ -39,3 +39,19 @@ binding from a Chat title or substitute the actual model when it is unreported.
 Message prioritization and notification coalescing are not part of this
 change. Any future urgent-message lane should bound starvation and should not
 interrupt a generation already in progress.
+
+## Isolated ChatDock fan-in
+
+The opt-in QA adapter pins exactly three employee generations to distinct
+conversation IDs in one account/project. The ordinary Alpha client remains
+read-only. Unknown or busy provider status leaves a message queued. Each
+OpenClaw response lane is a stable ChatDock request ID; completion is read
+back from the provider, never inferred from a POST acknowledgement. An
+ambiguous submission is not sent again.
+
+The isolated fan-in runner uses local fixture messages from A and B and sends
+both through the real ChatDock provider to C in order. A and B must bind to
+different QA conversations. The runner checks each real response marker and
+routes the reply into the correct OpenClaw QA mailbox. This verifies the
+transport and router, not the ability of A and B's models to invoke employee
+tools by themselves. No Alpha dispatch switch is enabled.
