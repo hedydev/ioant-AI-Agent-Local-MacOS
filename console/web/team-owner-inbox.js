@@ -24,10 +24,21 @@ export function listOwnerActions(board,roleLabel){
  return rows;
 }
 
-export function renderOwnerInbox(root,items,{node,open,showAll,limit=3}){
+export function listLeadPlanningNext(board){
+ const rooms=new Set((board?.taskPlanReviews??[]).map(r=>r.requestId+':'+r.requestRevision));
+ const jobs=new Map((board?.leadPlanDrafts??[]).map(r=>[r.id+':'+r.revision,r]));
+ return (board?.productRequests??[]).filter(r=>r.state==='approved'&&!r.task_plan&&!rooms.has(r.id+':'+r.revision)).map(row=>{
+  const job=jobs.get(row.id+':'+row.revision);
+  const badge=job?.state==='running'?'等待 Lead 回复':job?.state==='uncertain'?'送达未确认，只核对不重发':
+   job?.state==='settled'?'Lead 已回复，待核对结果':board.leadPlanDraftEnabled?'已批准 · 可请 Lead 分工':'已批准 · 此控制台未接通分工投递';
+  return {kind:'proposal',row,title:displayRequestTitle(row.body),badge,action:'查看方案与下一步'};
+ });
+}
+
+export function renderOwnerInbox(root,items,{node,open,showAll,limit=3,title='待我处理'}){
  root.replaceChildren();
  const header=node('div',undefined,'owner-inbox-header');
- header.append(node('h2','待我处理'),node('span',String(items.length),'owner-inbox-count'));
+ header.append(node('h2',title),node('span',String(items.length),'owner-inbox-count'));
  root.append(header);
  if(!items.length){
   root.append(node('p','没有需要你处理的事项。员工的分工确认在工作聊天查看。','owner-inbox-empty'));

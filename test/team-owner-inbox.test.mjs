@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {displayRequestTitle,listOwnerActions,renderOwnerInbox} from '../console/web/team-owner-inbox.js';
+import {displayRequestTitle,listOwnerActions,listLeadPlanningNext,renderOwnerInbox} from '../console/web/team-owner-inbox.js';
 
 function node(tag,text,cls){
  return {tag,text,cls,children:[],append(...nodes){this.children.push(...nodes);},replaceChildren(){this.children=[];}};
@@ -26,6 +26,18 @@ test('distinct similar requests surface the actual pending owner decision, not L
  const empty=listOwnerActions({...board,productRequests:board.productRequests.slice(0,1)},v=>v);
  renderOwnerInbox(panel,empty,{node,open:()=>assert.fail('Unexpected approval')});
  assert.match(textOf(panel),/待我处理 0.*没有需要你处理的事项/);
+});
+test('after approval the exact request gets a next step without inheriting a prior rehearsal room',()=>{
+ const board={leadPlanDraftEnabled:true,productRequests:[
+  {id:'rehearsal',state:'approved',revision:3,body:'Snake'},
+  {id:'real',state:'approved',revision:3,body:'Snake'}
+ ],taskPlanReviews:[{requestId:'rehearsal',requestRevision:3},{requestId:'real',requestRevision:2}]};
+ assert.deepEqual(listOwnerActions(board,r=>r),[]);
+ assert.deepEqual(listLeadPlanningNext(board).map(x=>[x.row.id,x.row.revision,x.badge]),[['real',3,'已批准 · 可请 Lead 分工']]);
+ const unavailable=listLeadPlanningNext({...board,leadPlanDraftEnabled:false});
+ assert.equal(unavailable[0].badge,'已批准 · 此控制台未接通分工投递');
+ const pending=listLeadPlanningNext({...board,leadPlanDrafts:[{id:'real',revision:3,state:'uncertain'}]});
+ assert.equal(pending[0].badge,'送达未确认，只核对不重发');
 });
 test('only current delivery review, open hiring and enabled clarification count as owner actions',()=>{
  const b={manualLeadReview:true,productRequests:[

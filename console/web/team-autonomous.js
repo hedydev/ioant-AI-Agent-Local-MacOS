@@ -5,7 +5,7 @@ import {renderTaskPlanReviews} from './team-plan-review-ui.js';
 import {renderEnrollmentStatus,renderOpenEnrollmentIssues} from './team-enrollment-status-ui.js';
 import {createBehaviorView} from './team-behavior-ui.js';
 import {renderWorkChatMessageBody} from './team-work-chat-files.js';
-import {displayRequestTitle,listOwnerActions,renderOwnerInbox} from './team-owner-inbox.js';
+import {displayRequestTitle,listOwnerActions,listLeadPlanningNext,renderOwnerInbox} from './team-owner-inbox.js';
 const $=s=>document.querySelector(s);
 let busy=false,board=null,boardProject=null;
 const lines=s=>s.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
@@ -510,10 +510,14 @@ function approvalCard(row,kind,source){
 }
 function populateApprovals(b){
  const items=listOwnerActions(b,memberRole);
+ const planning=listLeadPlanningNext(b);
  const open=({row,kind})=>{if(board===b&&boardProject===$('#project').value)approvalCard(row,kind,b).onclick();};
  const showAll=()=>{location.hash='approvals';};
  renderOwnerInbox($('#ownerInbox'),items,{node,open,showAll});
  renderOwnerInbox($('#approvalPending'),items,{node,open,showAll,limit:items.length});
+ const planningRoot=$('#leadPlanningNext');
+ planningRoot.hidden=!planning.length;
+ if(planning.length)renderOwnerInbox(planningRoot,planning,{node,open,limit:planning.length,title:'Lead 分工下一步'});
  const pending=new Set(items.map(({kind,row})=>kind+':'+row.id));
  const history=[...(b.productRequests??[]).filter(r=>['approved','revision_requested','rejected'].includes(r.state)).map(r=>[r,'proposal']),
   ...(b.staffingRequests??[]).filter(r=>r.state!=='pending').map(r=>[r,'hire'])];
