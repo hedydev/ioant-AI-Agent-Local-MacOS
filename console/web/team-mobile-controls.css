@@ -5,3 +5,10 @@
   font-size: 16px;
  }
 }
+
+/* A long absolute work directory must not widen the mobile workspace. */
+#projectWorkspaceBox code,#dashboardProjects .project-card code,#setupGitPreview {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: left;
+}

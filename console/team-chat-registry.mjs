@@ -12,27 +12,38 @@ export function openTeamChatRegistry(file){
  db.exec('CREATE TABLE IF NOT EXISTS chat_account_pins(chat_id TEXT PRIMARY KEY REFERENCES managed_chats(chat_id),account_id TEXT NOT NULL)');
  db.exec('CREATE TABLE IF NOT EXISTS chat_verifications(chat_id TEXT PRIMARY KEY REFERENCES managed_chats(chat_id),account_id TEXT NOT NULL,generation INTEGER NOT NULL,verified_at INTEGER NOT NULL)');
  db.exec('CREATE TABLE IF NOT EXISTS team_user_projects(project_key TEXT PRIMARY KEY REFERENCES chat_projects(project_key), label TEXT NOT NULL, repository TEXT NOT NULL)');
+ db.exec(`CREATE TABLE IF NOT EXISTS team_development_projects (
+  project_key TEXT PRIMARY KEY, label TEXT NOT NULL, repository TEXT, checkout_id TEXT UNIQUE, working_directory TEXT,
+  parent_project_key TEXT
+ ); INSERT OR IGNORE INTO team_development_projects(project_key,label,repository)
+  SELECT project_key,label,repository FROM team_user_projects`);
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}};
  const project=key=>{const r=db.prepare('SELECT * FROM chat_projects WHERE project_key=?').get(key);if(!r)throw new Error('chat_project_not_registered');return r;};
  const valid=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(v);
- const userProject=p=>db.prepare(`SELECT u.project_key AS projectKey,u.label,u.repository,c.provider_project_id AS providerProjectId
-  FROM team_user_projects u JOIN chat_projects c USING(project_key) WHERE project_key=?`).get(p)??null;
+ const userProjectColumns=`u.project_key AS projectKey,u.label,u.repository,u.checkout_id AS checkoutId,
+  u.working_directory AS workingDirectory,u.parent_project_key AS parentProjectKey,c.provider_project_id AS providerProjectId`;
+ const userProject=p=>db.prepare(`SELECT ${userProjectColumns}
+  FROM team_development_projects u LEFT JOIN chat_projects c USING(project_key) WHERE project_key=?`).get(p)??null;
  return {
   userProject,
-  userProjects:()=>db.prepare(`SELECT u.project_key AS projectKey,u.label,u.repository,c.provider_project_id AS providerProjectId
-   FROM team_user_projects u JOIN chat_projects c USING(project_key) ORDER BY projectKey`).all(),
+  userProjects:()=>db.prepare(`SELECT ${userProjectColumns}
+   FROM team_development_projects u LEFT JOIN chat_projects c USING(project_key) ORDER BY projectKey`).all(),
   createUserProject(v){return tx(()=>{
    const old=userProject(v.projectKey);
    if(old){
-    if(old.repository!==v.repository||old.label!==v.label||old.providerProjectId!==v.providerProjectId)
+    if(old.repository!==v.repository||old.label!==v.label||old.providerProjectId!==v.providerProjectId||
+       old.checkoutId!==v.checkoutId||old.parentProjectKey!==v.parentProjectKey)
      throw Error('team_project_key_conflict');
     return old;
    }
+   if(v.checkoutId&&db.prepare('SELECT 1 FROM team_development_projects WHERE checkout_id=?').get(v.checkoutId))
+    throw Error('team_checkout_already_registered');
    if(db.prepare('SELECT 1 FROM chat_projects WHERE project_key=? OR provider_project_id=?').get(v.projectKey,v.providerProjectId))
     throw Error('team_chat_project_already_registered');
-   db.prepare('INSERT INTO chat_projects(project_key,alias,provider_project_id,provider_project_name,title_prefix) VALUES(?,?,?,?,?)')
+   if(v.providerProjectId)db.prepare('INSERT INTO chat_projects(project_key,alias,provider_project_id,provider_project_name,title_prefix) VALUES(?,?,?,?,?)')
     .run(v.projectKey,'p-'+randomUUID().replaceAll('-','').slice(0,18),v.providerProjectId,v.providerProjectName,v.projectKey);
-   db.prepare('INSERT INTO team_user_projects VALUES(?,?,?)').run(v.projectKey,v.label,v.repository);
+   db.prepare(`INSERT INTO team_development_projects(project_key,label,repository,checkout_id,working_directory,parent_project_key)
+    VALUES(?,?,?,?,?,?)`).run(v.projectKey,v.label,v.repository,v.checkoutId,v.workingDirectory??null,v.parentProjectKey);
    return userProject(v.projectKey);
   });},
   registerProject({projectKey,alias,providerProjectId,providerProjectName=null,projectName}){

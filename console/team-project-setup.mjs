@@ -1,49 +1,34 @@
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
-import {readdir,lstat,realpath} from 'node:fs/promises';
-import {isAbsolute,join,dirname} from 'node:path';
+import {isAbsolute} from 'node:path';
+import {createTeamLocalGit,validTeamCheckoutId,parseProjectSetupRemote} from './team-local-git.mjs';
+export {parseProjectSetupRemote};
 
-const git=promisify(execFile);
-const pathEntry=/^[a-z0-9][a-z0-9._-]{0,99}$/i;
 const providerId=/^g-p-[a-f0-9]{32}$/;
 const slug=/^[a-z][a-z0-9-]{1,63}$/;
 const repoId=/^[a-z0-9_-]{1,39}\/[a-z0-9_.-]{1,100}$/i;
+const workspace=/^[a-zA-Z0-9_-]{1,128}$/;
 
-// Only show the repository identity, never filesystem paths or remote credentials.
-export function parseProjectSetupRemote(value){
- if(typeof value!=='string')return null;
- const m=value.trim().match(/^(?:git@github\.com:|ssh:\/\/git@github\.com\/|https:\/\/github\.com\/)([a-z0-9_-]{1,39}\/[a-z0-9_.-]{1,100}?)(?:\.git)?\/?$/i);
- return m&&repoId.test(m[1])?m[1]:null;
-}
 export function validateProjectSetupInput(input){
- const {projectKey,label,repository,providerProjectId}=input??{};
+ const {projectKey,label,repository=null,providerProjectId=null,checkoutId=null,parentProjectKey=null}=input??{};
  if(!slug.test(projectKey??'')||typeof label!=='string'||!label.trim()||label.trim().length>80||
-    /[\p{Cc}\p{Cf}]/u.test(label)||!repoId.test(repository??'')||!providerId.test(providerProjectId??''))
+    /[\p{Cc}\p{Cf}]/u.test(label)||(!checkoutId&&!repository)||checkoutId!==null&&!validTeamCheckoutId(checkoutId)||
+    repository!==null&&!repoId.test(repository)||providerProjectId!==null&&!providerId.test(providerProjectId)||
+    parentProjectKey!==null&&(!workspace.test(parentProjectKey)||parentProjectKey===projectKey))
   throw Error('invalid_new_team_project');
- return {projectKey,label:label.trim(),repository,providerProjectId};
+ return {projectKey,label:label.trim(),repository,providerProjectId,checkoutId,parentProjectKey};
 }
-export async function discoverTeamCheckoutOptions(root,{gitBinary='/usr/bin/git'}={}){
- if(!isAbsolute(root??''))throw Error('project_checkout_root_unavailable');
- const folder=await realpath(root);
- const entries=(await readdir(folder,{withFileTypes:true})).filter(e=>e.isDirectory()&&!e.isSymbolicLink()&&pathEntry.test(e.name)).slice(0,220);
- const repos=new Map();
- // Limit concurrent Git processes. Never run a project script or fetch a remote.
- for(let i=0;i<entries.length;i+=8)await Promise.all(entries.slice(i,i+8).map(async e=>{
-  try{
-   const dir=join(folder,e.name),checked=await realpath(dir),dotgit=await lstat(join(dir,'.git'));
-   if(checked!==dir||dirname(checked)!==folder||dotgit.isSymbolicLink()||!dotgit.isDirectory())return;
-   const {stdout}=await git(gitBinary,['-C',dir,'config','--local','--no-includes','--get','remote.origin.url'],
-    {env:{PATH:'/usr/bin:/bin',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_OPTIONAL_LOCKS:'0'},timeout:1800,maxBuffer:2048});
-   const repository=parseProjectSetupRemote(stdout);
-   if(repository)repos.set(repository.toLowerCase(),repository);
-  }catch{}
- }));
+export async function discoverTeamCheckoutOptions(root){
+ const rows=await (await createTeamLocalGit(root)).list();
+ const repos=new Map(rows.filter(r=>r.repository).map(r=>[r.repository.toLowerCase(),r.repository]));
  return [...repos.values()].sort((a,b)=>a.localeCompare(b)).map(repository=>({repository}));
 }
-export function createTeamProjectSetup({client,accountId,root,discoverRepositories=discoverTeamCheckoutOptions}){
- if(!client||!accountId||!isAbsolute(root??''))throw Error('project_setup_not_configured');
- async function options(){
-  const [accounts,repositories]=await Promise.all([client.accounts(),discoverRepositories(root)]);
+export function createTeamProjectSetup({client,accountId,root,discoverRepositories,localGit}){
+ if(!isAbsolute(root??'')||!!client!==!!accountId)throw Error('project_setup_not_configured');
+ let pendingLocal;
+ const getLocal=()=>localGit??(pendingLocal??=createTeamLocalGit(root).catch(e=>{pendingLocal=undefined;throw e;}));
+ const gitFor=async id=>id?(await getLocal()).inspect(id):null;
+ async function listChatProjects(){
+  if(!client)return [];
+  const accounts=await client.accounts();
   if(!accounts.accounts?.some(a=>a.id===accountId&&a.profileId===accountId&&a.authorized===true&&a.state==='ready'))
    throw Error('project_setup_provider_not_ready');
   const result=await client.projects(accountId);
@@ -51,13 +36,24 @@ export function createTeamProjectSetup({client,accountId,root,discoverRepositori
   const chatProjects=new Map();
   for(const row of result.projects)if(providerId.test(row?.id??'')&&typeof row.name==='string'&&row.name.trim()&&row.name.length<=200)
    chatProjects.set(row.id,{id:row.id,name:row.name.trim()});
-  return {repositories,chatProjects:[...chatProjects.values()]};
+  return [...chatProjects.values()];
  }
- return Object.freeze({options,async verify(input){
-  const v=validateProjectSetupInput(input),available=await options();
-  const repo=available.repositories.find(r=>r.repository.toLowerCase()===v.repository.toLowerCase());
-  const chat=available.chatProjects.find(r=>r.id===v.providerProjectId);
-  if(!repo||!chat)throw Error('project_setup_selection_not_verified');
-  return {...v,repository:repo.repository,providerProjectName:chat.name};
+ async function options(){
+  const [local,chat]=await Promise.all([discoverRepositories?discoverRepositories(root):(await getLocal()).list(),
+   listChatProjects().then(chatProjects=>({chatProjects,chatDiscoveryAvailable:!!client}),()=>({chatProjects:[],chatDiscoveryAvailable:false}))]);
+  const repositories=[...new Map(local.filter(r=>r.repository).map(r=>[r.repository.toLowerCase(),{repository:r.repository}])).values()];
+  return {repositories,checkouts:local.filter(r=>r.checkoutId),...chat};
+ }
+ return Object.freeze({options,gitFor,async verify(input){
+  const v=validateProjectSetupInput(input);
+  const [found,chatProjects]=await Promise.all([
+   v.checkoutId?gitFor(v.checkoutId):discoverRepositories?discoverRepositories(root).then(rs=>rs.find(r=>r.repository.toLowerCase()===v.repository.toLowerCase())):
+    getLocal().then(l=>l.list()).then(rs=>rs.find(r=>r.repository?.toLowerCase()===v.repository.toLowerCase())),
+   v.providerProjectId?listChatProjects():Promise.resolve([]),
+  ]);
+  const chat=chatProjects.find(r=>r.id===v.providerProjectId);
+  if(!found||v.repository&&found.repository?.toLowerCase()!==v.repository.toLowerCase()||v.providerProjectId&&!chat)
+   throw Error('project_setup_selection_not_verified');
+  return {...v,checkoutId:found.checkoutId??v.checkoutId,repository:found.repository,workingDirectory:found.workingDirectory??null,providerProjectName:chat?.name??null};
  }});
 }

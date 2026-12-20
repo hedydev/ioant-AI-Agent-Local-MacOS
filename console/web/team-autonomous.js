@@ -1,4 +1,4 @@
-import {bindProjectSetup} from './team-project-setup-ui.js';
+import {bindProjectSetup,formatProjectGit} from './team-project-setup-ui.js';
 import {bindTeamSession} from './team-session.js';
 import {renderLeadDraftAction} from './team-lead-draft-ui.js';
 import {createPlanRoomView} from './team-plan-room-ui.js';
@@ -46,7 +46,7 @@ async function refresh(){
  renderOrganization(b);renderKnowledge(b);
  render('#staffingRequests',b.staffingRequests,r=>[memberName(r.requester),r.role,'×'+r.count,r.state,r.reason].join(' · '));
  fillRoles('#staffingId',(b.staffingRequests??[]).filter(r=>r.state==='pending').map(r=>({role:r.id,label:r.role+' ×'+r.count})));
- renderTaskBoard(b);renderLeader(b);renderOverview(b);populateApprovals(b);
+ renderTaskBoard(b);renderLeader(b);renderOverview(b);renderProjectWorkspace(b);populateApprovals(b);
  render('#recovery',b.recoveryRequired,d=>[d.taskId,d.memberId,d.state,d.dispatchId].join(' · '));
  render('#workspaces',b.workspaces,w=>[w.branch,w.state,w.task_id].join(' · '));
 }
@@ -844,7 +844,28 @@ function navigate(){
 }
 window.addEventListener('hashchange',navigate)
 picker.onchange=()=>choose(picker.value)
+let projectSetupEnabled=false;
 const label=p=>p.label||p.projectKey||'未命名项目'
+function renderProjectWorkspace(b){
+ const panel=$('#projectWorkspaceBox'),root=$('#projectWorkspaceGit'),children=$('#projectWorkspaceChildren');
+ const current=projects.find(p=>p.projectKey===picker.value),git=formatProjectGit(b.projectGit);
+ const isWorkspace=current?.projectKind==='workspace';
+ const subprojects=isWorkspace?projects.filter(p=>p.parentProjectKey===current.projectKey):[];
+ panel.hidden=!git&&!isWorkspace;root.replaceChildren();children.replaceChildren();
+ $('#projectWorkspaceTitle').textContent=git?'项目工作目录 · Git':'工作区 · 开发项目';
+ const create=$('#newWorkspaceDevelopment');
+ create.hidden=!isWorkspace||!projectSetupEnabled;
+ create.onclick=()=>standaloneSetup.openFor(current.projectKey);
+ if(git){
+  root.append(node('code',git.directory),node('p','Git 分支：'+git.branch+' · 远端：'+git.remote+(git.commit?' · HEAD '+git.commit:'')));
+ }
+ for(const row of subprojects){
+  const code=formatProjectGit(row.projectGit),item=node('button',label(row),'project-card');
+  if(code)item.append(node('small',code.branch+' · '+code.remote),node('code',code.directory));
+  item.onclick=()=>choose(row.projectKey,'overview');children.append(item);
+ }
+ if(isWorkspace&&!subprojects.length)children.append(node('p','还没有关联开发项目。','muted'));
+}
 function renderProjects(){
  const list=$('#dashboardProjects')
  list.replaceChildren()
@@ -862,7 +883,10 @@ function renderProjects(){
   const line=node('div',undefined,'line')
   line.append(node('span',state,'pill'+(count?' live':'')),node('small',p.unavailable?'—':staff.length+' 名员工 · '+count+' 人工作中'))
   card.append(head,line)
-  if(p.repository)card.append(node('small',p.repository))
+  const source=formatProjectGit(p.projectGit);
+  if(p.parentProjectKey)card.append(node('small','工作区：'+label(projects.find(w=>w.projectKey===p.parentProjectKey)??{projectKey:p.parentProjectKey})));
+  if(source){card.append(node('code',source.directory),node('small','Git · '+source.branch+' · '+source.remote));}
+  else if(p.repository)card.append(node('small',p.repository))
   card.append(node('div',p.unavailable?'暂时无法获取任务':active?.title??(tasks.length>done?'待处理 · '+tasks.find(t=>t.state!=='completed').title:'暂无进行中的任务'),'current'))
   const progress=node('div',undefined,'line')
   progress.append(node('small','任务进度'),node('small',p.unavailable?'—':tasks.length?done+' / '+tasks.length+' 已完成':'暂无任务'))
@@ -879,7 +903,8 @@ $('#search').oninput=renderProjects
 const standaloneSetup=bindProjectSetup({api,onCreated:async p=>{await refreshDashboard();choose(p,'overview');}});
 async function refreshDashboard(){
  const d=await api('dashboard')
- standaloneSetup.setEnabled(d.projectSetupEnabled===true);
+ projectSetupEnabled=d.projectSetupEnabled===true;
+ standaloneSetup.setEnabled(projectSetupEnabled);
  projects=d.projects??[]
  const old=ready?picker.value:localStorage.teamProject
  picker.replaceChildren(new Option('选择项目',''),...projects.map(p=>new Option(label(p),p.projectKey)))

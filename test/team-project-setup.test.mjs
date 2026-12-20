@@ -34,7 +34,7 @@ test('verify exact repository and authorized ChatGPT account/project instead of 
    projects:async key=>{assert.equal(key,'profile');return {projects:[{id,name:'Chat project'},{id:other,name:'Another project'}]};}}});
  assert.equal((await setup.verify(a)).providerProjectName,'Chat project');
  await assert.rejects(setup.verify({...a,repository:'unknown/a'}),/selection_not_verified/);
- enabled=false;await assert.rejects(setup.options(),/provider_not_ready/);
+ enabled=false;assert.equal((await setup.options()).chatDiscoveryAvailable,false);await assert.rejects(setup.verify(a),/provider_not_ready/);
 });
 test('owner-only project creation is durable, idempotent, isolated and cannot create a second mapping to the same ChatGPT project',async t=>{
  const root=directory(t),managed=new Map(),denied=async()=>{throw Error('execution_not_allowed');};
@@ -62,4 +62,37 @@ test('owner-only project creation is durable, idempotent, isolated and cannot cr
  const rows=(await operator()('owner',{action:'dashboard'})).projects;
  assert.deepEqual(rows.map(r=>[r.projectKey,r.label,r.repository]),[[a.projectKey,a.label,a.repository]]);
  assert.equal((await service.getChatProject(a.projectKey)).providerProjectId,id);
+});
+
+test('local-only child remains under its workspace and reflects the real Git branch and checkout without a provider',async t=>{
+ const root=directory(t),repo=join(root,'tank-local');
+ mkdirSync(repo);execFileSync('/usr/bin/git',['-C',repo,'init','-q','-b','game-start']);
+ const base=createTeamProjectSetup({root});
+ const denied=async()=>{throw Error('execution_not_allowed');};
+ const managed=new Map();
+ const service=openTeamService({dataRoot:join(root,'private-state'),workspaceRoot:join(root,'work'),providers:new Map(),adapters:{
+  projectSetup:{...base,register:r=>managed.set(r.projectKey,r)},policy:async p=>({authorized:p==='lab'||managed.has(p),paused:true}),
+  resolveSession:denied,resolveRepository:denied,resolveBase:denied,acquireLeases:denied,verifyLeases:denied,
+  buildContext:denied,health:async()=>[],verifyTaskEvidence:denied,withSettlementLock:denied,verifyAcceptance:denied,revokeTaskAccess:denied}});
+ t.after(()=>service.close());
+ await service.registerProjectType('lab','development');
+ const options=await service.projectSetupOptions();
+ assert.deepEqual(options.workspaces.map(x=>x.projectKey),['lab']);assert.deepEqual(options.chatProjects,[]);
+ const created=await service.createStandaloneProject({projectKey:'tank',label:'坦克大战',checkoutId:'tank-local',parentProjectKey:'lab'});
+ assert.equal(created.parentProjectKey,'lab');assert.equal(created.providerProjectId,null);
+ assert.equal(created.workingDirectory,repo);assert.equal(created.repository,null);
+ assert.equal((await service.getChatProject('tank')),null);
+ const snapshot=await service.board('tank');
+ assert.equal(snapshot.projectGit.branch,'game-start');assert.equal(snapshot.projectGit.hasRemote,false);
+ assert.equal(snapshot.projectGit.available,true);assert.equal(snapshot.tasks.length,0);
+ execFileSync('/usr/bin/git',['-C',repo,'symbolic-ref','HEAD','refs/heads/next-step']);
+ const changed=await service.board('tank');assert.equal(changed.projectGit.branch,'next-step');
+ const all=service.listProjects();
+ assert.equal(all.find(p=>p.projectKey==='tank').projectKind,'development');
+ assert.equal(all.find(p=>p.projectKey==='lab').projectKind,'workspace');
+ const again=await service.createStandaloneProject({projectKey:'tank',label:'坦克大战',checkoutId:'tank-local',parentProjectKey:'lab'});
+ assert.deepEqual(again,created);
+ await assert.rejects(service.createStandaloneProject({projectKey:'duplicate',label:'Duplicate',checkoutId:'tank-local',parentProjectKey:'lab'}),/checkout_already_registered/);
+ await assert.rejects(service.createStandaloneProject({projectKey:'nested',label:'Nested',checkoutId:'tank-local',parentProjectKey:'tank'}),/workspace_not_available/);
+ await assert.rejects(service.createStandaloneProject({projectKey:'escape',label:'Escape',checkoutId:'../elsewhere',parentProjectKey:'lab'}),/invalid_new_team_project/);
 });
