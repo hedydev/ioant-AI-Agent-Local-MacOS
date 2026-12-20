@@ -35,12 +35,12 @@ test('rejects structural cycles, executable containers, and cyclic or container 
  assert.throws(()=>validateTeamPlan(nodes.map(n=>n.id==='logic'?{...n,dependsOn:['merge']}:n)),/plan_dependency_cycle/);
  assert.throws(()=>validateTeamPlan([...nodes,nodes[1]]),/duplicate_plan_node/);
 });
-function fixture(t,{invitationTransport,allowPlanInvitations=false,allowHierarchicalPlanExecution=false,hierarchicalPhaseScope,preparePhaseBranch}={}){
+function fixture(t,{invitationTransport,allowPlanInvitations=false,allowHierarchicalPlanExecution=false,hierarchicalPhaseScope,preparePhaseBranch,deliveryScope,deliveryPipeline,intervalMs}={}){
  const root=mkdtempSync(join(tmpdir(),'team-plan-'));
  const dataRoot=join(root,'data'), workspaceRoot=join(root,'workspaces');
  const denied=async()=>{throw Error('provider_disabled');};
- const open=()=>openTeamService({dataRoot,workspaceRoot,providers:new Map(),
-  adapters:{preparePhaseBranch,planReviewTransport:invitationTransport,policy:async p=>({authorized:p===scope,paused:true,allowPlanInvitations,allowHierarchicalPlanExecution,hierarchicalPhaseScope}),resolveSession:denied,resolveRepository:denied,
+ const open=()=>openTeamService({dataRoot,workspaceRoot,providers:new Map(),intervalMs,
+  adapters:{preparePhaseBranch,deliveryPipeline,planReviewTransport:invitationTransport,policy:async p=>({authorized:p===scope,paused:true,allowPlanInvitations,allowHierarchicalPlanExecution,hierarchicalPhaseScope,deliveryScope}),resolveSession:denied,resolveRepository:denied,
    resolveBase:denied,acquireLeases:denied,verifyLeases:denied,buildContext:denied,health:async()=>[],
    verifyTaskEvidence:denied,withSettlementLock:denied,verifyAcceptance:denied,revokeTaskAccess:denied}});
  let service=open();
@@ -602,4 +602,33 @@ test('only authenticated Lead can request a branch for an explicitly released ph
  assert.deepEqual(await call(f.lead),{branch:'oc/phase/fixture'});
  assert.equal(invoked,1);
  assert.equal((await f.board()).dispatches.length,0);
+});
+
+test('a confirmed operator delivery advances in background without turning on regular dispatch',async t=>{
+ const baseCommit='a'.repeat(40),candidate='b'.repeat(40),targetId='fixture',phaseId='implementation',calls=[];
+ const deliveryScope={baseCommit,targetId,phaseId};
+ let ready;
+ const arrived=new Promise(resolve=>{ready=resolve;});
+ const f=fixture(t,{deliveryScope,intervalMs:1000,deliveryPipeline:{
+  background:true,
+  start:r=>calls.push(r.step),
+  inspect:r=>{
+   const proof={projectKey:r.projectKey,targetId,operationId:r.operationId,step:r.step,verified:true,outcome:'passed'};
+   if(r.step==='implement')return {...proof,baseCommit,commit:candidate};
+   if(r.step==='verify')return {...proof,commit:candidate,testsPassed:31,testsFailed:0,browserVerified:true};
+   ready();return {...proof,commit:candidate,httpVerified:true,url:'http://127.0.0.1:18546/',expiresAt:Date.now()+60_000};
+  }
+ }});
+ const args=await finalizeFixture(f);Object.assign(deliveryScope,args);
+ const op=createTeamOperator({service:f.service(),authorize:async p=>p.kind==='local-console'});
+ const request={...args,projectKey:scope,action:'beginAutonomousDelivery',baseCommit,targetId,phaseId,confirm:true};
+ await assert.rejects(op({},request),/operator_access_denied/);
+ await assert.rejects(op({kind:'local-console'},{...request,phaseId:'integration'}),/delivery_approval_required/);
+ assert.equal((await op({kind:'local-console'},request)).state,'planned');
+ const keepAlive=setTimeout(()=>{},2000);
+ try{await arrived;await new Promise(resolve=>setImmediate(resolve));}finally{clearTimeout(keepAlive);}
+ const res=await op({kind:'local-console'},{action:'readAutonomousDelivery',projectKey:scope,id:args.id});
+ assert.equal(res.state,'ready');assert.equal(res.candidate,candidate);
+ assert.deepEqual(calls,['implement','verify','preview']);
+ const board=await f.board();assert.equal(board.scheduler.automatic,false);assert.equal(board.dispatches.length,0);
 });

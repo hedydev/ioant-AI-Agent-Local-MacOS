@@ -78,6 +78,7 @@ import {createTeamEventConsumer} from './team-event-consumer.mjs';
 import {createTeamTaskEventHandlers} from './team-task-events.mjs';
 import {createTeamSettlement} from './team-settlement.mjs';
 import {createTeamRuntime} from './team-runtime.mjs';
+import {openTeamDeliveryPipeline} from './team-delivery-pipeline.mjs';
 // Internal composition root. HTTP/MCP authorization belongs at the boundary.
 // Adapters must supply real lease, context, session and health verification.
 export function openTeamService({dataRoot,workspaceRoot,adapters,providers,intervalMs=5000}={}){
@@ -111,6 +112,18 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const enrollmentIncidents=open(openTeamEnrollmentIncidents,'enrollment-incidents');
   const onboardingReceipts=open(openTeamOnboardingStore,'onboarding-receipts');
   const stores={chatCreations,onboardingReceipts,staffing,waits,execution,organization,mailbox,grants,logical,skills,roleProfiles,projectTypes,members,tasks,dispatches,events,workspaces,reviews,chatRegistry};
+  const deliveryAdapter=adapters.deliveryPipeline;
+  const delivery=deliveryAdapter?open(openTeamDeliveryPipeline,'delivery-pipeline',{
+   authorize:async r=>{
+    if(closed)return false;
+    const policy=await adapters.policy(r.projectKey), scope=policy?.deliveryScope;
+    if(closed||policy?.authorized!==true||policy.deliveryPaused===true||!scope||
+       !['id','requestRevision','version','phaseId','targetId','baseCommit'].every(k=>scope[k]===r[k]))return false;
+    try{return planReview.finalized(r.projectKey,r).nodes.some(n=>n.id===r.phaseId&&n.kind==='phase');}
+    catch{return false;}
+   },
+   start:r=>deliveryAdapter.start(r,stores),inspect:r=>deliveryAdapter.inspect(r,stores)
+  }):null;
   const draftOps=adapters.planReviewTransport?open(openPlanDraftOperations,'plan-draft-operations'):null;
   const leadDraft=draftOps?createLeadProviderDraft({requests:productRequests,plans:planReview,members,execution,
    operations:draftOps,transport:adapters.planReviewTransport,stores,
@@ -271,6 +284,25 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    catch(e){if(e.message==='member_not_found')return false;throw e;}
   };
   const active=new Set();let closed=false;
+  const sweepDelivery=async()=>{
+   if(!delivery||closed)return;
+   const projects=new Set();
+   for(const r of delivery.active()){
+    if(closed)break;
+    if(projects.has(r.projectKey))continue;
+    projects.add(r.projectKey);
+    try{await delivery.tick(r.projectKey,r.id);}catch(e){if(!closed)adapters.onError?.(e);}
+   }
+  };
+  let deliverySweeping=false;
+  let deliveryTimer;
+  if(delivery&&deliveryAdapter.background===true){
+   deliveryTimer=setInterval(()=>{
+    if(deliverySweeping||closed)return;deliverySweeping=true;
+    void sweepDelivery().catch(e=>adapters.onError?.(e)).finally(()=>{deliverySweeping=false;});
+   },intervalMs);
+   deliveryTimer.unref();
+  }
   const ensure=()=>{if(closed)throw new Error('team_service_closed');};
   const authorizeCreationProject=async p=>{ensure();const allowed=(await adapters.policy(p))?.authorized===true;ensure();return allowed;};
   const authorizeCreationScope=async(p,row)=>await authorizeCreationProject(p)&&chatRegistry.listProjects().some(m=>m.project_key===p&&m.provider_project_id===row.project_id);
@@ -290,6 +322,16 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async submitProductRequest(projectKey,body){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return productRequests.create(projectKey,body);},
    async decideProductRequest(projectKey,id,decision){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const request=productRequests.decide(projectKey,id,decision);if(request.state==='approved'&&request.task_plan){try{const created=activateApprovedProductRequest({requests:productRequests,tasks,projectKey,requestId:id,expectedRevision:request.revision});return {...request,activation:'created',taskCount:created.length};}catch{return {...request,activation:'pending_recovery'};}}return request;},
    async decideProductReport(projectKey,id,decision){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const request=productRequests.get(projectKey,id);if(!request)throw Error('product_request_not_found');return productReports.decide(projectKey,request,tasks.list(projectKey),decision);},
+   async beginAutonomousDelivery(projectKey,args){
+    ensure();if(!delivery)throw Error('delivery_adapter_unavailable');
+    const queued=await delivery.enqueue(projectKey,args);ensure();
+    if(deliveryAdapter.background===true)return queued;
+    return delivery.tick(projectKey,args.id);
+   },
+   async readAutonomousDelivery(projectKey,id){
+    ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
+    return delivery?.status(projectKey,id)??null;
+   },
    async stageFinalizedTaskPlan(projectKey,args){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
     const exact=planReview.finalized(projectKey,args);
@@ -593,7 +635,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     const currentPlans=planReview.list(projectKey),currentTasks=tasks.list(projectKey),currentMembers=members.list(projectKey),currentDispatches=dispatches.unsettled(projectKey);
     return {planExecution:projectPlanExecution({plans:currentPlans,tasks:currentTasks,members:currentMembers,dispatches:currentDispatches,
      paused:policy.paused===true,executionEnabled:policy.allowHierarchicalPlanExecution===true}),hierarchicalExecutionEnabled:policy.allowHierarchicalPlanExecution===true,leadPlanDraftEnabled:!!leadDraft&&policy.allowPlanInvitations===true,leadPlanDrafts:leadDraft&&policy.allowPlanInvitations===true?productRequests.list(projectKey).filter(r=>r.state==='approved'&&!r.task_plan).flatMap(r=>{const receipt=leadDraft.status(projectKey,{id:r.id,requestRevision:r.revision});return receipt?[{id:r.id,revision:r.revision,...receipt}]:[];}):[],taskPlanReviews:currentPlans,recentBehavior:behavior.list(projectKey,{limit:5}).rows,enrollmentIncidentTracking:policy.trackEnrollmentIncidents!==false,leaderEnrollmentInbox:enrollmentIncidents.listOpen(projectKey),chatCreations:chatCreations.list(projectKey).map(creationSummary),developmentPolicy:employeeDevelopmentPolicy(),scheduler:runtime.status(projectKey),readiness:inspectTeamReadiness({adapters,providers,policy,responseEnabled,messageEnabled}),onboarding:currentMembers.map(m=>({memberId:m.id,generation:m.generation,ready:onboardingReceipts.ready(projectKey,m.id,m.generation,roleProfiles.get(projectKey,m.role)?.revision??0)})),staffingRequests:staffing.list(projectKey),messageWaits:waits.list(projectKey),recentMessages:mailbox.recent(projectKey),productAttention:productAttention({requests:productRequests.list(projectKey),reports:productReports.list(projectKey),tasks:currentTasks}),productReports:productReports.list(projectKey),productRequests:productRequests.list(projectKey),productProgress:productRequests.list(projectKey).map(r=>productProgress(r,currentTasks)),leaderDeliveryEnabled:leaderEnabled&&policy.allowLeaderDelivery===true,leaderQueue:inspectLeaderQueue({requests:productRequests,members,execution,projectKey}),responseProtectionEnabled:responseEnabled,messageDeliveryEnabled:messageEnabled,responseLanes:currentMembers.map(m=>execution.active(projectKey,m.id)).filter(Boolean),organization:organization.list(projectKey),capabilityGrants:grants.list(projectKey),skills:skills.list(projectKey),staffingCapacity:{max:policy.maxMembers??12,reserved:staffing.reserved(projectKey)},projectType:projectTypes.typeOf(projectKey),roles:projectTypes.listRoles(projectKey),roleProfiles:roleProfiles.list(projectKey),tasks:currentTasks,members:currentMembers,dispatches:currentDispatches,workspaces:workspaces.list(projectKey),recoveryRequired:currentDispatches.filter(d=>['reserved','sending','uncertain'].includes(d.state)).map(d=>({dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,state:d.state,updatedAt:d.updated_at}))};},
-   async close(){if(closed)return;closed=true;await Promise.allSettled([...active].map(p=>runtime.stop(p)));await runtime.drain();for(const s of opened.reverse())s.close();}
+   async close(){if(closed)return;closed=true;clearInterval(deliveryTimer);await delivery?.drain();await Promise.allSettled([...active].map(p=>runtime.stop(p)));await runtime.drain();for(const s of opened.reverse())s.close();}
   };
  }catch(e){for(const s of opened.reverse())s.close();throw e;}
 }
