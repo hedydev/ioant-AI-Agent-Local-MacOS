@@ -33,6 +33,26 @@ export function openTeamSkillRegistry(file){
    if(!valid(projectKey))throw Error('invalid_skill');
    return registerBatch(projectKey,[{id,version,content}]).items[0];
   },
+  approvePinnedDrafts(projectKey,drafts){
+   if(!valid(projectKey)||!Array.isArray(drafts)||!drafts.length||drafts.length>25||
+      new Set(drafts.map(x=>x?.id)).size!==drafts.length||
+      drafts.some(x=>!valid(x?.id)||!valid(x?.version)||!(/^[a-f0-9]{64}$/).test(x.digest??'')))throw Error('invalid_pinned_skills');
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    const known=db.prepare('SELECT digest FROM team_skills WHERE project_key=? AND id=? AND version=?');
+    const active=db.prepare('SELECT version FROM team_skill_active WHERE project_key=? AND id=?');
+    const add=db.prepare('INSERT INTO team_skill_active VALUES (?,?,?)');
+    let added=0;
+    for(const {id,version,digest} of drafts){
+     if(known.get(projectKey,id,version)?.digest!==digest)throw Error('pinned_skill_unverified');
+     const old=active.get(projectKey,id)?.version;
+     if(old===version)continue;
+     if(old)throw Error('pinned_skill_active_conflict');
+     add.run(projectKey,id,version);added++;
+    }
+    db.exec('COMMIT');return {added};
+   }catch(e){db.exec('ROLLBACK');throw e;}
+  },
   approve(projectKey,id,version){
    if(!db.prepare('SELECT id FROM team_skills WHERE project_key=? AND id=? AND version=?').get(projectKey,id,version))throw Error('skill_not_found');
    db.prepare('INSERT INTO team_skill_active VALUES(?,?,?) ON CONFLICT(project_key,id) DO UPDATE SET version=excluded.version').run(projectKey,id,version);

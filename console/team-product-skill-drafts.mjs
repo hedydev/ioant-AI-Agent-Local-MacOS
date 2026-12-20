@@ -27,3 +27,9 @@ export async function stageProductSkillDrafts({registry,projectKey,readDraft}){
  const saved=registry.registerBatch(projectKey,drafts);
  return {added:saved.added,activatedByImport:0,items:inspectProductSkillDrafts(registry,projectKey)};
 }
+
+export function approveClassicProductSkills(registry,projectKey){
+ const selected=['product-game-design','product-level-design','product-balance'];
+ const approved=registry.approvePinnedDrafts(projectKey,selected.map(id=>({id,version:productDraftVersion,digest:manifest[id]})));
+ return {...approved,selected,items:inspectProductSkillDrafts(registry,projectKey)};
+}
