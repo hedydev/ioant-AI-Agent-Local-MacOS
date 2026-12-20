@@ -4,6 +4,7 @@ import {createChatDockPlanReviewTransport} from './team-chatdock-plan-review-tra
 import {createChatDockEmployeeDialogue} from './team-chatdock-employee-dialogue.mjs';
 import {createChatDockInitialTask} from './team-chatdock-initial-task.mjs';
 import {createChatDockClient} from './team-chatdock-client.mjs';
+import {createTeamRepositoryTargets} from './team-repository-target.mjs';
 import {readFileSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
 export async function createTeamConfiguration(){
@@ -13,6 +14,9 @@ export async function createTeamConfiguration(){
  if(!Array.isArray(raw.projects))throw Error('invalid_project_catalog');
  const projects=new Map(raw.projects.map(p=>[p.projectKey,p]));
  const allowed=p=>projects.has(p);
+ const checkouts=raw.projects.filter(p=>p.executionRepository!==undefined);
+ const repositories=checkouts.length?createTeamRepositoryTargets({root:raw.approvedRepositoryRoot,
+  targets:checkouts.map(p=>({...p.executionRepository,projectKey:p.projectKey}))}):null;
  const token=process.env.OPENCLAW_CHATDOCK_PROVIDER_TOKEN;
  const requested=raw.projects.filter(p=>p.employeeEnrollment!==undefined);
  const enable=process.env.OPENCLAW_ENABLE_EMPLOYEE_ENROLLMENT==='1';
@@ -53,7 +57,7 @@ export async function createTeamConfiguration(){
   authorizeTalent:async principal=>principal?.kind==='local-console',
   authorizeOperator:async(principal,{projectKey,action})=>principal?.kind==='local-console'&&allowed(projectKey)&&(!enrollmentActions.has(action)||!!scopeFor(projectKey))&&(!['sendPlanInvitation','reconcilePlanInvitation','sendLeadPlanDraft','reconcileLeadPlanDraft','sendLeadPlanFinalization','reconcileLeadPlanFinalization'].includes(action)||reviewAllowed(projectKey))&&!['start','tick','bindMember','reconcile','reconcileResponse','reconcileMessageResponse'].includes(action),
   adapters:{...enrollment,...dialogue,initialTaskDelivery,planReviewTransport,creationClient:chatdock,listChatDockProfiles:async()=>{if(!chatdock)return [];const result=await chatdock.accounts();return (result.accounts??[]).filter(a=>a.authorized===true&&a.state==='ready'&&a.id===a.profileId).map(a=>({id:a.id,name:a.name}));},inspectEmployeeChat:async scope=>{if(!chatdock)return {verified:false,reason:'provider_not_configured',activity:'unknown'};try{const result=await verifyChatDockMembership(chatdock,scope);return {...result,activity:result.verified?inspectProviderActivity(await chatdock.activeJob(scope.accountId,scope.conversationId)):'unknown'};}catch{return {verified:false,reason:'provider_read_failed',activity:'unknown'};}},chatdockStatus:async()=>{if(!chatdock)return {configured:false,reachable:false};try{const runtime=inspectProviderRuntime(await chatdock.runtime());return {configured:true,reachable:true,...runtime};}catch{return {configured:true,reachable:false};}},policy:async p=>({authorized:allowed(p),allowPlanInvitations:reviewAllowed(p),paused:true,requireV1Readiness:true,requireOnboarding:true,
-   ...(scopeFor(p)?{allowEmployeeChatCreation:true,allowEmployeeInitialization:true,employeeChatAccountId:scopeFor(p).accountId}:{})}),resolveSession:async()=>null,resolveRepository:denied,resolveBase:denied,acquireLeases:denied,verifyLeases:async()=>false,buildContext:denied,health:async()=>[],verifyTaskEvidence:async()=>false,withSettlementLock:denied,verifyAcceptance:async()=>false,revokeTaskAccess:async()=>false},
+   ...(scopeFor(p)?{allowEmployeeChatCreation:true,allowEmployeeInitialization:true,employeeChatAccountId:scopeFor(p).accountId}:{})}),resolveSession:async()=>null,resolveRepository:repositories?.resolveRepository??denied,resolveBase:repositories?.resolveBase??denied,acquireLeases:denied,verifyLeases:async()=>false,buildContext:denied,health:async()=>[],verifyTaskEvidence:async()=>false,withSettlementLock:denied,verifyAcceptance:async()=>false,revokeTaskAccess:async()=>false},
   initialProjects:[...projects.values()]
  };
 }

@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,mkdirSync,realpathSync,symlinkSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {createTeamRepositoryTargets} from '../console/team-repository-target.mjs';
+
+test('fixed checkout mapping verifies local repository, branch, base, and cleanliness without fetching',async t=>{
+ const root=realpathSync(mkdtempSync(join(tmpdir(),'team-target-')));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const path=join(root,'game');mkdirSync(path);
+ const git=(...args)=>execFileSync('/usr/bin/git',args,{cwd:path,encoding:'utf8'}).trim();
+ git('init','-q','-b','main');git('-c','user.email=fixture@example.org','-c','user.name=Fixture','commit','-q','--allow-empty','-m','init');
+ git('remote','add','origin','git@github.com:example/snake.git');
+ const target={projectKey:'lab',repository:'example/snake',branch:'main',baseCommit:git('rev-parse','HEAD'),path};
+ const adapter=createTeamRepositoryTargets({root,targets:[target]});
+ assert.equal(await adapter.resolveRepository('lab'),path);
+ assert.equal(await adapter.resolveBase({projectKey:'lab'}),target.baseCommit);
+ await assert.rejects(adapter.inspect('other'),/not_configured/);
+ const alias=join(root,'alias');symlinkSync(path,alias);
+ await assert.rejects(createTeamRepositoryTargets({root,targets:[{...target,path:alias}]}).inspect('lab'),/outside_scope/);
+ git('config','url.https://github.com/example/other.git.insteadOf','git@github.com:example/snake.git');
+ await assert.rejects(adapter.inspect('lab'),/origin_mismatch/);
+ git('config','--remove-section','url.https://github.com/example/other.git');
+ git('checkout','-q','-b','other');
+ await assert.rejects(adapter.inspect('lab'),/branch_mismatch/);
+ git('checkout','-q','main');
+ git('-c','user.email=fixture@example.org','-c','user.name=Fixture','commit','-q','--allow-empty','-m','changed base');
+ await assert.rejects(adapter.inspect('lab'),/base_mismatch/);
+});
