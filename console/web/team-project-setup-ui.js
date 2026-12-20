@@ -1,5 +1,6 @@
 const errors={
  invalid_new_team_project:'请填写项目名称和标识；如使用已有 Git，请选择工作目录。',
+ automatic_chat_project_unavailable:'ChatDock 自动新建 Project 暂不可用。可关联已有或暂不关联。',
  team_checkout_directory_exists:'默认目录已存在，没有覆盖。请选择关联已有目录，或换一个项目标识。',
  team_project_setup_in_progress:'同一项目正在创建，请等它完成。',
  team_checkout_git_init_failed:'Git 初始化未完成，请先核对工作目录，再决定是否重新关联。',
@@ -33,13 +34,17 @@ export function bindProjectSetup({api,onCreated,root=document}){
  if(!button||!dialog||!form)return {setEnabled(){},openFor(){}};
  const checkout=get('setupRepository'),chat=get('setupChatProject'),label=get('setupProjectLabel'),key=get('setupProjectKey');
  const parent=get('setupParentProject'),gitPreview=get('setupGitPreview'),mode=get('setupCheckoutMode');
- const existingLabel=get('setupExistingCheckoutLabel');
+ const existingLabel=get('setupExistingCheckoutLabel'),chatMode=get('setupChatMode'),existingChat=get('setupExistingChatLabel'),chatPreview=get('setupChatPreview');
  const status=get('setupProjectStatus'),submit=get('createStandaloneProject');
- let loaded=false,busy=false,suggested='',checkouts=[],localRoot='';
+ let loaded=false,busy=false,suggested='',checkouts=[],localRoot='',chatModeWasSet=false;
  function fill(select,items,placeholder){
   const previous=select.value;
   select.replaceChildren(new Option(placeholder,''),...items.map(([value,label])=>new Option(label,value)));
   if(items.some(([value])=>value===previous))select.value=previous;
+ }
+ function showChat(){
+  existingChat.hidden=chatMode.value!=='existing';chat.required=chatMode.value==='existing';
+  chatPreview.textContent=chatMode.value==='create'?'将新建 AL '+(label.value.trim().replace(/\s+/g,' ')||'〈项目名称〉')+'，仅限项目记忆。':'';
  }
  function showGit(){
   const wantsExisting=mode.value==='existing';
@@ -58,7 +63,10 @@ export function bindProjectSetup({api,onCreated,root=document}){
    fill(checkout,checkouts.map(r=>[r.checkoutId,r.checkoutId+' · '+(r.repository??(r.hasRemote?'已配置远端':'仅本地'))]),'选择本地 Git 工作目录');
    fill(parent,options.workspaces.map(r=>[r.projectKey,r.label]),'无（顶层项目）');
    if(parentKey&&options.workspaces.some(r=>r.projectKey===parentKey))parent.value=parentKey;
-   fill(chat,options.chatProjects.map(r=>[r.id,r.name]),'暂不关联（可选）');
+   fill(chat,options.chatProjects.map(r=>[r.id,r.name]),'请选择未绑定的 Project');
+   const auto=chatMode.querySelector('option[value=create]');auto.disabled=options.automaticChatProject!==true;
+   if(!chatModeWasSet||chatMode.value==='create'&&auto.disabled)chatMode.value=auto.disabled?'none':'create';
+   showChat();
    loaded=true;
    status.textContent=options.chatDiscoveryAvailable?'':'ChatGPT Project 列表暂不可用，仍可创建本地项目。';
    showGit();
@@ -73,8 +81,9 @@ export function bindProjectSetup({api,onCreated,root=document}){
  get('closeStandaloneProject').onclick=()=>{if(!busy)dialog.close();};
  get('reloadProjectSetup').onclick=()=>load();
  mode.onchange=showGit;
+ chatMode.onchange=()=>{chatModeWasSet=true;showChat();};
  key.oninput=showGit;
- label.oninput=()=>{if(mode.value==='create'&&(!key.value||key.value===suggested)){suggested=projectKeyFor(label.value);key.value=/^[a-z][a-z0-9-]{1,63}$/.test(suggested)?suggested:'';showGit();}};
+ label.oninput=()=>{if(mode.value==='create'&&(!key.value||key.value===suggested)){suggested=projectKeyFor(label.value);key.value=/^[a-z][a-z0-9-]{1,63}$/.test(suggested)?suggested:'';showGit();}showChat();};
  checkout.onchange=()=>{
   if(!key.value||key.value===suggested){suggested=projectKeyFor(checkout.value);key.value=checkout.value?suggested:'';}
   showGit();
@@ -85,9 +94,9 @@ export function bindProjectSetup({api,onCreated,root=document}){
   busy=true;submit.disabled=true;status.textContent='正在创建本地开发项目…';
   try{
    const project={projectKey:key.value.trim(),label:label.value.trim(),checkoutMode:mode.value,checkoutId:mode.value==='existing'?checkout.value:null,
-    parentProjectKey:parent.value||null,providerProjectId:chat.value||null};
+    parentProjectKey:parent.value||null,chatMode:chatMode.value,providerProjectId:chatMode.value==='existing'?chat.value:null};
    const created=await api('createStandaloneProject',{project});
-   dialog.close();form.reset();suggested='';
+   dialog.close();form.reset();suggested='';chatModeWasSet=false;
    await onCreated(created.projectKey);
   }catch(e){status.textContent=errors[e.message]??'没有确认创建成功。请刷新项目列表核对。';}
   finally{busy=false;showGit();}

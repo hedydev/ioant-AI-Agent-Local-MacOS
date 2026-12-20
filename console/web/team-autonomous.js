@@ -890,6 +890,17 @@ function renderProjectWorkspace(b){
     api,onLinked:()=>run(refresh),stillSelected:()=>boardProject===selected&&picker.value===selected,
    });
    root.append(link);
+   if(b.automaticChatProject){
+    const p=b.chatProvision;if(p)root.append(node('p',p.state==='blocked'?'自动创建未完成：同名或页面状态待核对。':
+     '自动创建状态未确认。不会按同名猜测绑定。'));
+    const auto=node('button',p?'核对或继续创建':'自动补建并关联');auto.type='button';
+    auto.onclick=()=>run(async()=>{
+     if(boardProject!==selected||picker.value!==selected)throw Error('项目已改变，请刷新');
+     if(!confirm('确认通过 ChatDock 创建独立的 AL '+label(current)+'，仅限项目记忆？'))return;
+     await api('provisionStandaloneChatProject');await refresh();
+    });
+    root.append(auto);
+   }
   }
  }
  for(const row of subprojects){

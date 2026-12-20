@@ -155,3 +155,35 @@ test('the default folder plan can initialize a new local main without touching a
  await assert.rejects(setup.verify({...v,projectKey:'taken'}),/team_checkout_directory_exists/);
  assert.equal((await setup.options()).checkouts.some(c=>c.checkoutId==='taken'),false);
 });
+
+test('one confirmation auto-initializes local Git, provisions AL names, and safely resumes a pending receipt',async t=>{
+ const root=directory(t),managed=new Map(),external=new Map(),times=[];
+ const base=createTeamProjectSetup({root,accountId:'profile',client:{
+  accounts:async()=>({accounts:[{id:'profile',profileId:'profile',authorized:true,state:'ready'}]}),
+  projects:async()=>({projects:[...external.values()]}),
+ }});
+ const denied=async()=>{throw Error('execution_not_allowed');};
+ let complete=false;
+ const alProjects={ready:async()=>true,async create(input){
+  times.push(input);
+  if(!complete)return {...input,state:'uncertain',projectId:null};
+  external.set(id,{id,name:input.name});
+  return {...input,state:'complete',projectId:id};
+ }};
+ const service=openTeamService({dataRoot:join(root,'private-state'),workspaceRoot:join(root,'work'),providers:new Map(),adapters:{
+  projectSetup:{...base,alProjects,register:r=>managed.set(r.projectKey,r)},policy:async p=>({authorized:p==='lab'||managed.has(p),paused:true}),
+  resolveSession:denied,resolveRepository:denied,resolveBase:denied,acquireLeases:denied,verifyLeases:denied,buildContext:denied,
+  health:async()=>[],verifyTaskEvidence:denied,withSettlementLock:denied,verifyAcceptance:denied,revokeTaskAccess:denied}});
+ t.after(()=>service.close());
+ await service.registerProjectType('lab','development');
+ assert.equal((await service.projectSetupOptions()).automaticChatProject,true);
+ const result=await service.createStandaloneProject({projectKey:'next',label:'Next Game',checkoutMode:'create',chatMode:'create',parentProjectKey:'lab'});
+ assert.equal(result.chatProvision.state,'uncertain');assert.equal(result.providerProjectId,null);
+ const after=await service.board('next');assert.equal(after.projectGit.branch,'main');assert.equal(after.chatProvision.state,'uncertain');
+ complete=true;
+ const bound=await service.provisionStandaloneChatProject('next');
+ assert.equal(bound.providerProjectId,id);assert.equal(bound.name,'AL Next Game');assert.deepEqual(times[0],times[1]);
+ await service.provisionStandaloneChatProject('next');assert.equal(times.length,2);
+ const final=await service.board('next');assert.equal(final.members.length,0);assert.equal(final.tasks.length,0);
+ assert.equal(final.projectGit.workingDirectory,realpathSync(join(root,'next')));
+});

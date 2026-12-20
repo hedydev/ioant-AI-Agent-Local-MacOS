@@ -17,6 +17,10 @@ export function openTeamChatRegistry(file){
   parent_project_key TEXT
  ); INSERT OR IGNORE INTO team_development_projects(project_key,label,repository)
   SELECT project_key,label,repository FROM team_user_projects`);
+ db.exec(`CREATE TABLE IF NOT EXISTS team_chat_provision_intents(
+  project_key TEXT PRIMARY KEY REFERENCES team_development_projects(project_key), request_id TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', code TEXT
+ );`);
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}};
  const project=key=>{const r=db.prepare('SELECT * FROM chat_projects WHERE project_key=?').get(key);if(!r)throw new Error('chat_project_not_registered');return r;};
  const valid=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(v);
@@ -46,6 +50,13 @@ export function openTeamChatRegistry(file){
     VALUES(?,?,?,?,?,?)`).run(v.projectKey,v.label,v.repository,v.checkoutId,v.workingDirectory??null,v.parentProjectKey);
    return userProject(v.projectKey);
   });},
+  userProvision(p){return db.prepare('SELECT request_id AS requestId,name,state,code FROM team_chat_provision_intents WHERE project_key=?').get(p)??null;},
+  reserveUserProvision(p,name){return tx(()=>{
+   if(!userProject(p))throw Error('team_project_not_managed');
+   db.prepare('INSERT OR IGNORE INTO team_chat_provision_intents(project_key,request_id,name) VALUES(?,?,?)').run(p,randomUUID(),name);
+   return db.prepare('SELECT request_id AS requestId,name,state,code FROM team_chat_provision_intents WHERE project_key=?').get(p);
+  });},
+  recordUserProvision(p,r,state,code=null){db.prepare('UPDATE team_chat_provision_intents SET state=?,code=? WHERE project_key=? AND request_id=?').run(state,code,p,r);},
   linkUserProjectChat(projectKey,providerProject){return tx(()=>{
    if(!userProject(projectKey))throw Error('team_project_not_managed');
    const existing=db.prepare('SELECT provider_project_id FROM chat_projects WHERE project_key=?').get(projectKey);

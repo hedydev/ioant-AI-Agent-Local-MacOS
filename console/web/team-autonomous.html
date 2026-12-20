@@ -65,7 +65,9 @@
       <label>本地 Git<select id="setupCheckoutMode"><option value="create">新建本地 Git</option><option value="existing">关联已有工作目录</option></select></label>
       <label id="setupExistingCheckoutLabel" hidden>已有工作目录<select id="setupRepository"></select></label>
       <p id="setupGitPreview" class="muted"></p>
-      <label>ChatGPT Project（可选）<select id="setupChatProject"></select></label>
+      <label>ChatGPT Project<select id="setupChatMode"><option value="none">暂不关联</option><option value="existing">关联已有 Project</option><option value="create">自动新建并关联</option></select></label>
+      <label id="setupExistingChatLabel" hidden>已有 ChatGPT Project<select id="setupChatProject"></select></label>
+      <p id="setupChatPreview" class="muted"></p>
       <label>项目标识（字母、数字和短横线）<input id="setupProjectKey" maxlength="64" pattern="[a-z][a-z0-9\-]{1,63}" required></label>
       <p id="setupProjectStatus" role="status"></p>
       <div class="actions"><button id="reloadProjectSetup" type="button">刷新选项</button><button type="submit" id="createStandaloneProject" disabled>创建项目</button></div>
