@@ -4,16 +4,34 @@ export function openTeamSkillRegistry(file){
  const db=new DatabaseSync(file);
  db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS team_skills(project_key TEXT NOT NULL,id TEXT NOT NULL,version TEXT NOT NULL,content TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(project_key,id,version)); CREATE TABLE IF NOT EXISTS team_skill_active(project_key TEXT NOT NULL,id TEXT NOT NULL,version TEXT NOT NULL,PRIMARY KEY(project_key,id))');
  const valid=v=>typeof v==='string'&&/^[a-zA-Z0-9_.:-]{1,128}$/.test(v);
+ function registerBatch(projectKey,records){
+  if(!valid(projectKey)||!Array.isArray(records)||!records.length||records.length>100)throw Error('invalid_skill_batch');
+  const unique=new Set();
+  const prepared=records.map(({id,version,content})=>{
+   if(![id,version].every(valid)||typeof content!=='string'||!content.trim()||Buffer.byteLength(content)>32768)throw Error('invalid_skill');
+   const key=id+'|'+version;
+   if(unique.has(key))throw Error('invalid_skill_batch');
+   unique.add(key);
+   return {projectKey,id,version,content,digest:createHash('sha256').update(content).digest('hex')};
+  });
+  let added=0;
+  db.exec('BEGIN IMMEDIATE');
+  try{
+   const insert=db.prepare('INSERT OR IGNORE INTO team_skills VALUES (?,?,?,?,?)');
+   const find=db.prepare('SELECT digest FROM team_skills WHERE project_key=? AND id=? AND version=?');
+   for(const r of prepared){
+    added+=insert.run(projectKey,r.id,r.version,r.content,r.digest).changes;
+    if(find.get(projectKey,r.id,r.version).digest!==r.digest)throw Error('skill_version_conflict');
+   }
+   db.exec('COMMIT');
+   return {added,items:prepared.map(({content,...r})=>r)};
+  }catch(e){db.exec('ROLLBACK');throw e;}
+ }
  return {
+  registerBatch,
   register({projectKey,id,version,content}={}){
-   if(![projectKey,id,version].every(valid)||typeof content!=='string'||!content.trim()||Buffer.byteLength(content)>32768)throw Error('invalid_skill');
-   const digest=createHash('sha256').update(content).digest('hex');
-   db.exec('BEGIN IMMEDIATE');
-   try{
-    db.prepare('INSERT OR IGNORE INTO team_skills VALUES(?,?,?,?,?)').run(projectKey,id,version,content,digest);
-    if(db.prepare('SELECT digest FROM team_skills WHERE project_key=? AND id=? AND version=?').get(projectKey,id,version).digest!==digest)throw Error('skill_version_conflict');
-    db.exec('COMMIT');return {projectKey,id,version,digest};
-   }catch(e){db.exec('ROLLBACK');throw e;}
+   if(!valid(projectKey))throw Error('invalid_skill');
+   return registerBatch(projectKey,[{id,version,content}]).items[0];
   },
   approve(projectKey,id,version){
    if(!db.prepare('SELECT id FROM team_skills WHERE project_key=? AND id=? AND version=?').get(projectKey,id,version))throw Error('skill_not_found');

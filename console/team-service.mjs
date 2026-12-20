@@ -80,6 +80,7 @@ import {createTeamSettlement} from './team-settlement.mjs';
 import {createTeamRuntime} from './team-runtime.mjs';
 import {openTeamDeliveryPipeline} from './team-delivery-pipeline.mjs';
 import {assertRecruitableRole,isConsultationOnlyRole} from './team-product-talent.mjs';
+import {inspectProductSkillDrafts,stageProductSkillDrafts} from './team-product-skill-drafts.mjs';
 import {createTeamDeliveryNativePhase,planNativeDeliveryAssignments} from './team-delivery-native-phase.mjs';
 import {projectAutonomousDelivery} from './team-delivery-view.mjs';
 // Internal composition root. HTTP/MCP authorization belongs at the boundary.
@@ -467,6 +468,20 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async setDirectSuperior(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return organization.setDirectSuperior(projectKey,input);},
    async addReportingRelationship(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return organization.add(projectKey,input);},
    async removeReportingRelationship(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return organization.remove(projectKey,input);},
+   async listProductSkillDrafts(projectKey){
+    ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
+    return inspectProductSkillDrafts(skills,projectKey);
+   },
+   async importProductSkillDrafts(projectKey){
+    ensure();if(typeof adapters.readProductSkillDraft!=='function'||(await adapters.policy(projectKey))?.authorized!==true)
+     throw Error('product_draft_import_denied');
+    ensure();
+    return stageProductSkillDrafts({registry:skills,projectKey,readDraft:async draft=>{
+     const content=await adapters.readProductSkillDraft(projectKey,draft);ensure();
+     if((await adapters.policy(projectKey))?.authorized!==true)throw Error('product_draft_import_denied');
+     ensure();return content;
+    }});
+   },
    async registerSkill(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return skills.register({...input,projectKey});},
    async approveSkill(projectKey,{id,version}){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();skills.approve(projectKey,id,version);return {id,version,approved:true};},
    async saveRoleProfile(projectKey,role,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return roleProfiles.save(projectKey,role,input);},
