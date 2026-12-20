@@ -38,7 +38,7 @@ if(tailnetPort!==null&&(!Number.isSafeInteger(tailnetPort)||tailnetPort<1024||ta
 const service={diagnostics:{record(){}}};
 const {server}=createConsoleServer(service,{port,team:true,teamOperator,teamOperatorOnly:tailnetPort!==null});
 const remote=tailnetPort===null?null:createConsoleServer(service,{port:tailnetPort,team:true,teamOperator,teamOperatorOnly:true,
- tailnetAccess:{hostname:process.env.OPENCLAW_TEAM_TAILNET_HOST,ownerLogin:process.env.OPENCLAW_TEAM_TAILNET_OWNER}}).server;
+ tailnetAccess:{hostname:process.env.OPENCLAW_TEAM_TAILNET_HOST,ownerLogin:process.env.OPENCLAW_TEAM_TAILNET_OWNER,httpsPort:Number(process.env.OPENCLAW_TEAM_TAILNET_HTTPS_PORT??443)}}).server;
 server.listen(port,'127.0.0.1',()=>console.log('AI Team Console: http://127.0.0.1:'+port+'/autonomous | '+(teamService?'team service connected':'read-only / unconfigured')));
 remote?.listen(tailnetPort,'127.0.0.1',()=>console.log('AI Team owner-only tailnet proxy listener ready'));
 let closing=false;

@@ -32,3 +32,15 @@ test('tailnet Team listener requires the owner for page, assets and operations, 
  assert.equal((await get(port,{...options,path:'/api/team'})).status,404);
  assert.equal(hits.length,1);
 });
+
+test('separate HTTPS port accepts only its exact host and same origin',async t=>{
+ const route=host+':8443';
+ const {server,token}=createConsoleServer({diagnostics:{record(){}}},{team:true,tailnetAccess:{hostname:host,ownerLogin:login,httpsPort:8443},teamOperator:()=>({scope:'team'})});
+ await new Promise(ok=>server.listen(0,'127.0.0.1',ok));t.after(()=>server.close());
+ const port=server.address().port;
+ const headers={host:route,'tailscale-user-login':login,'content-type':'application/json','x-console-token':token,origin:'https://'+route};
+ const post={path:'/api/team/operator',method:'POST',body:'{"action":"dashboard"}',headers};
+ assert.equal((await get(port,post)).status,200);
+ assert.equal((await get(port,{...post,headers:{...headers,origin}})).status,403);
+ assert.equal((await get(port,{...post,headers:{...headers,host}})).status,403);
+});
