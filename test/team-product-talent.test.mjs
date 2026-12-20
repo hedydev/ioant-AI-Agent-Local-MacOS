@@ -9,6 +9,7 @@ test('product is a consultable talent with specialties, not enrolled skills or p
  const product=catalog.get('product');
  assert.equal(product.label,'产品');assert.equal(product.recruitment,'consultation_only');
  assert.deepEqual(product.specialties.map(s=>s.id),['game-design','narrative','balance','level-design','playtest','interaction','content-config']);
+ assert.ok(product.specialties.every(s=>s.draft.status==='draft'&&s.draft.id==='product-'+s.id&&/^[a-f0-9]{40}$/.test(s.draft.revision)));
  assert.deepEqual(product.skills,[]);assert.deepEqual(product.requestedCapabilities,[]);
  assert.equal(catalog.list().filter(x=>x.role==='product').length,1);
  assert.ok(catalog.listTeams().every(x=>x.slots.every(s=>s.role!=='product')));

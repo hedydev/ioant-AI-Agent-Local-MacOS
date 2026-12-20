@@ -138,7 +138,15 @@ function showTalent(t){
  $('#talentEditor').hidden=!!t?.builtin;
  if(t?.builtin){
   body.append(node('p',t.english),node('p','标识：'+t.role),node('p',t.responsibilities),node('p',t.readinessNote??'标准职业 · 项目可独立配置 Skills 与权限。'));
-  for(const s of t.specialties??[])body.append(node('p',s.label+'：'+s.description));
+  for(const s of t.specialties??[]){
+   const row=node('p',s.label+'：'+s.description),d=s.draft;
+   if(d?.status==='draft'&&d.repository==='hedydev/hero-skills'&&/^[a-f0-9]{40}$/.test(d.revision)&&
+      /^skills\/product-[a-z-]+\/SKILL\.md$/.test(d.path)){
+    const link=node('a',' 查看技能草案');link.href='https://github.com/hedydev/hero-skills/blob/'+d.revision+'/'+d.path;
+    link.target='_blank';link.rel='noopener noreferrer';row.append(link);
+   }
+   body.append(row);
+  }
  }else{
   for(const [id,v] of Object.entries({talentRole:t?.role??'',talentLabel:t?.label??'',talentEnglish:t?.english??'',talentResponsibilities:t?.responsibilities??'',talentSkills:(t?.skills??[]).join('\n'),talentCapabilities:(t?.requestedCapabilities??[]).join('\n')}))$('#'+id).value=v;
   $('#talentRole').readOnly=!!t;
