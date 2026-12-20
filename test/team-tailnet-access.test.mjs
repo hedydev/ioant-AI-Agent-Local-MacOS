@@ -7,7 +7,7 @@ const host='owner.demo.ts.net',origin='https://'+host,login='owner@example.org';
 function get(port,opts={}){
  return new Promise((ok,bad)=>{
   const r=request({host:'127.0.0.1',port,path:opts.path??'/autonomous',method:opts.method??'GET',headers:opts.headers??{}},res=>{
-   let body='';res.setEncoding('utf8');res.on('data',v=>body+=v);res.on('end',()=>ok({status:res.statusCode,body}));
+   let body='';res.setEncoding('utf8');res.on('data',v=>body+=v);res.on('end',()=>ok({status:res.statusCode,headers:res.headers,body}));
   });
   r.on('error',bad);r.end(opts.body);
  });
@@ -43,4 +43,18 @@ test('separate HTTPS port accepts only its exact host and same origin',async t=>
  assert.equal((await get(port,post)).status,200);
  assert.equal((await get(port,{...post,headers:{...headers,origin}})).status,403);
  assert.equal((await get(port,{...post,headers:{...headers,host}})).status,403);
+});
+
+test('owner console roots redirect to the actual Team UI instead of invoking the retired pilot',async t=>{
+ const {server}=createConsoleServer({diagnostics:{record(){}}},{
+  team:true,teamOperatorOnly:true,tailnetAccess:{hostname:host,ownerLogin:login,httpsPort:8443},
+  teamOperator:()=>{throw Error('no_team_mutation_expected');},
+ });
+ await new Promise(ok=>server.listen(0,'127.0.0.1',ok));t.after(()=>server.close());
+ const port=server.address().port,headers={host:host+':8443','tailscale-user-login':login};
+ assert.equal((await get(port,{path:'/',headers:{host:host+':8443'}})).status,403);
+ const result=await get(port,{path:'/',headers});
+ assert.equal(result.status,302);assert.equal(result.headers.location,'/autonomous');
+ assert.equal((await get(port,{path:'/team-session.js',headers})).status,200);
+ assert.equal((await get(port,{path:'/team-mobile-controls.css',headers})).status,200);
 });

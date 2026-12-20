@@ -1,3 +1,4 @@
+import {bindTeamSession} from './team-session.js';
 import {renderLeadDraftAction} from './team-lead-draft-ui.js';
 import {createPlanRoomView} from './team-plan-room-ui.js';
 import {renderProjectPhaseDigest} from './team-plan-execution-ui.js';
@@ -8,6 +9,7 @@ import {renderWorkChatMessageBody} from './team-work-chat-files.js';
 import {displayRequestTitle,listOwnerActions,listLeadPlanningNext,renderOwnerInbox} from './team-owner-inbox.js';
 import {renderAutonomousDelivery} from './team-delivery-ui.js';
 const $=s=>document.querySelector(s);
+const teamSession=bindTeamSession();
 let busy=false,board=null,boardProject=null;
 const lines=s=>s.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
 function fillRoles(id,roles){const el=$(id),old=el.value;el.replaceChildren();for(const r of roles){const o=document.createElement('option');o.value=r.role;o.textContent=r.label;el.append(o);}if(roles.some(r=>r.role===old))el.value=old;}
@@ -17,12 +19,7 @@ async function api(action,fields={}){
  const global=['dashboard','talentCatalog','saveTalent','teamTemplates','saveTeamTemplate'].includes(action);
  if(!global&&!projectKey)throw Error('请选择项目');
  if(!global&&action!=='board'&&boardProject!==projectKey)throw Error('请先加载当前项目');
- // Preserve the exact browser Origin for this same-origin API only.
- // The page still uses no-referrer for external document previews.
- const r=await fetch('/api/team/operator',{method:'POST',mode:'same-origin',referrerPolicy:'same-origin',redirect:'error',headers:{'content-type':'application/json','x-console-token':$('meta[name=console-token]').content},body:JSON.stringify(global?{action,...fields}:{projectKey,action,...fields})});
- const data=await r.json();
- if(!r.ok)throw Error(data.reason||'请求失败');
- return data;
+ return teamSession(global?{action,...fields}:{projectKey,action,...fields});
 }
 function render(id,rows,format){
  const parent=$(id);parent.replaceChildren();
@@ -57,7 +54,7 @@ async function run(fn,quiet=false){
  const buttons=[...document.querySelectorAll('button')];const previous=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);
  if(!quiet){$('#status').dataset.state='loading';$('#status').textContent='正在加载…'}
  try{await fn();$('#status').dataset.state='ready';$('#status').textContent='';}
- catch(e){$('#status').dataset.state='error';$('#status').textContent=({team_service_not_connected:'团队服务尚未连接',team_operator_unavailable:'团队管理服务未启动',operator_access_denied:'当前环境未授权此操作'}[e.message]??e.message)+'；请核对状态后再操作。';}
+ catch(e){$('#status').dataset.state='error';$('#status').textContent=({team_service_not_connected:'团队服务尚未连接',team_operator_unavailable:'团队管理服务未启动',operator_access_denied:'当前环境未授权此操作',team_session_renewed_retry_manually:'会话已恢复，本次操作未提交，输入内容已保留',team_browser_origin_required:'当前浏览器无法确认同源，请从 Tailscale 完整链接直接打开 AI Team，不要嵌在其他页面中',team_session_unavailable:'无法恢复页面会话，请通过原入口重新打开',tailnet_owner_required:'请使用被授权的 Tailscale 账号访问'}[e.message]??e.message)+'；请核对状态后再操作。';}
  finally{busy=false;$('#project').disabled=false;buttons.forEach((b,i)=>b.disabled=previous[i]);if(board)renderHire(board);$('#newTalent').disabled=!talentAvailable;showView();if(view()==='work-chat')planRoomUI.tick();}
 }
 $('#refresh').onclick=()=>run(async()=>{await refreshTalent();await refresh();});

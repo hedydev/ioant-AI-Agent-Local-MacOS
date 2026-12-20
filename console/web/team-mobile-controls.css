@@ -1,0 +1,7 @@
+/* Keep mobile editors readable at focus without disabling viewport or pinch zoom. */
+@media (max-width: 900px), (pointer: coarse) {
+ body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select, [contenteditable="true"]),
+ body .workspace :is(input, textarea, select, [contenteditable="true"]) {
+  font-size: 16px;
+ }
+}
