@@ -17,7 +17,9 @@ async function api(action,fields={}){
  const global=['dashboard','talentCatalog','saveTalent','teamTemplates','saveTeamTemplate'].includes(action);
  if(!global&&!projectKey)throw Error('请选择项目');
  if(!global&&action!=='board'&&boardProject!==projectKey)throw Error('请先加载当前项目');
- const r=await fetch('/api/team/operator',{method:'POST',headers:{'content-type':'application/json','x-console-token':$('meta[name=console-token]').content},body:JSON.stringify(global?{action,...fields}:{projectKey,action,...fields})});
+ // Preserve the exact browser Origin for this same-origin API only.
+ // The page still uses no-referrer for external document previews.
+ const r=await fetch('/api/team/operator',{method:'POST',mode:'same-origin',referrerPolicy:'same-origin',redirect:'error',headers:{'content-type':'application/json','x-console-token':$('meta[name=console-token]').content},body:JSON.stringify(global?{action,...fields}:{projectKey,action,...fields})});
  const data=await r.json();
  if(!r.ok)throw Error(data.reason||'请求失败');
  return data;
