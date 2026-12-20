@@ -35,12 +35,12 @@ test('rejects structural cycles, executable containers, and cyclic or container 
  assert.throws(()=>validateTeamPlan(nodes.map(n=>n.id==='logic'?{...n,dependsOn:['merge']}:n)),/plan_dependency_cycle/);
  assert.throws(()=>validateTeamPlan([...nodes,nodes[1]]),/duplicate_plan_node/);
 });
-function fixture(t,{invitationTransport,allowPlanInvitations=false,allowHierarchicalPlanExecution=false,hierarchicalPhaseScope}={}){
+function fixture(t,{invitationTransport,allowPlanInvitations=false,allowHierarchicalPlanExecution=false,hierarchicalPhaseScope,preparePhaseBranch}={}){
  const root=mkdtempSync(join(tmpdir(),'team-plan-'));
  const dataRoot=join(root,'data'), workspaceRoot=join(root,'workspaces');
  const denied=async()=>{throw Error('provider_disabled');};
  const open=()=>openTeamService({dataRoot,workspaceRoot,providers:new Map(),
-  adapters:{planReviewTransport:invitationTransport,policy:async p=>({authorized:p===scope,paused:true,allowPlanInvitations,allowHierarchicalPlanExecution,hierarchicalPhaseScope}),resolveSession:denied,resolveRepository:denied,
+  adapters:{preparePhaseBranch,planReviewTransport:invitationTransport,policy:async p=>({authorized:p===scope,paused:true,allowPlanInvitations,allowHierarchicalPlanExecution,hierarchicalPhaseScope}),resolveSession:denied,resolveRepository:denied,
    resolveBase:denied,acquireLeases:denied,verifyLeases:denied,buildContext:denied,health:async()=>[],
    verifyTaskEvidence:denied,withSettlementLock:denied,verifyAcceptance:denied,revokeTaskAccess:denied}});
  let service=open();
@@ -579,4 +579,27 @@ test('restricted release honors exact request and phase, leaves later work held,
  const board=await f.board();
  assert.equal(board.dispatches.length,0);
  assert.deepEqual(Object.fromEntries(board.tasks.map(x=>[x.hierarchicalPlan.nodeId,x.executionHold])),{logic:false,ui:false,merge:true});
+});
+
+test('only authenticated Lead can request a branch for an explicitly released phase',async t=>{
+ const gate={phaseIds:['implementation']};
+ let invoked=0;
+ const f=fixture(t,{allowHierarchicalPlanExecution:true,hierarchicalPhaseScope:gate,
+  async preparePhaseBranch(p,args,{authorize}){
+   assert.equal(p,scope);assert.equal(await authorize(),true);invoked++;
+   return {branch:'oc/phase/fixture'};
+  }});
+ const args=await finalizeFixture(f);Object.assign(gate,{requestId:args.id,requestRevision:args.requestRevision,version:args.version});
+ await f.service().stageFinalizedTaskPlan(scope,args);
+ const call=(m,phaseId='implementation')=>f.service().createBoundDevelopmentTools({
+  identity:{projectKey:scope,memberId:m.id,sessionKey:m.session_key,generation:m.generation},
+  verifyBinding:async()=>true,authorizePath:async()=>false
+ }).call('openclaw_team_prepare_phase_branch',{...args,phaseId},{route:{shared:false},binding:{projectKey:scope}});
+ await assert.rejects(call(f.lead),/phase_branch_denied/);
+ await f.service().releaseFinalizedTaskPlan(scope,{...args,phaseId:'implementation',confirm:true});
+ await assert.rejects(call(f.alice),/leader_access_denied/);
+ await assert.rejects(call(f.lead,'integration'),/phase_branch_denied/);
+ assert.deepEqual(await call(f.lead),{branch:'oc/phase/fixture'});
+ assert.equal(invoked,1);
+ assert.equal((await f.board()).dispatches.length,0);
 });

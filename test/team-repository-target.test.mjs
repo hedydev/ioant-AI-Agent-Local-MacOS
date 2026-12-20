@@ -29,3 +29,32 @@ test('fixed checkout mapping verifies local repository, branch, base, and cleanl
  git('-c','user.email=fixture@example.org','-c','user.name=Fixture','commit','-q','--allow-empty','-m','changed base');
  await assert.rejects(adapter.inspect('lab'),/base_mismatch/);
 });
+
+test('phase branch is local, deterministic, permission checked, and will not move an existing ref',async t=>{
+ const {createTeamPhaseBranch}=await import('../console/team-phase-branch.mjs');
+ const root=realpathSync(mkdtempSync(join(tmpdir(),'team-phase-branch-')));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const path=join(root,'game');mkdirSync(path);
+ const git=(...args)=>execFileSync('/usr/bin/git',args,{cwd:path,encoding:'utf8'}).trim();
+ const makeCommit=()=>git('-c','user.email=fixture@example.org','-c','user.name=Fixture','commit','-q','--allow-empty','-m','fixture');
+ git('init','-q','-b','main');makeCommit();
+ const baseCommit=git('rev-parse','HEAD');
+ git('checkout','-q','-b','fixture');makeCommit();const changed=git('rev-parse','HEAD');git('checkout','-q','main');
+ git('remote','add','origin','git@github.com:example/snake.git');
+ const targets=createTeamRepositoryTargets({root,targets:[{projectKey:'lab',repository:'example/snake',branch:'main',baseCommit,path}]});
+ const prepare=createTeamPhaseBranch({targets});
+ const args={id:'request',requestRevision:3,version:2,phaseId:'design'};
+ let checks=0;
+ await assert.rejects(prepare('lab',args,{authorize:async()=>++checks<3}),/phase_branch_denied/);
+ assert.equal(git('for-each-ref','refs/heads/oc'),'');
+ const r=await prepare('lab',args,{authorize:async()=>true});
+ assert.match(r.branch,/^oc\/phase\/[a-f0-9]{32}$/);
+ assert.equal(r.baseCommit,baseCommit);
+ assert.equal(r.replayed,false);
+ assert.equal(git('branch','--show-current'),'main');
+ assert.equal(git('rev-parse','HEAD'),baseCommit);
+ assert.equal((await prepare('lab',args,{authorize:async()=>true})).replayed,true);
+ git('update-ref','refs/heads/'+r.branch,changed,baseCommit);
+ await assert.rejects(prepare('lab',args,{authorize:async()=>true}),/phase_branch_already_changed/);
+ assert.equal(git('rev-parse',r.branch),changed);
+});

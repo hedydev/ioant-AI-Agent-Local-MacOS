@@ -9,3 +9,5 @@
 ## 按阶段放行
 
 运营端可以对 `releaseFinalizedTaskPlan` 提供顶层 `phaseId` 和 `confirm: true`。此模式需要项目策略中的 `hierarchicalPhaseScope: { requestId, requestRevision, version, phaseIds }` 精确匹配。同一策略下，省略阶段不能退回整批放行。一次事务仅解锁该阶段的叶子，跨阶段依赖必须已完成并有验收凭证。重复操作不派发、不改变其他阶段，也不启动调度器。没有配置阶段范围的项目保留原有整批放行接口。
+
+已绑定的 Lead 可以调用 `openclaw_team_prepare_phase_branch` 为已授权并放行的确切阶段准备本地集成分支。分支从经核验的基准提交创建，不切换当前分支、不推送、不派单；重试不会重置已有分支。员工实际执行仍使用派发时独立的任务工作区和提交权限；集成分支不是员工的通用写权限。

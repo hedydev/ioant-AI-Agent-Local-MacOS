@@ -1,7 +1,8 @@
 import {productProgress} from './team-product-progress.mjs';
 // Identity is derived from authenticated transport, never tool arguments.
-export function createTeamLeaderTools({members,incidents,acknowledgeEnrollmentIncident,delegateEnrollmentIncident,requests,reports,tasks,inspectCheckpoint,continuations,resolveIdentity,authorizeProject}){
+export function createTeamLeaderTools({members,incidents,acknowledgeEnrollmentIncident,delegateEnrollmentIncident,requests,reports,tasks,inspectCheckpoint,preparePhaseBranch,continuations,resolveIdentity,authorizeProject}){
  const catalog=()=>[
+ ...(preparePhaseBranch?[{name:'openclaw_team_prepare_phase_branch',description:'Prepare a local integration branch for one exact owner-authorized phase. Does not dispatch or push.',inputSchema:{type:'object',additionalProperties:false,required:['id','requestRevision','version','phaseId'],properties:{id:{type:'string'},requestRevision:{type:'integer',minimum:1},version:{type:'integer',minimum:1},phaseId:{type:'string'}}}}]:[]),
  ...(typeof acknowledgeEnrollmentIncident==='function'?[{name:'openclaw_team_ack_enrollment_incident',description:'Mark an assigned enrollment incident read. Does not repair, dispatch or send.',inputSchema:{type:'object',additionalProperties:false,required:['incidentId','expectedRevision'],properties:{incidentId:{type:'string'},expectedRevision:{type:'integer'}}}}]:[]),
  ...(typeof delegateEnrollmentIncident==='function'?[{name:'openclaw_team_delegate_enrollment_incident',description:'Delegate follow-up to a verified teammate. The Lead remains accountable. Does not authorize any action.',inputSchema:{type:'object',additionalProperties:false,required:['incidentId','expectedRevision','expectedCoordinationRevision','recipient','note'],properties:{incidentId:{type:'string'},expectedRevision:{type:'integer'},expectedCoordinationRevision:{type:'integer'},recipient:{type:'string'},note:{type:'string',maxLength:500}}}}]:[]),
  ...(typeof incidents==='function'?[{name:'openclaw_team_enrollment_inbox',description:'Read your project enrollment exceptions; no retry, message or dispatch.',inputSchema:{type:'object',additionalProperties:false,properties:{}}}]:[]),
@@ -23,6 +24,13 @@ export function createTeamLeaderTools({members,incidents,acknowledgeEnrollmentIn
   const m=members.get(identity.projectKey,identity.memberId);
   if(m.role!=='lead'||m.generation!==identity.generation||m.session_key!==identity.sessionKey||!['idle','working'].includes(m.state))throw Error('leader_access_denied');
   if(!args||typeof args!=='object'||Array.isArray(args))throw Error('invalid_leader_arguments');
+  if(name==='openclaw_team_prepare_phase_branch'&&preparePhaseBranch&&Object.keys(args).length===4&&
+     Object.keys(args).every(k=>['id','requestRevision','version','phaseId'].includes(k)))
+   return preparePhaseBranch(identity,args,async()=>{
+    const fresh=await resolveIdentity(principal);
+    return fresh?.verified===true&&fresh.projectKey===identity.projectKey&&fresh.memberId===identity.memberId&&
+     fresh.generation===identity.generation&&fresh.sessionKey===identity.sessionKey;
+   });
   if(name==='openclaw_team_task_round_status'&&continuations&&Object.keys(args).length===1&&typeof args.id==='string')
    return continuations.status(identity.projectKey,args);
   if(name==='openclaw_team_continue_task'&&continuations&&Object.keys(args).length===5&&
