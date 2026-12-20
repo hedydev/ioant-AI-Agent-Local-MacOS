@@ -471,7 +471,28 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    },
    async activateProductRequest(projectKey,id,expectedRevision){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const created=activateApprovedProductRequest({requests:productRequests,tasks,projectKey,requestId:id,expectedRevision});return {activation:'created',taskCount:created.length};},
    async chatdockStatus(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const status=await adapters.chatdockStatus?.();return {configured:status?.configured===true,reachable:status?.reachable===true,compatible:status?.compatible===true,ready:status?.ready===true,verifiedCompletion:status?.verifiedCompletion===true,persistentRequestIds:status?.persistentRequestIds===true,instantSelectionSupported:status?.instantSelectionSupported===true};},
-   async getChatProject(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const p=chatRegistry.listProjects().find(p=>p.project_key===projectKey);return p?{providerProjectId:p.provider_project_id,projectName:p.title_prefix}:null;},
+   async standaloneChatProjectOptions(p){
+    ensure();
+    if(!adapters.projectSetup||!chatRegistry.userProject(p)||(await adapters.policy(p))?.authorized!==true)
+     throw Error('project_setup_unavailable');
+    const items=await adapters.projectSetup.listChatProjects();ensure();
+    const used=new Set(chatRegistry.listProjects().map(r=>r.provider_project_id));
+    return {chatProjects:items.filter(r=>!used.has(r.id))};
+   },
+   async linkStandaloneChatProject(p,providerProjectId){
+    ensure();
+    if(!adapters.projectSetup||!chatRegistry.userProject(p)||(await adapters.policy(p))?.authorized!==true)
+     throw Error('project_setup_unavailable');
+    ensure();
+    const existing=chatRegistry.userProject(p);
+    if(existing.providerProjectId&&existing.providerProjectId!==providerProjectId)throw Error('chat_project_mapping_conflict');
+    const verified=await adapters.projectSetup.verifyChatProject(providerProjectId);ensure();
+    if((await adapters.policy(p))?.authorized!==true)throw Error('project_setup_unavailable');
+    ensure();
+    const result=chatRegistry.linkUserProjectChat(p,verified);
+    return {projectKey:p,providerProjectId:result.providerProjectId,providerProjectName:verified.name,leadBound:false};
+   },
+   async getChatProject(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const p=chatRegistry.listProjects().find(p=>p.project_key===projectKey);return p?{providerProjectId:p.provider_project_id,projectName:p.title_prefix,providerProjectName:p.provider_project_name??null}:null;},
    async listChatDockProfiles(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return {profiles:(await adapters.listChatDockProfiles?.()??[]).filter(a=>typeof a.id==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(a.id)).map(a=>({id:a.id,name:typeof a.name==='string'?a.name.slice(0,120):'SessionProfile'}))};},
    async inspectEmployeeChat(projectKey,{chatId,accountId}){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const chat=chatRegistry.get(projectKey,chatId),mapping=chatRegistry.listProjects().find(p=>p.project_key===projectKey);if(!chat||!mapping)throw Error('chat_not_registered');const member=members.get(projectKey,chat.member_id);if(member.generation+1!==chat.generation||member.state!=='unbound')throw Error('stale_enrollment');if(typeof accountId!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(accountId))throw Error('invalid_profile_id');const result=await adapters.inspectEmployeeChat?.({accountId,projectId:mapping.provider_project_id,conversationId:chat.chat_id});ensure();const current=members.get(projectKey,chat.member_id);if(current.generation+1!==chat.generation||current.state!=='unbound')throw Error('stale_enrollment');const verified=result?.verified===true&&result.accountId===accountId&&result.projectId===mapping.provider_project_id&&result.conversationId===chat.chat_id;if(verified)chatRegistry.recordVerification(projectKey,chatId,{accountId,generation:chat.generation,verifiedAt:Date.now()});else chatRegistry.clearVerification(projectKey,chatId);return {chatId,memberId:chat.member_id,verified,activity:['idle','busy'].includes(result?.activity)?result.activity:'unknown',reason:result?.reason??null,enrollment:inspectEnrollmentReadiness({member:current,chat,observation:chatRegistry.verification(projectKey,chatId),transportAvailable:!!sessionBindingVerifier}),bindingActivated:false};},
    async prepareEmployeeChat(projectKey,input){ensure();return chatEnrollment.prepare(projectKey,input);},

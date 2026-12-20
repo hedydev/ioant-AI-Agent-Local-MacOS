@@ -78,3 +78,49 @@ export function bindProjectSetup({api,onCreated,root=document}){
  };
  return {setEnabled(value){button.hidden=value!==true;},openFor};
 }
+
+// The current alpha policy puts team hiring at configured workspace scope.
+// Workspace-member assignment and employee Chat binding are separate features.
+export function projectHiringView(project){
+ if(project?.projectKind!=='development')return {available:true,parentProjectKey:null,emptyText:'暂无员工，请招聘。'};
+ const parentProjectKey=project.parentProjectKey??null;
+ return {
+  available:false,parentProjectKey,
+  emptyText:parentProjectKey?'此开发项目尚未分配员工。请在所属工作区管理招聘。':'此独立开发项目尚未开放招聘和员工绑定。',
+  details:parentProjectKey?'招聘在所属工作区管理。工作区员工还不能直接分配到此项目或复用会话。':'当前可管理项目资料和 Git，暂不能在这里招聘或绑定员工。',
+ };
+}
+
+export function openStandaloneChatBinding({api,onLinked,stillSelected}){
+ const dialog=document.createElement('dialog'),title=document.createElement('h2'),intro=document.createElement('p'),
+  status=document.createElement('p'),label=document.createElement('label'),select=document.createElement('select'),
+  confirm=document.createElement('button'),cancel=document.createElement('button');
+ title.textContent='关联独立的 ChatGPT Project';
+ intro.textContent='请选择这个开发项目专用的 Project。关联不会移动旧聊天、创建员工或派工。';
+ status.setAttribute('role','status');
+ label.textContent='未绑定的 ChatGPT Project';label.append(select);
+ confirm.type=cancel.type='button';confirm.textContent='确认关联';cancel.textContent='关闭';
+ confirm.disabled=true;select.onchange=()=>{confirm.disabled=!select.value;};
+ confirm.onclick=async()=>{
+  if(!stillSelected()||!select.value||confirm.disabled)return;
+  confirm.disabled=true;cancel.disabled=true;select.disabled=true;status.textContent='正在核对归属…';
+  try{
+   await api('linkStandaloneChatProject',{providerProjectId:select.value});
+   dialog.close();await onLinked();
+  }catch(e){
+   if(dialog.open)status.textContent=e.message==='chat_project_mapping_conflict'?'该开发项目已绑定其他 Project，不会覆盖。':
+    errors[e.message]??'没有确认关联成功，请刷新后核对。';
+   confirm.disabled=false;
+  }finally{cancel.disabled=false;select.disabled=false;}
+ };
+ cancel.onclick=()=>dialog.close();
+ dialog.addEventListener('cancel',event=>{if(cancel.disabled)event.preventDefault();});
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+ dialog.append(title,intro,label,status,confirm,cancel);document.body.append(dialog);dialog.showModal();
+ status.textContent='正在读取可关联的 Project…';
+ void api('standaloneChatProjectOptions').then(({chatProjects})=>{
+  if(!dialog.open||!stillSelected())return;
+  select.replaceChildren(new Option('请选择',''),...chatProjects.map(p=>new Option(p.name,p.id)));
+  status.textContent=chatProjects.length?'':'没有可关联的 Project，请先在 ChatGPT 中新建专用 Project。';
+ }).catch(e=>{if(dialog.open)status.textContent=errors[e.message]??'无法读取 ChatGPT Project，请检查 ChatDock。';});
+}

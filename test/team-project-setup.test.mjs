@@ -96,3 +96,48 @@ test('local-only child remains under its workspace and reflects the real Git bra
  await assert.rejects(service.createStandaloneProject({projectKey:'nested',label:'Nested',checkoutId:'tank-local',parentProjectKey:'tank'}),/workspace_not_available/);
  await assert.rejects(service.createStandaloneProject({projectKey:'escape',label:'Escape',checkoutId:'../elsewhere',parentProjectKey:'lab'}),/invalid_new_team_project/);
 });
+
+test('development pages explain workspace staffing restrictions without promising assignment',async()=>{
+ const {projectHiringView}=await import('../console/web/team-project-setup-ui.js');
+ assert.equal(projectHiringView({projectKind:'workspace'}).available,true);
+ const child=projectHiringView({projectKind:'development',parentProjectKey:'lab'});
+ assert.equal(child.available,false);assert.equal(child.parentProjectKey,'lab');assert.match(child.details,/不能直接分配/);
+ const independent=projectHiringView({projectKind:'development',parentProjectKey:null});
+ assert.equal(independent.available,false);assert.equal(independent.parentProjectKey,null);
+});
+
+test('an existing local project can link one independent ChatGPT Project without replacement, hiring or dispatch',async t=>{
+ const root=directory(t),repo=join(root,'cinder-vow'),second=join(root,'second');
+ for(const dir of [repo,second]){mkdirSync(dir);execFileSync('/usr/bin/git',['-C',dir,'init','-q','-b','main']);}
+ const managed=new Map(),calls=[];
+ const base=createTeamProjectSetup({root,accountId:'profile',client:{
+  accounts:async()=>({accounts:[{id:'profile',profileId:'profile',authorized:true,state:'ready'}]}),
+  projects:async accountId=>{calls.push(accountId);return {projects:[{id,name:'Cinder Vow'},{id:other,name:'Workspace Chats'}]};},
+ }});
+ const denied=async()=>{throw Error('execution_not_allowed');};
+ const service=openTeamService({dataRoot:join(root,'data'),workspaceRoot:join(root,'work'),providers:new Map(),adapters:{
+  projectSetup:{...base,register:r=>managed.set(r.projectKey,r)},policy:async p=>({authorized:p==='lab'||managed.has(p),paused:true}),
+  resolveSession:denied,resolveRepository:denied,resolveBase:denied,acquireLeases:denied,verifyLeases:denied,buildContext:denied,
+  health:async()=>[],verifyTaskEvidence:denied,withSettlementLock:denied,verifyAcceptance:denied,revokeTaskAccess:denied}});
+ t.after(()=>service.close());
+ await service.registerProjectType('lab','development');
+ await service.registerChatProject('lab',{alias:'lab',providerProjectId:other,providerProjectName:'Workspace Chats',projectName:'lab'});
+ const input={projectKey:'cv',label:'Cinder Vow',checkoutId:'cinder-vow',parentProjectKey:'lab'};
+ const seeded=await service.createStandaloneProject(input);
+ assert.equal(calls.length,0,'local project creation should not contact ChatGPT');
+ const operator=createTeamOperator({service,authorize:async (principal,{projectKey})=>principal==='owner'&&managed.has(projectKey)});
+ const request={action:'linkStandaloneChatProject',projectKey:'cv',providerProjectId:id};
+ await assert.rejects(operator('not-owner',request),/operator_access_denied/);
+ assert.deepEqual((await operator('owner',{action:'standaloneChatProjectOptions',projectKey:'cv'})).chatProjects,[{id,name:'Cinder Vow'}]);
+ await assert.rejects(operator('owner',{...request,providerProjectId:other}),/team_chat_project_already_registered/);
+ const bound=await operator('owner',request);assert.equal(bound.providerProjectId,id);
+ assert.deepEqual(await operator('owner',request),bound);
+ await assert.rejects(operator('owner',{...request,providerProjectId:other}),/chat_project_mapping_conflict/);
+ const b=await operator('owner',{action:'board',projectKey:'cv'});
+ assert.equal(b.projectChatBinding.providerProjectName,'Cinder Vow');
+ assert.equal(b.projectGit.workingDirectory,seeded.workingDirectory);
+ assert.equal(b.members.length,0);assert.equal(b.tasks.length,0);assert.equal(b.ownerLeadProposalEnabled,false);
+ assert.equal(service.listProjects().find(p=>p.projectKey==='cv').parentProjectKey,'lab');
+ await service.createStandaloneProject({projectKey:'second',label:'Second',checkoutId:'second',parentProjectKey:'lab'});
+ await assert.rejects(operator('owner',{...request,projectKey:'second'}),/team_chat_project_already_registered/);
+});

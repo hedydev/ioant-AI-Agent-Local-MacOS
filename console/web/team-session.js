@@ -1,4 +1,4 @@
-const readActions = new Set(['dashboard','projectSetupOptions','board','talentCatalog','teamTemplates','listBehavior',
+const readActions = new Set(['dashboard','projectSetupOptions','standaloneChatProjectOptions','board','talentCatalog','teamTemplates','listBehavior',
  'listEmployeeChats','listProductSkillDrafts','chatdockStatus','listPlanRooms','readPlanRoom']);
 const validToken = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const authFailure = 'local_session_required';

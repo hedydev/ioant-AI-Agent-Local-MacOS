@@ -69,7 +69,7 @@ export async function createTeamConfiguration(){
  const setupRoot=process.env.OPENCLAW_TEAM_SETUP_ROOT,setupAccount=process.env.OPENCLAW_TEAM_SETUP_PROVIDER_ACCOUNT;
  const setup=setupRoot?createTeamProjectSetup({client:setupAccount?chatdock:null,root:setupRoot,accountId:setupAccount}):null;
  const managedReadActions=new Set(['board','listBehavior','listPlanRooms','readPlanRoom','chatdockStatus','listProductSkillDrafts',
-  'getChatProject','listEmployeeChats','listEmployeeChatCreations','submitProductRequest','decideProductRequest']);
+  'getChatProject','standaloneChatProjectOptions','linkStandaloneChatProject','listEmployeeChats','listEmployeeChatCreations','submitProductRequest','decideProductRequest']);
  const initialTaskDelivery=initialTaskEnabled?createChatDockInitialTask({client:chatdock,scopes:initialTaskScopes}):null;
  const scopeFor=p=>scopes.find(s=>s.projectKey===p);
  const enrollmentActions=new Set(['createEmployeeChat','advanceEmployeeChatEnrollment','initializeEmployeeChat','reconcileEmployeeInitialization']);

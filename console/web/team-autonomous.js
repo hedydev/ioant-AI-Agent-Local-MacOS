@@ -1,4 +1,4 @@
-import {bindProjectSetup,formatProjectGit} from './team-project-setup-ui.js';
+import {bindProjectSetup,formatProjectGit,projectHiringView,openStandaloneChatBinding} from './team-project-setup-ui.js';
 import {bindTeamSession} from './team-session.js';
 import {renderLeadDraftAction} from './team-lead-draft-ui.js';
 import {createPlanRoomView} from './team-plan-room-ui.js';
@@ -679,13 +679,32 @@ function renderMembers(b){
   }
 card.append(actions);root.append(card);
  }
- if(!root.childElementCount)root.append(node('p','暂无员工，请招聘。'));
+ if(!root.childElementCount)root.append(node('p',hiringView().emptyText));
 }
 function capacity(b){return Math.max(0,(b.staffingCapacity?.max??12)-(b.staffingCapacity?.reserved??0)-b.members.length);}
 function hireTotal(){return [...hireCounts.values()].reduce((a,b)=>a+b,0);}
+function hiringView(){return projectHiringView(projects.find(p=>p.projectKey===boardProject));}
 function renderHire(b){
  const root=$('#hireCards');root.replaceChildren();
- $('#openHire').disabled=!talentAvailable;
+ const hiring=hiringView(),open=$('#openHire');
+ const preview=document.body.classList.contains('lab-preview');
+ open.hidden=groupHire.hidden=preview||!hiring.available;
+ open.disabled=!hiring.available||!talentAvailable;
+ groupHire.disabled=!hiring.available;
+ const notice=$('#projectHiringNotice');
+ notice.replaceChildren();notice.hidden=hiring.available;
+ if(!hiring.available){
+  if($('#hireDetails').open&&!busy)$('#hireDetails').close();
+  notice.append(node('p',hiring.details));
+  if(hiring.parentProjectKey){
+   const parent=projects.find(p=>p.projectKey===hiring.parentProjectKey);
+   if(parent){
+    const go=node('button','前往 '+label(parent)+' · 员工管理');
+    go.type='button';go.onclick=()=>choose(parent.projectKey,'people');notice.append(go);
+   }
+  }
+  return;
+ }
  const total=hireTotal(),available=capacity(b);
  for(const r of talent){
   const card=talentCard(r),controls=node('div',undefined,'hire-controls'),minus=node('button','−'),plus=node('button','＋'),count=node('span',String(hireCounts.get(r.role)??0));
@@ -700,17 +719,19 @@ function renderHire(b){
 }
 const groupHire=node('button','组建团队');
 $('#openHire').before(groupHire);
+const projectHiringNotice=node('div');projectHiringNotice.id='projectHiringNotice';projectHiringNotice.hidden=true;
+$('#members').before(projectHiringNotice);
 const groupStorageKey='openclaw.team.pendingRecruitment.v1';
 let pendingGroup=null;
 try{const saved=JSON.parse(localStorage.getItem(groupStorageKey)??'null');if(saved&&typeof saved.project==='string'&&typeof saved.plan?.operationId==='string')pendingGroup=saved;}catch{}
 function persistGroup(value){if(value)localStorage.setItem(groupStorageKey,JSON.stringify(value));else localStorage.removeItem(groupStorageKey);pendingGroup=value;}
 groupHire.onclick=()=>{
- if(!board)return;
+ if(!board||!hiringView().available)return;
  const project=boardProject,dialog=node('dialog'),select=node('select'),preview=node('div'),status=node('p'),confirm=node('button','确认组建'),cancel=node('button','关闭');
  let plan=null;confirm.disabled=true;
  const placeholder=node('option','选择团队模板');placeholder.value='';select.append(placeholder);
  for(const t of teamTemplates){const o=node('option',t.label+' · '+t.slots.length+' 人');o.value=t.id;select.append(o);}
- const validProject=()=>boardProject===project&&$('#project').value===project;
+ const validProject=()=>hiringView().available&&boardProject===project&&$('#project').value===project;
  let sequence=0;
  select.onchange=async()=>{
   const seq=++sequence;plan=null;confirm.disabled=true;preview.replaceChildren();status.textContent='';
@@ -733,12 +754,13 @@ groupHire.onclick=()=>{
  cancel.onclick=()=>dialog.close();dialog.addEventListener('cancel',e=>{if(cancel.disabled)e.preventDefault();});dialog.addEventListener('close',()=>dialog.remove(),{once:true});
  dialog.append(node('h2','组建开发小组'),select,preview,status,confirm,cancel);document.body.append(dialog);dialog.showModal();
 };
-$('#openHire').onclick=()=>{if(!board||!talentAvailable)return;if(!pendingHire.length){$('#hireStatus').textContent='';hireCounts.clear();}renderHire(board);$('#hireDetails').showModal();};
+$('#openHire').onclick=()=>{if(!board||!talentAvailable||!hiringView().available)return;if(!pendingHire.length){$('#hireStatus').textContent='';hireCounts.clear();}renderHire(board);$('#hireDetails').showModal();};
 $('#closeHire').onclick=()=>{if(!busy)$('#hireDetails').close();};
 $('#discardHire').onclick=()=>{if(busy||!confirm('放弃尚未确认的招聘计划？已创建的员工不会删除。'))return;pendingHire=[];hireCounts.clear();$('#hireStatus').textContent='';renderHire(board);};
 $('#closeEmployeeDetail').onclick=()=>$('#employeeDetail').close();
 for(const id of ['hireDetails','talentDetail'])$('#'+id).addEventListener('cancel',e=>{if(busy)e.preventDefault();});
 $('#hireBatch').onclick=()=>run(async()=>{
+ if(!board||!hiringView().available)throw Error('此项目未开放独立招聘');
  if(!pendingHire.length){
   const prefix=$('#project').selectedOptions[0].textContent;
   const names=new Set(board.members.map(m=>m.name));
@@ -849,15 +871,26 @@ const label=p=>p.label||p.projectKey||'未命名项目'
 function renderProjectWorkspace(b){
  const panel=$('#projectWorkspaceBox'),root=$('#projectWorkspaceGit'),children=$('#projectWorkspaceChildren');
  const current=projects.find(p=>p.projectKey===picker.value),git=formatProjectGit(b.projectGit);
- const isWorkspace=current?.projectKind==='workspace';
+ const isWorkspace=current?.projectKind==='workspace',isDevelopment=current?.projectKind==='development';
  const subprojects=isWorkspace?projects.filter(p=>p.parentProjectKey===current.projectKey):[];
- panel.hidden=!git&&!isWorkspace;root.replaceChildren();children.replaceChildren();
+ panel.hidden=!git&&!isWorkspace&&!isDevelopment;root.replaceChildren();children.replaceChildren();
  $('#projectWorkspaceTitle').textContent=git?'项目工作目录 · Git':'工作区 · 开发项目';
  const create=$('#newWorkspaceDevelopment');
  create.hidden=!isWorkspace||!projectSetupEnabled;
  create.onclick=()=>standaloneSetup.openFor(current.projectKey);
  if(git){
   root.append(node('code',git.directory),node('p','Git 分支：'+git.branch+' · 远端：'+git.remote+(git.commit?' · HEAD '+git.commit:'')));
+ }
+ if(isDevelopment){
+  const selected=current.projectKey,binding=b.projectChatBinding;
+  root.append(node('p','ChatGPT Project：'+(binding?.providerProjectId?(binding.providerProjectName??binding.providerProjectId):'尚未关联独立 Project')));
+  if(projectSetupEnabled&&!binding?.providerProjectId){
+   const link=node('button','关联现有 ChatGPT Project');link.type='button';
+   link.onclick=()=>openStandaloneChatBinding({
+    api,onLinked:()=>run(refresh),stillSelected:()=>boardProject===selected&&picker.value===selected,
+   });
+   root.append(link);
+  }
  }
  for(const row of subprojects){
   const code=formatProjectGit(row.projectGit),item=node('button',label(row),'project-card');

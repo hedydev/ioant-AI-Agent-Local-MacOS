@@ -46,6 +46,19 @@ export function openTeamChatRegistry(file){
     VALUES(?,?,?,?,?,?)`).run(v.projectKey,v.label,v.repository,v.checkoutId,v.workingDirectory??null,v.parentProjectKey);
    return userProject(v.projectKey);
   });},
+  linkUserProjectChat(projectKey,providerProject){return tx(()=>{
+   if(!userProject(projectKey))throw Error('team_project_not_managed');
+   const existing=db.prepare('SELECT provider_project_id FROM chat_projects WHERE project_key=?').get(projectKey);
+   if(existing){
+    if(existing.provider_project_id!==providerProject.id)throw Error('chat_project_mapping_conflict');
+    return userProject(projectKey);
+   }
+   if(db.prepare('SELECT 1 FROM chat_projects WHERE provider_project_id=?').get(providerProject.id))
+    throw Error('team_chat_project_already_registered');
+   db.prepare('INSERT INTO chat_projects(project_key,alias,provider_project_id,provider_project_name,title_prefix) VALUES(?,?,?,?,?)')
+    .run(projectKey,'p-'+randomUUID().replaceAll('-','').slice(0,18),providerProject.id,providerProject.name,projectKey);
+   return userProject(projectKey);
+  });},
   registerProject({projectKey,alias,providerProjectId,providerProjectName=null,projectName}){
    if(!valid(projectKey)||typeof alias!=='string'||!/^[a-z0-9_-]{1,20}$/.test(alias)||typeof providerProjectId!=='string'||!/^g-p-[0-9a-f]{32}$/.test(providerProjectId))throw new Error('invalid_chat_project');
    if(providerProjectName!==null&&(typeof providerProjectName!=='string'||!providerProjectName.trim()||providerProjectName.length>200))throw new Error('invalid_project_name');

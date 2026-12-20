@@ -44,7 +44,12 @@ export function createTeamProjectSetup({client,accountId,root,discoverRepositori
   const repositories=[...new Map(local.filter(r=>r.repository).map(r=>[r.repository.toLowerCase(),{repository:r.repository}])).values()];
   return {repositories,checkouts:local.filter(r=>r.checkoutId),...chat};
  }
- return Object.freeze({options,gitFor,async verify(input){
+ return Object.freeze({options,gitFor,listChatProjects,async verifyChatProject(id){
+  if(typeof id!=='string'||!providerId.test(id))throw Error('invalid_chat_project');
+  const item=(await listChatProjects()).find(p=>p.id===id);
+  if(!item)throw Error('project_setup_selection_not_verified');
+  return item;
+ },async verify(input){
   const v=validateProjectSetupInput(input);
   const [found,chatProjects]=await Promise.all([
    v.checkoutId?gitFor(v.checkoutId):discoverRepositories?discoverRepositories(root).then(rs=>rs.find(r=>r.repository.toLowerCase()===v.repository.toLowerCase())):
