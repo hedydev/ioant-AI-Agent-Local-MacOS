@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync,mkdirSync} from 'node:fs';
+import {mkdtempSync,rmSync,mkdirSync,realpathSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -80,7 +80,7 @@ test('local-only child remains under its workspace and reflects the real Git bra
  assert.deepEqual(options.workspaces.map(x=>x.projectKey),['lab']);assert.deepEqual(options.chatProjects,[]);
  const created=await service.createStandaloneProject({projectKey:'tank',label:'坦克大战',checkoutId:'tank-local',parentProjectKey:'lab'});
  assert.equal(created.parentProjectKey,'lab');assert.equal(created.providerProjectId,null);
- assert.equal(created.workingDirectory,repo);assert.equal(created.repository,null);
+ assert.equal(created.workingDirectory,realpathSync(repo));assert.equal(created.repository,null);
  assert.equal((await service.getChatProject('tank')),null);
  const snapshot=await service.board('tank');
  assert.equal(snapshot.projectGit.branch,'game-start');assert.equal(snapshot.projectGit.hasRemote,false);
