@@ -58,11 +58,12 @@
     <div id="dashboardProjects"></div>
     <dialog id="standaloneProjectDialog" aria-labelledby="standaloneTitle">
      <div class="projects-head"><h2 id="standaloneTitle">新建项目</h2><button id="closeStandaloneProject" type="button">关闭</button></div>
-     <p>本地 Git 即可，远端与 ChatGPT Project 均非必需。关联后不自动绑定员工、发送消息或开启派工。</p>
+     <p>默认按项目标识新建本地 Git，也可以关联已有目录；不会创建 GitHub 远端、绑定员工、发送消息或开启派工。</p>
      <form id="standaloneProjectForm">
       <label>项目名称<input id="setupProjectLabel" maxlength="80" required></label>
       <label>所属工作区<select id="setupParentProject"></select></label>
-      <label>本地 Git 工作目录<select id="setupRepository" required></select></label>
+      <label>本地 Git<select id="setupCheckoutMode"><option value="create">新建本地 Git</option><option value="existing">关联已有工作目录</option></select></label>
+      <label id="setupExistingCheckoutLabel" hidden>已有工作目录<select id="setupRepository"></select></label>
       <p id="setupGitPreview" class="muted"></p>
       <label>ChatGPT Project（可选）<select id="setupChatProject"></select></label>
       <label>项目标识（字母、数字和短横线）<input id="setupProjectKey" maxlength="64" pattern="[a-z][a-z0-9\-]{1,63}" required></label>

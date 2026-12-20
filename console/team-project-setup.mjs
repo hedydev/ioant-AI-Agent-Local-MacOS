@@ -8,13 +8,14 @@ const repoId=/^[a-z0-9_-]{1,39}\/[a-z0-9_.-]{1,100}$/i;
 const workspace=/^[a-zA-Z0-9_-]{1,128}$/;
 
 export function validateProjectSetupInput(input){
- const {projectKey,label,repository=null,providerProjectId=null,checkoutId=null,parentProjectKey=null}=input??{};
+ const {projectKey,label,repository=null,providerProjectId=null,checkoutId=null,checkoutMode='existing',parentProjectKey=null}=input??{};
  if(!slug.test(projectKey??'')||typeof label!=='string'||!label.trim()||label.trim().length>80||
-    /[\p{Cc}\p{Cf}]/u.test(label)||(!checkoutId&&!repository)||checkoutId!==null&&!validTeamCheckoutId(checkoutId)||
+    /[\p{Cc}\p{Cf}]/u.test(label)||!['create','existing'].includes(checkoutMode)||checkoutMode==='existing'&&!checkoutId&&!repository||
+    checkoutMode==='create'&&(repository!==null||checkoutId!==null&&checkoutId!==projectKey)||checkoutId!==null&&!validTeamCheckoutId(checkoutId)||
     repository!==null&&!repoId.test(repository)||providerProjectId!==null&&!providerId.test(providerProjectId)||
     parentProjectKey!==null&&(!workspace.test(parentProjectKey)||parentProjectKey===projectKey))
   throw Error('invalid_new_team_project');
- return {projectKey,label:label.trim(),repository,providerProjectId,checkoutId,parentProjectKey};
+ return {projectKey,label:label.trim(),repository,providerProjectId,checkoutId:checkoutMode==='create'?projectKey:checkoutId,checkoutMode,parentProjectKey};
 }
 export async function discoverTeamCheckoutOptions(root){
  const rows=await (await createTeamLocalGit(root)).list();
@@ -42,7 +43,7 @@ export function createTeamProjectSetup({client,accountId,root,discoverRepositori
   const [local,chat]=await Promise.all([discoverRepositories?discoverRepositories(root):(await getLocal()).list(),
    listChatProjects().then(chatProjects=>({chatProjects,chatDiscoveryAvailable:!!client}),()=>({chatProjects:[],chatDiscoveryAvailable:false}))]);
   const repositories=[...new Map(local.filter(r=>r.repository).map(r=>[r.repository.toLowerCase(),{repository:r.repository}])).values()];
-  return {repositories,checkouts:local.filter(r=>r.checkoutId),...chat};
+  return {repositories,checkouts:local.filter(r=>r.checkoutId),localRoot:discoverRepositories?root:(await getLocal()).root,...chat};
  }
  return Object.freeze({options,gitFor,listChatProjects,async verifyChatProject(id){
   if(typeof id!=='string'||!providerId.test(id))throw Error('invalid_chat_project');
@@ -51,6 +52,12 @@ export function createTeamProjectSetup({client,accountId,root,discoverRepositori
   return item;
  },async verify(input){
   const v=validateProjectSetupInput(input);
+  if(v.checkoutMode==='create'){
+   const chat=v.providerProjectId?await listChatProjects().then(items=>items.find(r=>r.id===v.providerProjectId)):null;
+   if(v.providerProjectId&&!chat)throw Error('project_setup_selection_not_verified');
+   const found=await (await getLocal()).initialize(v.projectKey);
+   return {...v,checkoutId:found.checkoutId,repository:null,workingDirectory:found.workingDirectory,providerProjectName:chat?.name??null};
+  }
   const [found,chatProjects]=await Promise.all([
    v.checkoutId?gitFor(v.checkoutId):discoverRepositories?discoverRepositories(root).then(rs=>rs.find(r=>r.repository.toLowerCase()===v.repository.toLowerCase())):
     getLocal().then(l=>l.list()).then(rs=>rs.find(r=>r.repository?.toLowerCase()===v.repository.toLowerCase())),

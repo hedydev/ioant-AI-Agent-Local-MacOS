@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {readdir,lstat,realpath} from 'node:fs/promises';
+import {readdir,lstat,realpath,mkdir,rmdir} from 'node:fs/promises';
 import {isAbsolute,join,dirname} from 'node:path';
 const git=promisify(execFile);
 export const validTeamCheckoutId=value=>typeof value==='string'&&/^[a-z0-9][a-z0-9._-]{0,99}$/i.test(value);
@@ -48,5 +48,17 @@ export async function createTeamLocalGit(root,{gitBinary='/usr/bin/git'}={}){
   }
   return found;
  }
- return Object.freeze({inspect,list});
+ async function initialize(id){
+  if(!validTeamCheckoutId(id))throw Error('invalid_new_team_project');
+  const dir=join(base,id);
+  if(dirname(dir)!==base)throw Error('invalid_new_team_project');
+  try{await mkdir(dir,{mode:0o700});}
+  catch(e){if(e?.code==='EEXIST')throw Error('team_checkout_directory_exists');throw Error('team_checkout_directory_unavailable');}
+  try{await git(gitBinary,['-c','init.defaultBranch=main','init','--quiet','--template=',dir],{env,timeout:5000,maxBuffer:4096});}
+  catch{try{await rmdir(dir);}catch{}throw Error('team_checkout_git_init_failed');}
+  const created=await inspect(id);
+  if(!created||created.branch!=='main'||created.hasRemote||created.commit)throw Error('team_checkout_git_init_unverified');
+  return created;
+ }
+ return Object.freeze({root:base,inspect,list,initialize});
 }

@@ -141,3 +141,17 @@ test('an existing local project can link one independent ChatGPT Project without
  await service.createStandaloneProject({projectKey:'second',label:'Second',checkoutId:'second',parentProjectKey:'lab'});
  await assert.rejects(operator('owner',{...request,projectKey:'second'}),/team_chat_project_already_registered/);
 });
+
+test('the default folder plan can initialize a new local main without touching any existing folder',async t=>{
+ const root=directory(t);
+ mkdirSync(join(root,'taken'));
+ const setup=createTeamProjectSetup({root});
+ const v={projectKey:'new-game',label:'New Game',checkoutMode:'create'};
+ const result=await setup.verify(v);
+ assert.equal(result.workingDirectory,realpathSync(join(root,'new-game')));
+ assert.equal(result.repository,null);assert.equal(result.providerProjectId,null);
+ assert.equal(execFileSync('/usr/bin/git',['-C',result.workingDirectory,'symbolic-ref','--short','HEAD'],{encoding:'utf8'}).trim(),'main');
+ await assert.rejects(setup.verify(v),/team_checkout_directory_exists/);
+ await assert.rejects(setup.verify({...v,projectKey:'taken'}),/team_checkout_directory_exists/);
+ assert.equal((await setup.options()).checkouts.some(c=>c.checkoutId==='taken'),false);
+});

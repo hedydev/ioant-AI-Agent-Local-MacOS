@@ -30,5 +30,4 @@ current branch/HEAD and recognized GitHub repository, or indicate that
 the repository is local-only. No arbitrary path from the page is used:
 discovery is scoped to existing non-symlink Git directories directly under
 the configured root. Git metadata is read locally with fixed read-only
-commands, not fetched from a remote. Creation in this flow does not run
-`git init` or change the selected Git repository.
+commands, not fetched from a remote. In the existing-directory flow no repository changes. The default new-local-Git flow initializes an empty `main` in a new directory named for the project key (editable before confirmation). It does not initialize or claim a directory that already exists, and does not configure or push a remote.

@@ -113,6 +113,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    return {...result,...r,leadBound:false,automaticDispatchEnabled:false};
   };
   if(adapters.projectSetup)for(const p of chatRegistry.userProjects())registerManagedProject(p);
+  const localProjectSetupPending=new Set();
   const describeManagedGit=async p=>{
    const source=chatRegistry.userProject(p);
    if(!source)return null;
@@ -419,13 +420,19 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
        !projectTypes.listProjects().some(row=>row.projectKey===v.parentProjectKey)||
        chatRegistry.userProject(v.parentProjectKey)))
      throw Error('team_workspace_not_available');
-    const checked=await adapters.projectSetup.verify(v);ensure();
-    const concurrent=chatRegistry.userProject(v.projectKey);
-    if(!concurrent&&projectTypes.listProjects().some(r=>r.projectKey.toLowerCase()===v.projectKey))
+    if(projectTypes.listProjects().some(r=>r.projectKey.toLowerCase()===v.projectKey))
      throw Error('team_project_key_conflict');
-    const saved=registerManagedProject(chatRegistry.createUserProject(checked));
-    if(!concurrent)recordBehavior(saved.projectKey,{actorKind:'operator',actorId:'operator',source:'console',action:'project.create',outcome:'completed'});
-    return saved;
+    if(v.providerProjectId&&chatRegistry.listProjects().some(r=>r.provider_project_id===v.providerProjectId))
+     throw Error('team_chat_project_already_registered');
+    const keys=['project:'+v.projectKey,...(v.providerProjectId?['provider:'+v.providerProjectId]:[])];
+    if(keys.some(k=>localProjectSetupPending.has(k)))throw Error('team_project_setup_in_progress');
+    keys.forEach(k=>localProjectSetupPending.add(k));
+    try{
+     const checked=await adapters.projectSetup.verify(v);ensure();
+     const saved=registerManagedProject(chatRegistry.createUserProject(checked));
+     recordBehavior(saved.projectKey,{actorKind:'operator',actorId:'operator',source:'console',action:'project.create',outcome:'completed'});
+     return saved;
+    }finally{keys.forEach(k=>localProjectSetupPending.delete(k));}
    },
    async registerChatProject(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(!projectTypes.listProjects().some(p=>p.projectKey===projectKey))throw Error('project_not_registered');const existing=chatRegistry.listProjects().find(p=>p.project_key===projectKey);if(existing){if(existing.provider_project_id!==input.providerProjectId||existing.title_prefix!==input.projectName)throw Error('chat_project_mapping_conflict');return existing;}return chatRegistry.registerProject({...input,projectKey});},
    async submitProductRequest(projectKey,body){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return productRequests.create(projectKey,body);},
