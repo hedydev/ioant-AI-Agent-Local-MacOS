@@ -1,3 +1,4 @@
+import {bindProjectSetup} from './team-project-setup-ui.js';
 import {bindTeamSession} from './team-session.js';
 import {renderLeadDraftAction} from './team-lead-draft-ui.js';
 import {createPlanRoomView} from './team-plan-room-ui.js';
@@ -16,7 +17,7 @@ function fillRoles(id,roles){const el=$(id),old=el.value;el.replaceChildren();fo
 function loadProfile(){const p=board?.roleProfiles?.find(p=>p.role===$('#role').value);$('#responsibilities').value=p?.responsibilities??'';$('#skills').value=(p?.skills??[]).join('\n');$('#capabilities').value=(p?.requestedCapabilities??[]).join('\n');}
 async function api(action,fields={}){
  const projectKey=$('#project').value.trim();
- const global=['dashboard','talentCatalog','saveTalent','teamTemplates','saveTeamTemplate'].includes(action);
+ const global=['projectSetupOptions','createStandaloneProject','dashboard','talentCatalog','saveTalent','teamTemplates','saveTeamTemplate'].includes(action);
  if(!global&&!projectKey)throw Error('请选择项目');
  if(!global&&action!=='board'&&boardProject!==projectKey)throw Error('请先加载当前项目');
  return teamSession(global?{action,...fields}:{projectKey,action,...fields});
@@ -843,7 +844,7 @@ function navigate(){
 }
 window.addEventListener('hashchange',navigate)
 picker.onchange=()=>choose(picker.value)
-const label=p=>p.label&&p.label!==p.projectKey?p.label:'未命名项目'
+const label=p=>p.label||p.projectKey||'未命名项目'
 function renderProjects(){
  const list=$('#dashboardProjects')
  list.replaceChildren()
@@ -861,6 +862,7 @@ function renderProjects(){
   const line=node('div',undefined,'line')
   line.append(node('span',state,'pill'+(count?' live':'')),node('small',p.unavailable?'—':staff.length+' 名员工 · '+count+' 人工作中'))
   card.append(head,line)
+  if(p.repository)card.append(node('small',p.repository))
   card.append(node('div',p.unavailable?'暂时无法获取任务':active?.title??(tasks.length>done?'待处理 · '+tasks.find(t=>t.state!=='completed').title:'暂无进行中的任务'),'current'))
   const progress=node('div',undefined,'line')
   progress.append(node('small','任务进度'),node('small',p.unavailable?'—':tasks.length?done+' / '+tasks.length+' 已完成':'暂无任务'))
@@ -874,8 +876,10 @@ function renderProjects(){
  if(!list.childElementCount)list.append(node('p',query?'没有匹配的项目':'暂无已注册项目'))
 }
 $('#search').oninput=renderProjects
+const standaloneSetup=bindProjectSetup({api,onCreated:async p=>{await refreshDashboard();choose(p,'overview');}});
 async function refreshDashboard(){
  const d=await api('dashboard')
+ standaloneSetup.setEnabled(d.projectSetupEnabled===true);
  projects=d.projects??[]
  const old=ready?picker.value:localStorage.teamProject
  picker.replaceChildren(new Option('选择项目',''),...projects.map(p=>new Option(label(p),p.projectKey)))

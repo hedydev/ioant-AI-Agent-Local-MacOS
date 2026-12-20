@@ -1,4 +1,5 @@
 import {DatabaseSync} from 'node:sqlite';
+import {randomUUID} from 'node:crypto';
 import {parseChatGPTSessionUrl,assertChatProjectBinding} from './team-chat-url.mjs';
 import {managedSessionTitle} from './team-session-title.mjs';
 
@@ -10,10 +11,30 @@ export function openTeamChatRegistry(file){
  if(!db.prepare('PRAGMA table_info(chat_projects)').all().some(c=>c.name==='title_prefix'))db.exec('ALTER TABLE chat_projects ADD COLUMN title_prefix TEXT');
  db.exec('CREATE TABLE IF NOT EXISTS chat_account_pins(chat_id TEXT PRIMARY KEY REFERENCES managed_chats(chat_id),account_id TEXT NOT NULL)');
  db.exec('CREATE TABLE IF NOT EXISTS chat_verifications(chat_id TEXT PRIMARY KEY REFERENCES managed_chats(chat_id),account_id TEXT NOT NULL,generation INTEGER NOT NULL,verified_at INTEGER NOT NULL)');
+ db.exec('CREATE TABLE IF NOT EXISTS team_user_projects(project_key TEXT PRIMARY KEY REFERENCES chat_projects(project_key), label TEXT NOT NULL, repository TEXT NOT NULL)');
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}};
  const project=key=>{const r=db.prepare('SELECT * FROM chat_projects WHERE project_key=?').get(key);if(!r)throw new Error('chat_project_not_registered');return r;};
  const valid=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(v);
+ const userProject=p=>db.prepare(`SELECT u.project_key AS projectKey,u.label,u.repository,c.provider_project_id AS providerProjectId
+  FROM team_user_projects u JOIN chat_projects c USING(project_key) WHERE project_key=?`).get(p)??null;
  return {
+  userProject,
+  userProjects:()=>db.prepare(`SELECT u.project_key AS projectKey,u.label,u.repository,c.provider_project_id AS providerProjectId
+   FROM team_user_projects u JOIN chat_projects c USING(project_key) ORDER BY projectKey`).all(),
+  createUserProject(v){return tx(()=>{
+   const old=userProject(v.projectKey);
+   if(old){
+    if(old.repository!==v.repository||old.label!==v.label||old.providerProjectId!==v.providerProjectId)
+     throw Error('team_project_key_conflict');
+    return old;
+   }
+   if(db.prepare('SELECT 1 FROM chat_projects WHERE project_key=? OR provider_project_id=?').get(v.projectKey,v.providerProjectId))
+    throw Error('team_chat_project_already_registered');
+   db.prepare('INSERT INTO chat_projects(project_key,alias,provider_project_id,provider_project_name,title_prefix) VALUES(?,?,?,?,?)')
+    .run(v.projectKey,'p-'+randomUUID().replaceAll('-','').slice(0,18),v.providerProjectId,v.providerProjectName,v.projectKey);
+   db.prepare('INSERT INTO team_user_projects VALUES(?,?,?)').run(v.projectKey,v.label,v.repository);
+   return userProject(v.projectKey);
+  });},
   registerProject({projectKey,alias,providerProjectId,providerProjectName=null,projectName}){
    if(!valid(projectKey)||typeof alias!=='string'||!/^[a-z0-9_-]{1,20}$/.test(alias)||typeof providerProjectId!=='string'||!/^g-p-[0-9a-f]{32}$/.test(providerProjectId))throw new Error('invalid_chat_project');
    if(providerProjectName!==null&&(typeof providerProjectName!=='string'||!providerProjectName.trim()||providerProjectName.length>200))throw new Error('invalid_project_name');

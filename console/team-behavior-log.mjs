@@ -2,7 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 
 const categories=Object.freeze({
- 'identity.lookup':'directory','team.lookup':'directory','relationships.lookup':'directory',
+ 'project.create':'leader','identity.lookup':'directory','team.lookup':'directory','relationships.lookup':'directory',
  'onboarding.read':'onboarding','onboarding.confirm':'onboarding','onboarding.start':'onboarding',
  'onboarding.reconcile':'onboarding','session.create':'onboarding','session.bind':'onboarding',
  'session.replace':'onboarding','employee.retire':'onboarding',

@@ -18,7 +18,7 @@ if(adapterPath){
  teamService=openTeamService(config);
  for(const p of config.initialProjects??[]){if(!teamService.listProjects().some(x=>x.projectKey===p.projectKey))await teamService.registerProjectType(p.projectKey,'development');}
  if(typeof config.authorizeTalent==='function')talentCatalog=openTeamTalentCatalog(join(config.dataRoot,'talent-catalog.sqlite'));
- const execute=createTeamOperator({service:teamService,authorize:config.authorizeOperator,talentCatalog,authorizeTalent:config.authorizeTalent,projectLabels:new Map((config.initialProjects??[]).map(p=>[p.projectKey,p.label??p.projectKey]))});
+ const execute=createTeamOperator({service:teamService,authorize:config.authorizeOperator,talentCatalog,authorizeTalent:config.authorizeTalent,authorizeProjectSetup:config.authorizeProjectSetup,projectLabels:new Map((config.initialProjects??[]).map(p=>[p.projectKey,p.label??p.projectKey]))});
  teamOperator=request=>execute({kind:'local-console'},request);
 }
 if(!teamOperator&&process.env.OPENCLAW_TEAM_PROJECT_CATALOG){

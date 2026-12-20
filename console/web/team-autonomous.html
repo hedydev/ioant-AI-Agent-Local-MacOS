@@ -54,8 +54,20 @@
    <section data-panel="dashboard">
     <div id="dashboardMetrics"></div>
     <div id="dashboardAttention" hidden></div>
-    <div class="projects-head"><h2>项目概览</h2><input type="search" id="search" placeholder="搜索项目" aria-label="搜索项目"></div>
+    <div class="projects-head"><h2>项目概览</h2><div class="actions"><input type="search" id="search" placeholder="搜索项目" aria-label="搜索项目"><button id="newStandaloneProject" type="button" hidden>＋ 新建项目</button></div></div>
     <div id="dashboardProjects"></div>
+    <dialog id="standaloneProjectDialog" aria-labelledby="standaloneTitle">
+     <div class="projects-head"><h2 id="standaloneTitle">新建项目</h2><button id="closeStandaloneProject" type="button">关闭</button></div>
+     <p>使用已有的 GitHub 仓库和 ChatGPT 项目。创建后再配置 Lead；不会自动招聘、发消息或开启派工。</p>
+     <form id="standaloneProjectForm">
+      <label>项目名称<input id="setupProjectLabel" maxlength="80" required></label>
+      <label>GitHub 仓库<select id="setupRepository" required></select></label>
+      <label>ChatGPT 项目<select id="setupChatProject" required></select></label>
+      <label>项目标识（字母、数字和短横线）<input id="setupProjectKey" maxlength="64" pattern="[a-z][a-z0-9\-]{1,63}" required></label>
+      <p id="setupProjectStatus" role="status"></p>
+      <div class="actions"><button id="reloadProjectSetup" type="button">刷新选项</button><button type="submit" id="createStandaloneProject" disabled>创建项目</button></div>
+     </form>
+    </dialog>
    </section>
    <section data-panel="talent" hidden><div class="projects-head"><h2>人力资源中心</h2><button id="newTalent">＋ 新建职业</button></div><div class="team-tabs" role="group" aria-label="人才分类"><button id="talentRoleTab" aria-pressed="true">职业人才库</button><button id="talentTeamTab" aria-pressed="false">团队模板</button></div><div id="talentRolePanel"><p>职业模板可被多个项目使用，招聘后员工归属当前项目。</p><p id="talentStatus" role="status"></p><div id="talentCards" class="talent-grid"></div></div><div id="talentTeamPanel" hidden><p>可复用的团队人员构成及默认汇报关系。</p><p id="teamTemplateStatus" role="status"></p><div id="teamTemplateCards" class="talent-grid"></div></div></section>
    <section data-panel="work-chat" class="work-chat" hidden>

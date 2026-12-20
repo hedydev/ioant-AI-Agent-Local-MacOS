@@ -1,3 +1,4 @@
+import {validateProjectSetupInput} from './team-project-setup.mjs';
 import {createTeamSessionCreation} from './team-session-creation.mjs';
 import {createTeamCreationRecovery} from './team-creation-recovery.mjs';
 import {createTeamCreationEnrollment} from './team-creation-enrollment.mjs';
@@ -106,6 +107,12 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const mailbox=open(openTeamMailbox,'mailbox',{members});
   const execution=open(openEmployeeExecution,'employee-execution');
   const chatRegistry=open(openTeamChatRegistry,'chat-registry');
+  const registerManagedProject=r=>{
+   const result=projectTypes.registerProject(r.projectKey,'development');
+   adapters.projectSetup.register(r);
+   return {...result,...r,leadBound:false,automaticDispatchEnabled:false};
+  };
+  if(adapters.projectSetup)for(const p of chatRegistry.userProjects())registerManagedProject(p);
   const chatCreations=open(openTeamCreationStore,'chat-creations');
   const chatEnrollment=createTeamChatEnrollment({registry:chatRegistry,members,execution,authorizeProject:async p=>(await adapters.policy(p))?.authorized===true});
   const waits=open(openTeamMessageWaits,'message-waits',{members,mailbox});
@@ -377,6 +384,28 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const requireCreation=async(p,id)=>{if(!await authorizeCreationProject(p))throw Error('project_not_authorized');if(typeof id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))throw Error('invalid_creation_request');const row=chatCreations.get(p,id);if(!await authorizeCreationScope(p,row))throw Error('creation_scope_not_authorized');return row;};
   return {
    stores,authorizeCapability,
+   async projectSetupOptions(){
+    ensure();if(!adapters.projectSetup)throw Error('project_setup_unavailable');
+    const result=await adapters.projectSetup.options();ensure();
+    const inUse=new Set(chatRegistry.listProjects().map(r=>r.provider_project_id));
+    return {...result,chatProjects:result.chatProjects.filter(row=>!inUse.has(row.id))};
+   },
+   async createStandaloneProject(input){
+    ensure();if(!adapters.projectSetup)throw Error('project_setup_unavailable');
+    const v=validateProjectSetupInput(input),existing=chatRegistry.userProject(v.projectKey);
+    if(existing){
+     if(existing.repository.toLowerCase()!==v.repository.toLowerCase()||existing.label!==v.label||existing.providerProjectId!==v.providerProjectId)
+      throw Error('team_project_key_conflict');
+     return registerManagedProject(existing);
+    }
+    const checked=await adapters.projectSetup.verify(v);ensure();
+    const concurrent=chatRegistry.userProject(v.projectKey);
+    if(!concurrent&&projectTypes.listProjects().some(r=>r.projectKey.toLowerCase()===v.projectKey))
+     throw Error('team_project_key_conflict');
+    const saved=registerManagedProject(chatRegistry.createUserProject(checked));
+    if(!concurrent)recordBehavior(saved.projectKey,{actorKind:'operator',actorId:'operator',source:'console',action:'project.create',outcome:'completed'});
+    return saved;
+   },
    async registerChatProject(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(!projectTypes.listProjects().some(p=>p.projectKey===projectKey))throw Error('project_not_registered');const existing=chatRegistry.listProjects().find(p=>p.project_key===projectKey);if(existing){if(existing.provider_project_id!==input.providerProjectId||existing.title_prefix!==input.projectName)throw Error('chat_project_mapping_conflict');return existing;}return chatRegistry.registerProject({...input,projectKey});},
    async submitProductRequest(projectKey,body){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return productRequests.create(projectKey,body);},
    async decideProductRequest(projectKey,id,decision){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const request=productRequests.decide(projectKey,id,decision);if(request.state==='approved'&&request.task_plan){try{const created=activateApprovedProductRequest({requests:productRequests,tasks,projectKey,requestId:id,expectedRevision:request.revision});return {...request,activation:'created',taskCount:created.length};}catch{return {...request,activation:'pending_recovery'};}}return request;},
@@ -474,7 +503,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     return withTeamPlanTools(bound,{plans:planReview,identity,transport,members,authorizeProject:async p=>(await adapters.policy(p))?.authorized===true,observe:observeEmployee});
    },
    createDevelopmentTools(options={}){ensure();return createTeamDevelopmentRuntime({...options,members,dispatches,workspaces,git,authorizeCapability});},
-   listProjects(){ensure();return projectTypes.listProjects();},
+   listProjects(){ensure();return projectTypes.listProjects().map(p=>({...p,...chatRegistry.userProject(p.projectKey)}));},
    async registerProjectType(projectKey,type){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(members.list(projectKey).length||tasks.list(projectKey).length)throw Error('project_type_requires_empty_project');return projectTypes.registerProject(projectKey,type);},
    async saveCapabilityGrant(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return grants.save(projectKey,input);},
    async setDirectSuperior(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return organization.setDirectSuperior(projectKey,input);},
