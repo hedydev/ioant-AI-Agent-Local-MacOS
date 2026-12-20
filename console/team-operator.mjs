@@ -1,3 +1,4 @@
+import {assertRecruitableRole,isConsultationOnlyRole} from './team-product-talent.mjs';
 import {withOperatorBehavior} from './team-behavior-instrumentation.mjs';
 import {projectMemberEnrollment} from './team-enrollment-status.mjs';
 import {groupRecruitmentPlan,recruitGroup} from './team-group-recruitment.mjs';
@@ -89,6 +90,7 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
    if(!template||template.revision!==request.revision)throw Error('stale_team_template');
    const plan=groupRecruitmentPlan({projectKey,template,operationId:request.operationId,talentCatalog});
    if(!request.talentRevisions||typeof request.talentRevisions!=='object'||Array.isArray(request.talentRevisions)||plan.some(s=>!Object.hasOwn(request.talentRevisions,s.id)||request.talentRevisions[s.id]!==s.talent.revision))throw Error('stale_talent_template');
+   for(const slot of plan)assertRecruitableRole(slot.talent.role);
    return recruitGroup({projectKey,plan,service});
   }
   if(action==='previewTeamRecruitment'){
@@ -101,6 +103,7 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
    const blockers=[];
    if(b.members.length)blockers.push('existing_team_requires_supplement');
    if(slots.length>available)blockers.push('staffing_capacity_exceeded');
+   if(slots.some(s=>isConsultationOnlyRole(s.role)))blockers.push('product_role_consultation_only');
    if(slots.some(s=>s.talentRevision===null))blockers.push('talent_template_missing');
    return {templateId:template.id,revision:template.revision,slots,available,blockers,ready:blockers.length===0};
   }

@@ -1,5 +1,6 @@
 import {DatabaseSync} from 'node:sqlite';
 import {validRole} from './team-project-types.mjs';
+import {productTalent} from './team-product-talent.mjs';
 
 const defaults=[
  ['lead','技术负责人','Technical Lead','架构设计、需求分析、团队协调','organization'],
@@ -15,6 +16,7 @@ const teamDefaults=[
  ['development-light','轻量开发小组','小型项目及独立产品',['lead','developer']],
  ['development-full','完整研发小组','复杂产品及长期维护',['lead','developer','developer','developer','qa','devops','designer','reviewer']]
 ].map(([id,label,description,roles])=>({id,label,description,revision:0,builtin:true,slots:roles.map((role,i)=>({id:'slot-'+(i+1),role,superior:i?'slot-1':null}))}));
+defaults.push(productTalent);
 const builtinTeams=new Map(teamDefaults.map(t=>[t.id,t]));
 const builtin=new Map(defaults.map(t=>[t.role,t]));
 const identifier=s=>typeof s==='string'&&/^[a-zA-Z0-9_.:-]{1,128}$/.test(s);
@@ -44,7 +46,7 @@ export function openTeamTalentCatalog(file){
     db.prepare('INSERT INTO team_group_templates VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(id,JSON.stringify(t));db.exec('COMMIT');return t;
    }catch(e){db.exec('ROLLBACK');throw e;}
   },
-  list(){return [...defaults,...db.prepare('SELECT data FROM team_talent_catalog ORDER BY role').all().map(r=>JSON.parse(r.data))];},
+  list(){return [...defaults,...db.prepare('SELECT data FROM team_talent_catalog ORDER BY role').all().map(r=>JSON.parse(r.data)).filter(t=>!builtin.has(t.role))];},
   save(input){
    const {role,label,english,responsibilities,skills=[],requestedCapabilities=[],expectedRevision}=input??{};
    if(!validRole(role)||builtin.has(role)||!string(label,100)||!string(english,100)||!string(responsibilities,4000)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0||![skills,requestedCapabilities].every(a=>Array.isArray(a)&&a.length<=100&&a.every(identifier)))throw Error('invalid_talent_template');

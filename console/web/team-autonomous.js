@@ -125,7 +125,9 @@ let teamTemplates=[],talentTab='roles';
 let talent=[],talentAvailable=false,editingTalent=null,hireCounts=new Map(),pendingHire=[];
 function talentCard(r){
  const card=node('article',undefined,'talent-card');
- card.append(navIcon(r.icon),node('strong',r.label),node('small',r.english),node('p',r.responsibilities));return card;
+ card.append(navIcon(r.icon),node('strong',r.label),node('small',r.english),node('p',r.responsibilities));
+ if(r.recruitment==='consultation_only')card.append(node('small','仅咨询 · 暂不可招募','pill'));
+ return card;
 }
 function showTalent(t){
  if(busy)return;
@@ -135,7 +137,8 @@ function showTalent(t){
  $('#talentEditStatus').textContent='';
  $('#talentEditor').hidden=!!t?.builtin;
  if(t?.builtin){
-  body.append(node('p',t.english),node('p','标识：'+t.role),node('p',t.responsibilities),node('p','标准职业 · 项目可独立配置 Skills 与权限。'));
+  body.append(node('p',t.english),node('p','标识：'+t.role),node('p',t.responsibilities),node('p',t.readinessNote??'标准职业 · 项目可独立配置 Skills 与权限。'));
+  for(const s of t.specialties??[])body.append(node('p',s.label+'：'+s.description));
  }else{
   for(const [id,v] of Object.entries({talentRole:t?.role??'',talentLabel:t?.label??'',talentEnglish:t?.english??'',talentResponsibilities:t?.responsibilities??'',talentSkills:(t?.skills??[]).join('\n'),talentCapabilities:(t?.requestedCapabilities??[]).join('\n')}))$('#'+id).value=v;
   $('#talentRole').readOnly=!!t;
@@ -144,7 +147,7 @@ function showTalent(t){
 }
 function renderTalent(){
  const root=$('#talentCards');root.replaceChildren();
- for(const t of talent){const card=talentCard(t),detail=node('button',t.builtin?'职业详情':'查看 / 编辑');detail.onclick=()=>showTalent(t);const edit=node('button',t.builtin?'复制为自定义模板':'编辑模板');edit.disabled=!talentAvailable;edit.onclick=()=>editTeamTemplate(t);card.append(detail,edit);root.append(card);}
+ for(const t of talent){const card=talentCard(t),detail=node('button',t.builtin?'职业详情':'查看 / 编辑');detail.onclick=()=>showTalent(t);const edit=node('button',t.builtin?'复制为自定义模板':'编辑模板');edit.disabled=!talentAvailable;edit.onclick=()=>editTeamTemplate(t);card.append(detail);if(t.recruitment!=='consultation_only')card.append(edit);root.append(card);}
  $('#newTalent').disabled=!talentAvailable;
 }
 function editTeamTemplate(template){
@@ -656,7 +659,7 @@ function renderHire(b){
  for(const r of talent){
   const card=talentCard(r),controls=node('div',undefined,'hire-controls'),minus=node('button','−'),plus=node('button','＋'),count=node('span',String(hireCounts.get(r.role)??0));
   minus.type=plus.type='button';minus.setAttribute('aria-label','减少'+r.label);plus.setAttribute('aria-label','增加'+r.label);
-  const max=r.role==='lead'?(b.members.some(m=>m.role==='lead')?0:1):10;
+  const max=r.recruitment==='consultation_only'?0:r.role==='lead'?(b.members.some(m=>m.role==='lead')?0:1):10;
   const change=delta=>{if(busy||pendingHire.length)return;hireCounts.set(r.role,Math.max(0,Math.min(max,(hireCounts.get(r.role)??0)+delta)));renderHire(b);};
   minus.disabled=busy||!!pendingHire.length||!(hireCounts.get(r.role)??0);
   plus.disabled=busy||!!pendingHire.length||total>=available||(hireCounts.get(r.role)??0)>=max;minus.onclick=()=>change(-1);plus.onclick=()=>change(1);controls.append(minus,count,plus);card.append(controls);root.append(card);

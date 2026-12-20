@@ -79,6 +79,7 @@ import {createTeamTaskEventHandlers} from './team-task-events.mjs';
 import {createTeamSettlement} from './team-settlement.mjs';
 import {createTeamRuntime} from './team-runtime.mjs';
 import {openTeamDeliveryPipeline} from './team-delivery-pipeline.mjs';
+import {assertRecruitableRole,isConsultationOnlyRole} from './team-product-talent.mjs';
 import {createTeamDeliveryNativePhase,planNativeDeliveryAssignments} from './team-delivery-native-phase.mjs';
 import {projectAutonomousDelivery} from './team-delivery-view.mjs';
 // Internal composition root. HTTP/MCP authorization belongs at the boundary.
@@ -108,7 +109,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const waits=open(openTeamMessageWaits,'message-waits',{members,mailbox});
   const waitEscalation=createTeamWaitEscalation({waits,members,organization,mailbox,events});
   const staffing=open(openTeamWorkforceRequests,'staffing');
-  const staffingProvision=createTeamStaffingProvision({staffing,members,organization});
+  const staffingProvision=createTeamStaffingProvision({staffing,members,organization,canProvision:role=>!isConsultationOnlyRole(role)});
   const behavior=open(openTeamBehaviorLog,'behavior');
   const recordBehavior=(projectKey,event)=>{try{behavior.record(projectKey,event);}catch(e){try{adapters.onBehaviorLogError?.(e);}catch{}}};
   const enrollmentIncidents=open(openTeamEnrollmentIncidents,'enrollment-incidents');
@@ -484,6 +485,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     if(policy?.authorized!==true||policy.provisionApprovedStaffing!==true)throw Error('staffing_provision_not_enabled');
     const request=staffing.list(projectKey).find(r=>r.id===id);
     if(request?.state!=='approved'||!projectTypes.hasRole(projectKey,request.role))throw Error('approved_staffing_required');
+    assertRecruitableRole(request.role);
     const created=staffingProvision.run(projectKey,{requestId:id});
     ensureDefaultTeamRoleProfile({profiles:roleProfiles,projectTypes,projectKey,role:request.role});
     return {requestId:id,created,provisioned:staffing.slots(projectKey,id).filter(s=>!!s.member_id).length,activation:'local_only'};
@@ -491,6 +493,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async recruitTalent(projectKey,{template,name,provisionId}){
     ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw Error('project_not_authorized');ensure();
     const {role,label,responsibilities,skills,requestedCapabilities,builtin}=template;
+    assertRecruitableRole(role);
     const existing=members.list(projectKey).find(m=>m.id===provisionId);
     if(existing){if(existing.role!==role||existing.name!==name?.trim())throw Error('member_provision_conflict');const {session_key,...member}=existing;return member;}
     if(typeof name!=='string'||!name.trim()||name.length>100)throw Error('invalid_member');
@@ -504,7 +507,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     }
     const {session_key,...member}=members.create(projectKey,{name,role,provisionId});organization.ensureDefaults(projectKey);return member;
    },
-   async createMember(projectKey,input){ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw new Error('project_not_authorized');ensure();if(members.list(projectKey).length+staffing.reserved(projectKey)>=(policy.maxMembers??12))throw Error('staffing_capacity_exceeded');const {session_key,...member}=members.create(projectKey,{name:input.name,role:input.role});ensureDefaultTeamRoleProfile({profiles:roleProfiles,projectTypes,projectKey,role:member.role});organization.ensureDefaults(projectKey);return member;},
+   async createMember(projectKey,input){ensure();assertRecruitableRole(input.role);const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw new Error('project_not_authorized');ensure();if(members.list(projectKey).length+staffing.reserved(projectKey)>=(policy.maxMembers??12))throw Error('staffing_capacity_exceeded');const {session_key,...member}=members.create(projectKey,{name:input.name,role:input.role});ensureDefaultTeamRoleProfile({profiles:roleProfiles,projectTypes,projectKey,role:member.role});organization.ensureDefaults(projectKey);return member;},
    async bindMember(projectKey,{memberId,sessionKey,expectedGeneration}){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();
     if(execution.active(projectKey,memberId))throw Error('employee_response_busy');

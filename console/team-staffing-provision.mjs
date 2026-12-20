@@ -1,8 +1,9 @@
-export function createTeamStaffingProvision({staffing,members,organization}={}){
+export function createTeamStaffingProvision({staffing,members,organization,canProvision=()=>true}={}){
  if(!staffing||!members||!organization)throw Error('staffing_provision_dependencies_required');
  return {run(projectKey,{requestId=null}={}){
   const created=[];
   for(const r of staffing.list(projectKey).filter(r=>r.state==='approved'&&(!requestId||r.id===requestId))){
+   if(canProvision(r.role)!==true)continue;
    // Lab owners approve scoped shortages but are not employee graph nodes.
    // Resolve the actual project Lead rather than creating an invalid edge.
    const leaders=members.list(projectKey).filter(m=>m.role==='lead'&&m.state!=='replacement_pending'&&m.state!=='retired');
