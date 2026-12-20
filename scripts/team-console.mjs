@@ -32,13 +32,19 @@ if(!teamOperator&&process.env.OPENCLAW_TEAM_PROJECT_CATALOG){
   throw Error('team_service_not_connected');
  };
 }
-const {server}=createConsoleServer({diagnostics:{record(){}}},{port,team:true,teamOperator});
+const tailnetPort=process.env.OPENCLAW_TEAM_TAILNET_PORT===undefined?null:Number(process.env.OPENCLAW_TEAM_TAILNET_PORT);
+if(tailnetPort!==null&&(!Number.isSafeInteger(tailnetPort)||tailnetPort<1024||tailnetPort>65535||tailnetPort===port||!teamService))
+ throw Error('invalid_team_tailnet_port');
+const service={diagnostics:{record(){}}};
+const {server}=createConsoleServer(service,{port,team:true,teamOperator,teamOperatorOnly:tailnetPort!==null});
+const remote=tailnetPort===null?null:createConsoleServer(service,{port:tailnetPort,team:true,teamOperator,teamOperatorOnly:true,
+ tailnetAccess:{hostname:process.env.OPENCLAW_TEAM_TAILNET_HOST,ownerLogin:process.env.OPENCLAW_TEAM_TAILNET_OWNER}}).server;
 server.listen(port,'127.0.0.1',()=>console.log('AI Team Console: http://127.0.0.1:'+port+'/autonomous | '+(teamService?'team service connected':'read-only / unconfigured')));
+remote?.listen(tailnetPort,'127.0.0.1',()=>console.log('AI Team owner-only tailnet proxy listener ready'));
 let closing=false;
 async function shutdown(){
  if(closing)return;closing=true;
- server.close();
+ server.close();remote?.close();
  try{await teamService?.close();talentCatalog?.close();}catch(e){console.error('team shutdown failed',e.message);process.exitCode=1;}
 }
 process.once('SIGINT',shutdown);process.once('SIGTERM',shutdown);
-

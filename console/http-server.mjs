@@ -1,3 +1,4 @@
+import {createTeamTailnetAccess} from './team-tailnet-access.mjs';
 import {awsInventory,startAwsRefresh,saveAwsSchedule} from '../integrations/chatgpt-openclaw/aws-inventory.mjs';
 import {inventoryTool} from '../integrations/chatgpt-openclaw/server-inventory.mjs';
 import {removeProject} from './project-removal.mjs';
@@ -17,8 +18,10 @@ const ASSETS={
 const TYPES={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8'};
 async function jsonBody(req,limit=4096){let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>limit)throw Error('request_too_large');}try{const data=text?JSON.parse(text):{};if(!data||typeof data!=='object'||Array.isArray(data))throw Error();return data;}catch{throw Error('invalid_json');}}
 function equal(a,b){return typeof a==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));}
-export function createConsoleServer(service,{port=18489,token=randomBytes(32).toString('hex'),report=activityReport,remove=removeProject,archive=archiveHistory,history=executionHistoryPage,chat,team=false,teamOperator,awsScheduling=false}={}){
+export function createConsoleServer(service,{port=18489,token=randomBytes(32).toString('hex'),report=activityReport,remove=removeProject,archive=archiveHistory,history=executionHistoryPage,chat,team=false,teamOperator,tailnetAccess,teamOperatorOnly=false,awsScheduling=false}={}){
  const assets=team?{'/':'team.html','/team.css':'team.css','/team-console-density.css':'team-console-density.css','/team-owner-inbox.js':'team-owner-inbox.js','/team.js':'team.js','/autonomous':'team-autonomous.html','/team-autonomous.js':'team-autonomous.js','/team-plan-review-ui.js':'team-plan-review-ui.js','/team-plan-execution-ui.js':'team-plan-execution-ui.js','/team-delivery-ui.js':'team-delivery-ui.js','/team-plan-room-ui.js':'team-plan-room-ui.js','/team-plan-invitation-ui.js':'team-plan-invitation-ui.js','/team-lead-draft-ui.js':'team-lead-draft-ui.js','/team-lead-finalization-ui.js':'team-lead-finalization-ui.js','/team-enrollment-status-ui.js':'team-enrollment-status-ui.js','/team-work-chat-files.js':'team-work-chat-files.js','/team-drive-references.js':'team-drive-references.js','/team-behavior-ui.js':'team-behavior-ui.js','/team-behavior.css':'team-behavior.css'}:chat?{'/':'workbench.html','/answer.js':'answer.js','/marked.js':'marked.js','/workbench.js':'workbench.js','/workbench.css':'workbench.css'}:ASSETS;
+ if(tailnetAccess&&(!team||typeof teamOperator!=='function'))throw Error('team_tailnet_operator_required');
+ const remote=tailnetAccess?createTeamTailnetAccess(tailnetAccess):null;
  const awsTimer=awsScheduling?startAwsRefresh():null;
  let origin='http://127.0.0.1:'+port;
  const server=createServer(async(req,res)=>{
@@ -26,8 +29,9 @@ export function createConsoleServer(service,{port=18489,token=randomBytes(32).to
    'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:"+(chat?' https://tse1-mm.cn.bing.net https://tse2-mm.cn.bing.net https://tse3-mm.cn.bing.net https://tse4-mm.cn.bing.net':'')+"; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
   const reply=(code,data,headers={})=>{res.writeHead(code,{...common,'content-type':'application/json; charset=utf-8',...headers});res.end(typeof data==='string'?data:JSON.stringify(data));};
   try{
-   origin='http://127.0.0.1:'+(server.address()?.port??port);
-   if(req.headers.host!==new URL(origin).host)return reply(403,{state:'blocked',reason:'loopback_host_required'});
+   origin=remote?.origin??'http://127.0.0.1:'+(server.address()?.port??port);
+   if(remote&&!remote.allows(req))return reply(403,{state:'blocked',reason:'tailnet_owner_required'});
+   if(!remote&&req.headers.host!==new URL(origin).host)return reply(403,{state:'blocked',reason:'loopback_host_required'});
    const url=new URL(req.url,origin),path=url.pathname;
    if(req.method==='GET'&&Object.hasOwn(assets,path)){
     let body=await readFile(fileURLToPath(new URL('./web/'+assets[path],import.meta.url)),'utf8');
@@ -44,7 +48,7 @@ export function createConsoleServer(service,{port=18489,token=randomBytes(32).to
      if(req.headers['content-type']?.split(';')[0]!=='application/json')throw Error('json_required');
      return reply(200,await teamOperator(await jsonBody(req,65536)));
     }
-    if(path==='/api/team'&&req.method==='POST'){
+    if(path==='/api/team'&&req.method==='POST'&&!remote&&!teamOperatorOnly){
      if(req.headers['content-type']?.split(';')[0]!=='application/json')throw Error('json_required')
      const body=await jsonBody(req,4096)
      const {pilot,pilotTeam}=await import('./team.mjs')
