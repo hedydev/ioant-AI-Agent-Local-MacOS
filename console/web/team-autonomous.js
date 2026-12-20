@@ -418,6 +418,29 @@ function renderProductRequests(b,root=$('#productRequests')){
   const card=node('article',undefined,'team-task-card');card.append(node('small',new Date(r.created_at).toLocaleString()+' · '+labels[r.state]),node('p',r.body));
   const pending=q?.pending.find(x=>x.id===r.id&&x.revision===r.revision);
   if(pending){const labels={pending:'待投递',reserved:'已预约响应通道',running:'正在处理，等待完成确认',uncertain:'投递结果不确定，禁止自动重发',settled:'响应已结束，尚未提交方案',cancelled:'发送前取消，待恢复'};card.append(node('small',labels[pending.deliveryState]??'未知状态'));if(pending.executionId)card.append(node('small','执行记录：'+pending.executionId));}
+  if(b.ownerLeadProposalEnabled){
+   const pending=b.ownerLeadPending?.find(x=>x.id===r.id&&x.revision===r.revision);
+   const check=pending?.operationId&&pending.state!=='reserved';
+   const button=pending?node('button',check?'核对 Lead 回执':'送给 Lead'):null;
+   if(button){
+    button.type='button';
+    button.onclick=()=>run(async()=>{
+     await api(check?'reconcileOwnerLeadProposal':'sendOwnerLeadProposal',{id:r.id,expectedRevision:r.revision,
+      ...(check?{operationId:pending.operationId}:{})});await refresh();
+    });
+    card.append(button);
+   }
+   if(!b.manualLeadReview)for(const d of r.dialogue??[])card.append(node('strong',d.kind==='question'?'Lead 追问':'你的补充'),node('p',d.body));
+   if(!b.manualLeadReview&&r.state==='clarification_requested'){
+    const input=node('textarea'),response=node('button','保存补充');
+    input.maxLength=4000;input.setAttribute('aria-label','回答 Lead 追问');
+    response.onclick=()=>run(async()=>{
+     const body=input.value.trim();if(!body)throw Error('请先补充内容');
+     await api('answerOwnerLeadClarification',{id:r.id,expectedRevision:r.revision,body});await refresh();
+    });
+    card.append(input,response);
+   }
+  }
   if(b.manualLeadReview){
    for(const d of r.dialogue??[])card.append(node('strong',d.kind==='question'?'Leader 追问':'你的补充'),node('p',d.body));
    if(r.state==='clarification_requested'){
