@@ -56,19 +56,34 @@ export function createHierarchicalTaskBatch({db,tx,hasRole}){
     return {tasks,replayed:false};
    });
   },
-  release(p,plan,verifyAssignee){
+  release(p,plan,verifyAssignee,{phaseId}={}){
    if(!planKey(p)||typeof verifyAssignee!=='function')throw Error('invalid_hierarchical_batch');
-   const {leaves}=describe(plan);
+   const {graph,leaves}=describe(plan);
+   const phase=phaseId===undefined?null:graph.find(n=>n.id===phaseId&&n.kind==='phase'&&n.parentId===null);
+   if(phaseId!==undefined&&!phase)throw Error('invalid_release_phase');
+   const selected=phase?leaves.filter(n=>n.path[0]?.id===phase.id):leaves;
+   if(!selected.length)throw Error('invalid_release_phase');
    return tx(()=>{
     const rows=consistent(items(p,plan),plan,leaves);
-    if(rows.every(t=>t.executionHold===false))return {tasks:rows,replayed:true};
-    if(rows.some(t=>t.executionHold!==true||t.state!=='ready'||t.memberId))throw Error('hierarchical_batch_conflict');
-    for(const n of leaves)if(!hasRole(p,n.requiredRole)||verifyAssignee(n)!==true)throw Error('plan_assignee_changed');
-    for(const t of rows){
+    const byNode=new Map(rows.map(t=>[tagged(t).nodeId,t]));
+    const targets=selected.map(n=>byNode.get(n.id));
+    if(phase){
+     const included=new Set(selected.map(n=>n.id));
+     const predecessorIds=new Set(selected.flatMap(n=>n.dependsOn).filter(id=>!included.has(id)));
+     for(const id of predecessorIds){
+      const predecessor=byNode.get(id);
+      if(predecessor?.state!=='completed'||typeof predecessor.evidenceId!=='string'||!predecessor.evidenceId)
+       throw Error('phase_dependencies_unverified');
+     }
+    }
+    if(targets.every(t=>t.executionHold===false))return {tasks:targets,replayed:true};
+    if(targets.some(t=>t.executionHold!==true||t.state!=='ready'||t.memberId))throw Error('hierarchical_batch_conflict');
+    for(const n of selected)if(!hasRole(p,n.requiredRole)||verifyAssignee(n)!==true)throw Error('plan_assignee_changed');
+    for(const t of targets){
      t.executionHold=false;t.revision++;t.updatedAt=Date.now();
      db.prepare('UPDATE team_plan_tasks SET revision=?,data=? WHERE project_key=? AND id=?').run(t.revision,JSON.stringify(t),p,t.id);
     }
-    return {tasks:rows,replayed:false};
+    return {tasks:targets,replayed:false};
    });
   }
  };

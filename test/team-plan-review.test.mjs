@@ -35,12 +35,12 @@ test('rejects structural cycles, executable containers, and cyclic or container 
  assert.throws(()=>validateTeamPlan(nodes.map(n=>n.id==='logic'?{...n,dependsOn:['merge']}:n)),/plan_dependency_cycle/);
  assert.throws(()=>validateTeamPlan([...nodes,nodes[1]]),/duplicate_plan_node/);
 });
-function fixture(t,{invitationTransport,allowPlanInvitations=false,allowHierarchicalPlanExecution=false}={}){
+function fixture(t,{invitationTransport,allowPlanInvitations=false,allowHierarchicalPlanExecution=false,hierarchicalPhaseScope}={}){
  const root=mkdtempSync(join(tmpdir(),'team-plan-'));
  const dataRoot=join(root,'data'), workspaceRoot=join(root,'workspaces');
  const denied=async()=>{throw Error('provider_disabled');};
  const open=()=>openTeamService({dataRoot,workspaceRoot,providers:new Map(),
-  adapters:{planReviewTransport:invitationTransport,policy:async p=>({authorized:p===scope,paused:true,allowPlanInvitations,allowHierarchicalPlanExecution}),resolveSession:denied,resolveRepository:denied,
+  adapters:{planReviewTransport:invitationTransport,policy:async p=>({authorized:p===scope,paused:true,allowPlanInvitations,allowHierarchicalPlanExecution,hierarchicalPhaseScope}),resolveSession:denied,resolveRepository:denied,
    resolveBase:denied,acquireLeases:denied,verifyLeases:denied,buildContext:denied,health:async()=>[],
    verifyTaskEvidence:denied,withSettlementLock:denied,verifyAcceptance:denied,revokeTaskAccess:denied}});
  let service=open();
@@ -556,4 +556,27 @@ test('unchanged bindings are required to stage or release, and policy defaults t
  h.members.bind(scope,'alice',{sessionKey:'alice-replaced',expectedGeneration:1});
  await assert.rejects(h.service().releaseFinalizedTaskPlan(scope,{...staged,confirm:true}),/plan_assignee_changed/);
  assert.ok((await h.board()).tasks.every(x=>x.executionHold===true));
+});
+
+test('restricted release honors exact request and phase, leaves later work held, and never dispatches',async t=>{
+ const policy={phaseIds:['implementation']};
+ const f=fixture(t,{allowHierarchicalPlanExecution:true,hierarchicalPhaseScope:policy});
+ const args=await finalizeFixture(f);
+ Object.assign(policy,{requestId:args.id,requestRevision:args.requestRevision,version:args.version});
+ await f.service().stageFinalizedTaskPlan(scope,args);
+ const op=createTeamOperator({service:f.service(),authorize:async principal=>principal.kind==='local-console'});
+ const release=(fields,principal={kind:'local-console'})=>op(principal,{...args,action:'releaseFinalizedTaskPlan',projectKey:scope,...fields});
+ await assert.rejects(release({phaseId:'implementation',confirm:true},{}),/operator_access_denied/);
+ await assert.rejects(release({confirm:true}),/hierarchical_phase_not_authorized/);
+ await assert.rejects(release({phaseId:'integration',confirm:true}),/hierarchical_phase_not_authorized/);
+ await assert.rejects(release({phaseId:'implementation'}),/hierarchical_execution_confirmation_required/);
+ await assert.rejects(release({version:2,phaseId:'implementation',confirm:true}),/hierarchical_phase_not_authorized/);
+ assert.deepEqual(await release({phaseId:'implementation',confirm:true}),{taskCount:2,state:'released',replayed:false,phaseId:'implementation'});
+ assert.equal((await release({phaseId:'implementation',confirm:true})).replayed,true);
+ policy.phaseIds.push('integration','logic');
+ await assert.rejects(release({phaseId:'logic',confirm:true}),/invalid_release_phase/);
+ await assert.rejects(release({phaseId:'integration',confirm:true}),/phase_dependencies_unverified/);
+ const board=await f.board();
+ assert.equal(board.dispatches.length,0);
+ assert.deepEqual(Object.fromEntries(board.tasks.map(x=>[x.hierarchicalPlan.nodeId,x.executionHold])),{logic:false,ui:false,merge:true});
 });

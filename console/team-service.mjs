@@ -300,10 +300,17 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     ensure();const policy=await adapters.policy(projectKey);ensure();
     if(policy?.authorized!==true||policy.allowHierarchicalPlanExecution!==true)throw Error('hierarchical_execution_disabled');
     if(args.confirm!==true)throw Error('hierarchical_execution_confirmation_required');
+    const {phaseId}=args;
+    if(phaseId!==undefined&&(typeof phaseId!=='string'||!phaseId))throw Error('invalid_release_phase');
+    const scope=policy.hierarchicalPhaseScope;
+    if((phaseId!==undefined||scope!==undefined)&&
+       (!scope||scope.requestId!==args.id||scope.requestRevision!==args.requestRevision||
+        scope.version!==args.version||!Array.isArray(scope.phaseIds)||!scope.phaseIds.includes(phaseId)||
+        phaseId===undefined))throw Error('hierarchical_phase_not_authorized');
     const exact=planReview.finalized(projectKey,args);
     const result=tasks.hierarchical.release(projectKey,exact,n=>validPlanAssignee(projectKey,n)&&
-     (policy.requireOnboarding!==true||onboardingReceipts.ready(projectKey,n.memberId,n.generation,roleProfiles.get(projectKey,n.requiredRole)?.revision??0)));
-    return {taskCount:result.tasks.length,state:'released',replayed:result.replayed};
+     (policy.requireOnboarding!==true||onboardingReceipts.ready(projectKey,n.memberId,n.generation,roleProfiles.get(projectKey,n.requiredRole)?.revision??0)),{phaseId});
+    return {taskCount:result.tasks.length,state:'released',replayed:result.replayed,...(phaseId===undefined?{}:{phaseId})};
    },
    async activateProductRequest(projectKey,id,expectedRevision){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const created=activateApprovedProductRequest({requests:productRequests,tasks,projectKey,requestId:id,expectedRevision});return {activation:'created',taskCount:created.length};},
    async chatdockStatus(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const status=await adapters.chatdockStatus?.();return {configured:status?.configured===true,reachable:status?.reachable===true,compatible:status?.compatible===true,ready:status?.ready===true,verifiedCompletion:status?.verifiedCompletion===true,persistentRequestIds:status?.persistentRequestIds===true,instantSelectionSupported:status?.instantSelectionSupported===true};},
