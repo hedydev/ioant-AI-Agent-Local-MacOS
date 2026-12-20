@@ -6,6 +6,7 @@ import {renderEnrollmentStatus,renderOpenEnrollmentIssues} from './team-enrollme
 import {createBehaviorView} from './team-behavior-ui.js';
 import {renderWorkChatMessageBody} from './team-work-chat-files.js';
 import {displayRequestTitle,listOwnerActions,listLeadPlanningNext,renderOwnerInbox} from './team-owner-inbox.js';
+import {renderAutonomousDelivery} from './team-delivery-ui.js';
 const $=s=>document.querySelector(s);
 let busy=false,board=null,boardProject=null;
 const lines=s=>s.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
@@ -378,6 +379,9 @@ function renderOverview(b){
  render('#overviewPeople',b.members,m=>m.name+' · '+(memberState[m.state]??'未知')+' · '+(b.tasks.find(t=>t.id===m.task_id)?.title??'暂无当前任务'));
  render('#overviewActive',b.tasks.filter(t=>t.executionHold!==true&&['ready','assigned','running','review'].includes(t.state)),title);
  render('#overviewDone',[...b.tasks.filter(t=>t.state==='completed').sort((a,b)=>(b.updated_at??0)-(a.updated_at??0)).slice(0,8)],title);
+ renderAutonomousDelivery($('#overviewDelivery'),b.autonomousDelivery,{approve:scope=>{
+  void run(async()=>{await api('beginAutonomousDelivery',scope);await refresh();});
+ }});
  renderProjectPhaseDigest($('#overviewPlanProgress'),b);
  renderTeamActivity(b);
  behaviorUI.renderRecent(b.recentBehavior);
@@ -875,6 +879,13 @@ run(refreshDashboard).then(navigate)
 setInterval(()=>{
  if(!document.hidden&&view()==='dashboard'&&!busy&&!document.activeElement.closest('#dashboardProjects,#dashboardAttention,#project'))run(refreshDashboard,true).then(navigate)
 },15000)
+setInterval(()=>{
+ if(document.hidden||view()!=='overview'||busy||!['planned','observing','ready'].includes(board?.autonomousDelivery?.state))return;
+ if(document.activeElement?.closest('#overviewDelivery,#project'))return;
+ const delivery=board.autonomousDelivery;
+ if(delivery.state==='ready'&&delivery.expiresAt>Date.now())return;
+ void run(refresh,true);
+},12000)
 
 function renderLeadEnrollmentInbox(b){
  const root=$('#leadEnrollmentInbox'),refreshButton=$('#refreshEnrollmentIncidents');
