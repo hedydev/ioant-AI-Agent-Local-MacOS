@@ -58,3 +58,27 @@ test('phase branch is local, deterministic, permission checked, and will not mov
  await assert.rejects(prepare('lab',args,{authorize:async()=>true}),/phase_branch_already_changed/);
  assert.equal(git('rev-parse',r.branch),changed);
 });
+
+test('delivery Git proof verifies exact phase ref and includes every reviewed commit',async t=>{
+ const {createDeliveryGitEvidence}=await import('../console/team-delivery-git-evidence.mjs');
+ const {teamPhaseBranchName}=await import('../console/team-phase-branch.mjs');
+ const root=realpathSync(mkdtempSync(join(tmpdir(),'team-git-delivery-')));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const path=join(root,'game');mkdirSync(path);
+ const git=(...args)=>execFileSync('/usr/bin/git',args,{cwd:path,encoding:'utf8'}).trim();
+ const make=msg=>{git('-c','user.email=fixture@example.org','-c','user.name=Fixture','commit','-q','--allow-empty','-m',msg);return git('rev-parse','HEAD');};
+ git('init','-q','-b','main');const baseCommit=make('base');
+ const scope={projectKey:'lab',id:'request',requestRevision:3,version:2,phaseId:'classic',targetId:'snake',operationId:'op',baseCommit};
+ const branch=teamPhaseBranchName('lab',scope);
+ git('checkout','-q','-b',branch);const a=make('reviewed module A'),b=make('reviewed module B');
+ git('checkout','-q','main');git('checkout','-q','-b','unrelated');const outside=make('not included');
+ git('checkout','-q','main');git('remote','add','origin','git@github.com:example/snake.git');
+ const targets=createTeamRepositoryTargets({root,targets:[{projectKey:'lab',repository:'example/snake',branch:'main',baseCommit,path}]});
+ const inspect=createDeliveryGitEvidence({resolveTarget:async(p,id)=>id==='snake'?{...await targets.inspect(p),targetId:id}:null});
+ const reviews=[{reviewId:'a',commit:a},{reviewId:'b',commit:b}];
+ assert.deepEqual((await inspect(scope,reviews)).includedReviewIds,['a','b']);
+ assert.equal((await inspect(scope,reviews)).commit,b);
+ assert.equal(await inspect(scope,[...reviews,{reviewId:'unrelated',commit:outside}]),null);
+ assert.equal(await inspect({...scope,targetId:'foreign'},reviews),null);
+ assert.equal(git('rev-parse','HEAD'),baseCommit);
+});

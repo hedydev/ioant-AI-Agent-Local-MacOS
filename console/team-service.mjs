@@ -79,6 +79,7 @@ import {createTeamTaskEventHandlers} from './team-task-events.mjs';
 import {createTeamSettlement} from './team-settlement.mjs';
 import {createTeamRuntime} from './team-runtime.mjs';
 import {openTeamDeliveryPipeline} from './team-delivery-pipeline.mjs';
+import {createTeamDeliveryNativePhase,planNativeDeliveryAssignments} from './team-delivery-native-phase.mjs';
 import {projectAutonomousDelivery} from './team-delivery-view.mjs';
 // Internal composition root. HTTP/MCP authorization belongs at the boundary.
 // Adapters must supply real lease, context, session and health verification.
@@ -114,16 +115,65 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const onboardingReceipts=open(openTeamOnboardingStore,'onboarding-receipts');
   const stores={chatCreations,onboardingReceipts,staffing,waits,execution,organization,mailbox,grants,logical,skills,roleProfiles,projectTypes,members,tasks,dispatches,events,workspaces,reviews,chatRegistry};
   const deliveryAdapter=adapters.deliveryPipeline;
-  const delivery=deliveryAdapter?open(openTeamDeliveryPipeline,'delivery-pipeline',{
-   authorize:async r=>{
-    if(closed)return false;
-    const policy=await adapters.policy(r.projectKey), scope=policy?.deliveryScope;
-    if(closed||policy?.authorized!==true||policy.deliveryPaused===true||!scope||
-       !['id','requestRevision','version','phaseId','targetId','baseCommit'].every(k=>scope[k]===r[k]))return false;
-    try{return planReview.finalized(r.projectKey,r).nodes.some(n=>n.id===r.phaseId&&n.kind==='phase');}
-    catch{return false;}
+  const deliveryAuthorized=async r=>{
+   if(closed)return false;
+   const policy=await adapters.policy(r.projectKey), scope=policy?.deliveryScope;
+   if(closed||policy?.authorized!==true||policy.deliveryPaused===true||!scope||
+      !['id','requestRevision','version','phaseId','targetId','baseCommit'].every(k=>scope[k]===r[k]))return false;
+   try{return planReview.finalized(r.projectKey,r).nodes.some(n=>n.id===r.phaseId&&n.kind==='phase');}
+   catch{return false;}
+  };
+  const nativePhaseAllowed=async r=>{
+   if(await deliveryAuthorized(r)!==true)return false;
+   const policy=await adapters.policy(r.projectKey),s=policy?.hierarchicalPhaseScope;
+   return !closed&&policy?.authorized===true&&policy.paused!==true&&policy.allowHierarchicalPlanExecution===true&&
+    s?.requestId===r.id&&s.requestRevision===r.requestRevision&&s.version===r.version&&
+    Array.isArray(s.phaseIds)&&s.phaseIds.includes(r.phaseId);
+  };
+  const nativeImplementation=deliveryAdapter?.nativeImplementation===true?createTeamDeliveryNativePhase({
+   authorize:nativePhaseAllowed,reviews,readTasks:p=>tasks.list(p),
+   readPhaseNodes:r=>{
+    const nodes=planReview.finalized(r.projectKey,r).nodes;
+    const byId=new Map(nodes.map(n=>[n.id,n]));
+    return nodes.filter(n=>{
+     if(n.kind!=='task')return false;
+     let phase=n;while(phase.parentId!==null)phase=byId.get(phase.parentId);
+     return phase.id===r.phaseId;
+    }).map(n=>n.id);
    },
-   start:r=>deliveryAdapter.start(r,stores),inspect:r=>deliveryAdapter.inspect(r,stores)
+   open:async r=>{
+    if(await nativePhaseAllowed(r)!==true)throw Error('native_delivery_disabled');
+    const p=r.projectKey,exact=planReview.finalized(p,r);
+    tasks.hierarchical.stage(p,exact,n=>validPlanAssignee(p,n));
+    tasks.hierarchical.release(p,exact,n=>validPlanAssignee(p,n)&&
+     onboardingReceipts.ready(p,n.memberId,n.generation,roleProfiles.get(p,n.requiredRole)?.revision??0),{phaseId:r.phaseId});
+   },
+   progress:async r=>{
+    const p=r.projectKey;
+    if(await nativePhaseAllowed(r)!==true)return;
+    const policy=await adapters.policy(p);
+    if(policy.requireV1Readiness===true&&!inspectTeamReadiness({adapters,providers,policy,responseEnabled,messageEnabled}).configurationReady)return;
+    if(pollInitialTasks)await pollInitialTasks(p,policy);
+    const drained=await consumer.drain(p);
+    if(drained.blocked!==null||drained.hasMore===true||dispatches.unsettled(p).some(d=>['reserved','sending','uncertain'].includes(d.state)))return;
+    const membersReady=members.list(p).filter(m=>onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0)&&
+     !execution.active(p,m.id)&&!waits.list(p).some(w=>w.waiter===m.id&&w.generation===m.generation&&w.state==='waiting'));
+    const assignments=planNativeDeliveryAssignments(r,{tasks:tasks.list(p),members:membersReady,health:await adapters.health(p,stores),
+     maxParallel:policy.maxParallel??4});
+    const assignment=assignments[0];
+    if(!assignment||await nativePhaseAllowed(r)!==true||(await bridge.availability(assignment)).mode!=='automatic'||
+       await nativePhaseAllowed(r)!==true)return;
+    const sent=await dispatcher.dispatch(assignment);
+    const d=sent.dispatch;
+    events.publish({projectKey:p,eventKey:'dispatch:'+d.id+':'+d.state,type:'dispatch.'+d.state,
+     payload:{dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,generation:d.generation}});
+   },
+   inspectCandidate:typeof deliveryAdapter.inspectImplementation==='function'?(r,proof)=>deliveryAdapter.inspectImplementation(r,proof,stores):null
+  }):null;
+  const delivery=deliveryAdapter?open(openTeamDeliveryPipeline,'delivery-pipeline',{
+   authorize:r=>(r.step===undefined||r.step==='implement')&&nativeImplementation?nativePhaseAllowed(r):deliveryAuthorized(r),
+   start:r=>r.step==='implement'&&nativeImplementation?nativeImplementation.start(r):deliveryAdapter.start(r,stores),
+   inspect:r=>r.step==='implement'&&nativeImplementation?nativeImplementation.inspect(r):deliveryAdapter.inspect(r,stores)
   }):null;
   const draftOps=adapters.planReviewTransport?open(openPlanDraftOperations,'plan-draft-operations'):null;
   const leadDraft=draftOps?createLeadProviderDraft({requests:productRequests,plans:planReview,members,execution,
