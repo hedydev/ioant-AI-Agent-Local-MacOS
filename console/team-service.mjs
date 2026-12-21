@@ -1,3 +1,4 @@
+import {openProviderNodeSelection} from "./team-provider-node-selection.mjs";
 import {createSignedChatSwitch} from './team-signed-chat-switch.mjs';
 import {assessChatSwitchReadiness,replacementTargetGeneration} from './team-chat-switch-readiness.mjs';
 import {parseChatGPTSessionUrl} from './team-chat-url.mjs';
@@ -123,6 +124,15 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const mailbox=open(openTeamMailbox,'mailbox',{members});
   const execution=open(openEmployeeExecution,'employee-execution');
   const chatRegistry=open(openTeamChatRegistry,'chat-registry');
+  const nodeDirectory=adapters.providerNodeDirectory;
+  const nodeSelection=adapters.providerNodeSelectionEnabled===true&&typeof nodeDirectory?.verifyCandidate==='function'?
+   open(openProviderNodeSelection,'provider-node-pilot-bindings',{directory:nodeDirectory,members,registry:chatRegistry,
+    active:(p,id)=>execution.active(p,id)||dispatches.unsettled(p).some(d=>d.member_id===id)}):null;
+  const canUseNodeSelection=async p=>{
+   if(p!=='ai-team-lab'||!nodeSelection)return false;
+   const policy=await adapters.policy(p);
+   return policy?.authorized===true&&policy.paused===true;
+  };
   const registerManagedProject=r=>{
    const result=projectTypes.registerProject(r.projectKey,'development');
    adapters.projectSetup.register(r);
@@ -745,13 +755,25 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async readEmployeeBindingHealth(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
     if(!adapters.employeeBindingHealth)return {projectKey,checkedAt:Date.now(),members:[]};
     const result=await adapters.employeeBindingHealth(projectKey,stores);ensure();return result;},
+   async employeeProviderNodeOptions(p,args){
+    ensure();if(!await canUseNodeSelection(p))throw Error('provider_node_scope_denied');
+    ensure();return nodeSelection.options(p,args);
+   },
+   async saveEmployeeProviderNode(p,args){
+    ensure();if(!await canUseNodeSelection(p))throw Error('provider_node_scope_denied');
+    ensure();return nodeSelection.save(p,args,async()=>{ensure();return canUseNodeSelection(p);});
+   },
+   async renamePilotProviderNode(p,{nodeId,label}){
+    ensure();if(!await canUseNodeSelection(p))throw Error('provider_node_scope_denied');
+    ensure();return nodeSelection.rename(nodeId,label,async()=>{ensure();return canUseNodeSelection(p);});
+   },
    async readProviderNodeBindingHealth(projectKey){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
     const directory=adapters.providerNodeDirectory;
     const result=directory?await directory.projectBindings(projectKey,stores):{projectKey,readOnly:true,checkedAt:Date.now(),bindings:[]};
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return result;
    },
-   async chatdockStatus(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const [status,providerNodes]=await Promise.all([adapters.chatdockStatus?.(projectKey),adapters.providerNodeDirectory?.snapshot()]);ensure();return {providerNodes:providerNodes??{state:'unconfigured',readOnly:true,nodes:[]},diagnostics:teamProviderDiagnosticView(status?.diagnostics),configured:status?.configured===true,reachable:status?.reachable===true,compatible:status?.compatible===true,accountsChecked:status?.accountsChecked===true,ready:status?.ready===true,verifiedCompletion:status?.verifiedCompletion===true,persistentRequestIds:status?.persistentRequestIds===true,instantSelectionSupported:status?.instantSelectionSupported===true};},
+   async chatdockStatus(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const [status,providerNodes]=await Promise.all([adapters.chatdockStatus?.(projectKey),adapters.providerNodeDirectory?.snapshot()]);ensure();const nodes=providerNodes??{state:'unconfigured',readOnly:true,nodes:[]};const named=await canUseNodeSelection(projectKey)?nodeSelection.labelSnapshot(nodes):nodes;ensure();return {providerNodes:named,diagnostics:teamProviderDiagnosticView(status?.diagnostics),configured:status?.configured===true,reachable:status?.reachable===true,compatible:status?.compatible===true,accountsChecked:status?.accountsChecked===true,ready:status?.ready===true,verifiedCompletion:status?.verifiedCompletion===true,persistentRequestIds:status?.persistentRequestIds===true,instantSelectionSupported:status?.instantSelectionSupported===true};},
    async provisionStandaloneChatProject(p){return runStandaloneChatProvision(p);},
    async standaloneChatProjectOptions(p){
     ensure();

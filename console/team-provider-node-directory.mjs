@@ -129,5 +129,11 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,now=Dat
    return idleMember()?binding:null;
   }catch{return null;}
  }
- return Object.freeze({snapshot,projectBindings,resolveVerifiedBinding});
+ async function verifyCandidate(nodeId,{projectId,chatId}){
+  const n=nodes.get(nodeId);
+  if(!n||!project(projectId)||!uuid(chatId))return false;
+  const proof=await readProjectChatMembership(clients.get(nodeId),{accountId:n.accountId,projectId,chatIds:[chatId]},4);
+  return proof.known===true&&proof.found.has(chatId);
+ }
+ return Object.freeze({snapshot,projectBindings,resolveVerifiedBinding,verifyCandidate});
 }

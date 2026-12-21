@@ -1,5 +1,5 @@
 const readActions = new Set(['inspectChatHandoffSwitch','readChatHandoffPackage','dashboard','listOwnerWorkChat','readSkillVersion','listProjectDocuments','readProjectDocument','projectSetupOptions','standaloneChatProjectOptions','board','talentCatalog','teamTemplates','listBehavior',
- 'listEmployeeChats','listProductSkillDrafts','chatdockStatus','providerConnectionStatus','readProviderNodeBindingHealth','listPlanRooms','readPlanRoom']);
+ 'listEmployeeChats','listProductSkillDrafts','chatdockStatus','providerConnectionStatus','readProviderNodeBindingHealth','employeeProviderNodeOptions','listPlanRooms','readPlanRoom']);
 const validToken = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const authFailure = 'local_session_required';
 

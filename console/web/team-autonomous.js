@@ -35,7 +35,7 @@ function fillRoles(id,roles){const el=$(id),old=el.value;el.replaceChildren();fo
 function loadProfile(){const p=board?.roleProfiles?.find(p=>p.role===$('#role').value);$('#responsibilities').value=p?.responsibilities??'';$('#capabilities').value=(p?.requestedCapabilities??[]).join('\n');}
 async function api(action,fields={}){
  const projectKey=$('#project').value.trim();
- const global=['projectSetupOptions','createStandaloneProject','dashboard','talentCatalog','saveTalent','teamTemplates','saveTeamTemplate','providerConnectionStatus'].includes(action);
+ const global=['projectSetupOptions','createStandaloneProject','dashboard','talentCatalog','saveTalent','teamTemplates','saveTeamTemplate','providerConnectionStatus','renamePilotProviderNode'].includes(action);
  if(!global&&!projectKey)throw Error('请选择项目');
  if(!global&&action!=='board'&&boardProject!==projectKey)throw Error('请先加载当前项目');
  return teamSession(global?{action,...fields}:{projectKey,action,...fields});
@@ -280,6 +280,36 @@ function renderEmployeeChat(body,m){
 const title=node('p','正在核验会话名称…','employee-binding-health-note');
   title.dataset.liveEmployeeTitle='true';title.dataset.memberId=m.id;title.dataset.generation=String(m.generation);
     health.append(liveBindingNode(m,'badge'),liveBindingNode(m,'detail'),title);section.append(health);
+  if(projectKey==='ai-team-lab'){
+   const provider=node('div'),label=node('label','试点 Provider 节点'),select=node('select'),apply=node('button','保存试点绑定'),out=node('p');
+   select.setAttribute('aria-label','试点 Provider 节点');apply.type='button';apply.disabled=true;provider.hidden=true;
+   out.setAttribute('role','status');label.append(select);provider.append(label,apply,out);section.append(provider);
+   const active=()=>provider.isConnected&&boardProject===projectKey&&$('#employeeDetail').dataset.memberId===m.id;
+   const args={memberId:m.id,expectedGeneration:m.generation};
+   let revision=0,loaded=null;
+   const ready=()=>{apply.disabled=!loaded?.idle||!loaded.nodes.some(n=>n.id===select.value&&n.selectable);};
+   select.onchange=ready;
+   const paint=data=>{
+    if(!active())return;
+    loaded=data;revision=data.selected.revision;provider.hidden=false;
+    select.replaceChildren(new Option('请选择节点',''),...data.nodes.map(n=>{
+     const o=new Option(n.label+(n.selectable?'':' · 未就绪或员工忙碌'),n.id);o.disabled=!n.selectable;return o;
+    }));
+    select.value=data.selected.nodeId??'';
+    out.textContent=data.selected.state==='pilot_bound'?'试点绑定：'+(data.nodes.find(n=>n.id===data.selected.nodeId)?.label??data.selected.nodeLabel??data.selected.nodeId)+'。不会改变正式派发。':'仅 Lab 使用，不会发送任务或迁移会话。';
+    ready();
+   };
+   apply.onclick=async()=>{
+    if(!active()||apply.disabled)return;
+    apply.disabled=true;select.disabled=true;out.textContent='正在核对所选节点与会话…';
+    try{
+     const r=await api('saveEmployeeProviderNode',{...args,nodeId:select.value,expectedRevision:revision});
+     if(active())paint({...loaded,selected:r.selected});
+    }catch{if(active())out.textContent='未保存：节点、员工状态或会话可能已变化。重新打开详情再核对。';}
+    finally{if(active()){select.disabled=false;ready();}}
+   };
+   void api('employeeProviderNodeOptions',args).then(paint).catch(()=>{});
+  }
   const status=node('p',undefined,'muted');status.hidden=true;section.append(status);
   void api('readProviderNodeBindingHealth').then(result=>{
    if(!status.isConnected||result.projectKey!==projectKey||boardProject!==projectKey||$('#employeeDetail').dataset.memberId!==m.id)return;
@@ -409,7 +439,7 @@ function renderTaskBoard(b){
  if(!root.childElementCount){const empty=node('div',undefined,'task-empty');empty.append(node('p',b.tasks.length?'没有符合筛选条件的任务':'暂无执行任务。'));
   const btn=node('button',b.tasks.length?'清除筛选':'前往需求与计划');btn.type='button';btn.onclick=()=>{if(b.tasks.length){$('#taskSearch').value='';$('#taskState').value='';renderTaskBoard(b);}else showTaskTab('planning');};empty.append(btn);root.append(empty);}
 }
-const refreshProviderSettings=bindProviderSettings({root:document.querySelector('[data-panel="providers"]'),load:()=>api('providerConnectionStatus')});
+const refreshProviderSettings=bindProviderSettings({root:document.querySelector('[data-panel="providers"]'),load:()=>api('providerConnectionStatus'),rename:(nodeId,label)=>api('renamePilotProviderNode',{nodeId,label})});
 let documentsCycle=0;
 const closeProjectDocument=()=>{const dialog=$('#projectDocumentDialog');if(dialog.open)dialog.close();};
 $('#closeProjectDocument').onclick=closeProjectDocument;

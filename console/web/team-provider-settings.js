@@ -31,17 +31,30 @@ export function providerDiagnosticsText(d){
  })};
 }
 const nodeLabels={verified:['账号已核对','success'],incompatible:['版本不兼容','danger'],not_ready:['服务未就绪','warning'],account_unverified:['账号或会话配置未核对','warning'],unreachable:['无法连接','danger'],unknown:['状态未知','neutral']};
-function renderNodeDirectory(summary,list,data){
+function renderNodeDirectory(summary,list,data,rename){
  if(!summary||!list)return;
  const rows=Array.isArray(data?.nodes)?data.nodes:[];
  summary.textContent=data?.state==='configuration_error'?'节点配置无效，未启用多节点检查。':
   !data?'暂时无法核对节点。':rows.length?'已配置 '+rows.length+' 个节点。':'尚未配置额外的 Provider 节点。';
  list.replaceChildren(...rows.map(row=>{
   const li=document.createElement('li'),label=nodeLabels[row.state]??nodeLabels.unknown;
-  li.textContent=row.label+' · '+label[0];li.dataset.tone=label[1];return li;
+  li.dataset.tone=label[1];const line=document.createElement('span');line.textContent=row.label+' · '+label[0];li.append(line);
+  if(data.editable&&rename){
+   const edit=document.createElement('button'),field=document.createElement('input'),save=document.createElement('button'),feedback=document.createElement('small');
+   edit.type=save.type='button';edit.textContent='编辑名称';save.textContent='保存名称';field.type='text';field.maxLength=80;field.value=row.label;
+   field.setAttribute('aria-label','节点显示名称');feedback.setAttribute('role','status');save.hidden=field.hidden=true;
+   edit.onclick=()=>{field.hidden=save.hidden=false;edit.hidden=true;field.focus();};
+   save.onclick=async()=>{if(save.disabled)return;save.disabled=true;
+    try{const r=await rename(row.id,field.value);line.textContent=r.label+' · '+label[0];field.hidden=save.hidden=true;edit.hidden=false;feedback.textContent='已保存';}
+    catch{feedback.textContent='未保存，请核对节点名称和权限。';}
+    finally{save.disabled=false;}
+   };
+   li.append(' ',edit,field,save,feedback);
+  }
+  return li;
  }));
 }
-export function bindProviderSettings({root,load}){
+export function bindProviderSettings({root,load,rename}){
  const nodeSummary=root.querySelector('#providerNodesSummary'),nodeList=root.querySelector('#providerNodesList');
  const status=root.querySelector('#chatDockStatus'), button=root.querySelector('#checkChatDock');
  const checked=root.querySelector('#chatDockChecked'), config=root.querySelector('#chatDockConfiguration');
@@ -61,7 +74,7 @@ export function bindProviderSettings({root,load}){
    const value=await load();
    const state=providerSummary(value);
    renderDiagnostic(value.diagnostics);
-   renderNodeDirectory(nodeSummary,nodeList,value.providerNodes??{state:'unconfigured'});
+   renderNodeDirectory(nodeSummary,nodeList,value.providerNodes??{state:'unconfigured'},rename);
    status.textContent=state.label;status.dataset.tone=state.tone;
    const fields=[
     ['连接凭据',value.configured?'已配置 · 由服务器保管':'未配置',value.configured?'success':'warning'],
