@@ -1,3 +1,7 @@
+## Shared engineering standards
+
+Use this repository’s [Hero Skills index](docs/HERO_SKILLS.md) to load the upstream guidance relevant to the current task and record the revision actually consulted. Product state and acceptance evidence stay here.
+
 ## Execution archival and handoff limits (2026-12-06)
 
 Read docs/HISTORY_HANDOFF_LIMITS_20261206.md. Hot task receipts and durable handoff
