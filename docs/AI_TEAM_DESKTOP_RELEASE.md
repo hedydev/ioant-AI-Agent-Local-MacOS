@@ -45,4 +45,8 @@ macOS 的沙盒版 Tailscale 不支持直接 Serve 文件目录。私有 OTA 因
 
 - 正式 Web：Black Relay 名称及机器人侧栏图标已上线，本机和 Tailnet 检查通过。
 - macOS：`0.1.0 (1374)`，ILS 内测 DMG 已下载回读并匹配 SHA-256；未做实体桌面安装验收。
-- iOS：`0.1.0 (1380)`，独立 App ID、arm64 真机 IPA、Ad Hoc 签名和一个已登记设备的描述文件均核验通过。私有 Tailnet 安装页、HTTPS manifest 和 IPA 的 SHA-256 均已回读；实体 iPhone 上的安装和首次连接仍待验收。未提交 TestFlight、未同步公开 OTA。
+- iOS：`0.1.0 (1380)`，独立 App ID、arm64 真机 IPA、Ad Hoc 签名和一个已登记设备的描述文件均核验通过。私有 Tailnet 安装页、HTTPS manifest 和 IPA 的 SHA-256 均已回读；实体 iPhone 上的安装和首次连接仍待验收。这一轮还未提交 TestFlight，初次验证使用私有 OTA。
+
+### 标准 ILS OTA 发布
+
+按用户确认，Black Relay 0.1.0 (1380) 已加入独立 ILS 项目 openclaw-ai-team 的「iOS 发布」并同步至和其他产品相同的标准 OTA 网关。已校验 ILS 的直装链接、安装清单中的 Bundle ID 和 build，以及远端 IPA 的 SHA-256。先前的私有路线仅作兼容备用，不是日常安装入口。签名仍限原已登记 iPhone；未上传 TestFlight，实体 iPhone 安装仍待验收。
