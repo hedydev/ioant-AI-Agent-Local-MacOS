@@ -1,9 +1,10 @@
 import {inspectProviderRuntime} from './team-chatdock-verification.mjs';
-const id=x=>typeof x==='string'&&/^[a-f0-9-]{36}$/.test(x);
+const id=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
+const title=x=>typeof x==='string'&&x.length<=180&&x.trim()!==''&&x!=='未命名聊天'&&!/[\p{Cc}\p{Cf}]/u.test(x)?x:null;
 export async function readProjectChatMembership(client,{accountId,projectId,chatIds},maxPages=12){
  const unique=[...new Set(chatIds)];
  if(!id(accountId)||!/^g-p-[a-f0-9]{32}$/.test(projectId??'')||unique.length>40||!unique.length||!unique.every(id))return {known:false,found:new Set()};
- const found=new Set(),targets=new Set(unique),seen=new Set();
+ const found=new Set(),titles=new Map(),targets=new Set(unique),seen=new Set();
  try{
   const runtime=inspectProviderRuntime(await client.runtime());
   if(!runtime.compatible||!runtime.ready)return {known:false,found};
@@ -15,8 +16,13 @@ export async function readProjectChatMembership(client,{accountId,projectId,chat
    seen.add(cursor);
    const page=await client.projectConversations(accountId,projectId,cursor);
    if(page?.projectId!==projectId||!Array.isArray(page.conversations))break;
-   for(const c of page.conversations)if(c?.projectId===projectId&&targets.has(c.id))found.add(c.id);
-   if(found.size===targets.size||page.cursor===null)return {known:true,found};
+   for(const c of page.conversations)if(c?.projectId===projectId&&targets.has(c.id)){
+    const observed=title(c.title);
+    if(found.has(c.id)&&titles.get(c.id)!==observed)titles.set(c.id,null);
+    else if(!found.has(c.id))titles.set(c.id,observed);
+    found.add(c.id);
+   }
+   if(found.size===targets.size||page.cursor===null)return {known:true,found,titles};
    if(typeof page.cursor!=='string'||!page.cursor)break;
    cursor=page.cursor;
   }
@@ -53,7 +59,11 @@ export function createEmployeeBindingHealth({client,scopeFor,now=Date.now}){
    let live;try{live=members.get(projectKey,m.id);}catch{return [];}
    if(live?.state==='retired'||live?.session_key!==m.session_key||live?.generation!==m.generation)return [];
    const valid=targetIds.has(m.id)&&pinned(live);
-   return [{memberId:m.id,generation:m.generation,state:valid&&evidence.found.has(m.session_key)?'verified':valid&&evidence.known?'missing':'unverified'}];
+   const state=valid&&evidence.found.has(m.session_key)?'verified':valid&&evidence.known?'missing':'unverified';
+   const desired=valid?title(chatRegistry.get(projectKey,live.session_key)?.desired_title):null;
+   const observed=state==='verified'&&evidence.known?evidence.titles.get(live.session_key)??null:null;
+   const titleState=desired&&observed?(desired===observed?'confirmed':'differs'):'unverified';
+   return [{memberId:m.id,generation:m.generation,state,sessionTitle:{state:titleState,desired,observed}}];
   });
   return {projectKey,checkedAt:now(),members:result};
  };

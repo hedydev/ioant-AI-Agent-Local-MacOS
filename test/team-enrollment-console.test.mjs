@@ -31,7 +31,8 @@ test('dashboard exposes only a scoped enrollment count and the board shows the o
  await unauthorized.text();
  const page=await fetch(origin+'/autonomous');
  assert.equal(page.status,200);
- assert.match(page.headers.get('content-security-policy'),/; frame-src https:\/\/drive\.google\.com$/);
+ const frameSource=page.headers.get('content-security-policy').split(';').map(x=>x.trim()).find(x=>x.startsWith('frame-src '));
+ assert.deepEqual(frameSource?.split(/\s+/).slice(1).sort(),['https://docs.google.com','https://drive.google.com']);
  assert.match(page.headers.get('content-security-policy'),/frame-ancestors 'none'/);
  assert.match(await page.text(),/id="leadEnrollmentInbox"/);
  const legacy=await fetch(origin+'/');
