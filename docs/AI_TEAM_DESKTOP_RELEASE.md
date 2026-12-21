@@ -36,3 +36,5 @@ Black Relay 是产品名；既有 OpenClaw AI Team 技术标识、服务及数�
 - ILS 的 `ios-adhoc` 负责已登记 iPhone 的构建。需要这个 Bundle ID 对应的 Apple Team、有效描述文件和设备授权。模拟器产物不能装到真机。
 - 签名 IPA 验证后，OTA 安装还需要可达、受信任的 HTTPS manifest 与 IPA。优先私有分发，未经授权不推公开 OTA 网关，也不提交 TestFlight。
 - 本发版分支的服务器侧图标改动与历史部署脚本的内容同步；网页重启前先验证、保留回滚路径。
+
+用 `python3 scripts/black-relay-private-ota.py` 从已验签结果生成私有安装页、manifest 和 IPA。在 Tailnet 的专用只读路径下提供这三个文件。不调用 ILS 的公网 OTA 同步入口，不使用 Funnel。先验证 HTTPS、下载 SHA-256 和 manifest 指向的版本，再做实体 iPhone 的安装与启动验收。
