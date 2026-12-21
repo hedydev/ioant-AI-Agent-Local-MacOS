@@ -31,7 +31,7 @@ export function createTeamEmployeeInitialization({members,execution,receipts,ver
    !Object.entries(s).every(([key,value])=>proof[key]===value))return result(lane,'reconciliation_required');
   const now=await current(s.projectKey,s.memberId,s.generation);
   if(now.s.sessionKey!==s.sessionKey||now.digest!==digest)throw Error('employee_initialization_context_changed');
-  receipts.acknowledge(packet.employee,digest);
+  receipts.acknowledge(packet.employee,digest,proof.persona);
   const live=execution.get(s.projectKey,lane.id);
   if(live?.state!=='settled')execution.transition(s.projectKey,lane.id,{generation:s.generation,expectedState:live?.state,state:'settled',verified:true});
   return result(lane,'ready',true);

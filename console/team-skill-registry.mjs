@@ -57,6 +57,12 @@ export function openTeamSkillRegistry(file){
    if(!db.prepare('SELECT id FROM team_skills WHERE project_key=? AND id=? AND version=?').get(projectKey,id,version))throw Error('skill_not_found');
    db.prepare('INSERT INTO team_skill_active VALUES(?,?,?) ON CONFLICT(project_key,id) DO UPDATE SET version=excluded.version').run(projectKey,id,version);
   },
+  readVersion(projectKey,id,version){
+   if(![projectKey,id,version].every(valid))throw Error('invalid_skill_version');
+   const row=db.prepare('SELECT s.id,s.version,s.content,s.digest,CASE WHEN a.version=s.version THEN 1 ELSE 0 END AS active FROM team_skills s LEFT JOIN team_skill_active a ON s.project_key=a.project_key AND s.id=a.id WHERE s.project_key=? AND s.id=? AND s.version=?').get(projectKey,id,version);
+   if(!row)throw Error('skill_not_found');
+   return {...row,active:row.active===1};
+  },
   resolve({projectKey,id}){
    const r=db.prepare('SELECT s.* FROM team_skills s JOIN team_skill_active a ON s.project_key=a.project_key AND s.id=a.id AND s.version=a.version WHERE s.project_key=? AND s.id=?').get(projectKey,id);
    return r?{projectKey,id,version:r.version,content:r.content,digest:r.digest,approved:true}:null;

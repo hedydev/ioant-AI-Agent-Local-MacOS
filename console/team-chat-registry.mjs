@@ -1,3 +1,4 @@
+import {validProjectShortCode} from './web/team-project-code.js';
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 import {parseChatGPTSessionUrl,assertChatProjectBinding} from './team-chat-url.mjs';
@@ -17,6 +18,10 @@ export function openTeamChatRegistry(file){
   parent_project_key TEXT
  ); INSERT OR IGNORE INTO team_development_projects(project_key,label,repository)
   SELECT project_key,label,repository FROM team_user_projects`);
+ // Store a separate optional display code. The stable project key, bindings, and existing titles are untouched.
+ if(!db.prepare('PRAGMA table_info(team_development_projects)').all().some(c=>c.name==='short_code'))
+  db.exec('ALTER TABLE team_development_projects ADD COLUMN short_code TEXT');
+ db.exec('CREATE UNIQUE INDEX IF NOT EXISTS team_development_project_short_code ON team_development_projects(short_code COLLATE NOCASE) WHERE short_code IS NOT NULL');
  db.exec(`CREATE TABLE IF NOT EXISTS team_chat_provision_intents(
   project_key TEXT PRIMARY KEY REFERENCES team_development_projects(project_key), request_id TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', code TEXT
@@ -25,29 +30,35 @@ export function openTeamChatRegistry(file){
  const project=key=>{const r=db.prepare('SELECT * FROM chat_projects WHERE project_key=?').get(key);if(!r)throw new Error('chat_project_not_registered');return r;};
  const valid=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(v);
  const userProjectColumns=`u.project_key AS projectKey,u.label,u.repository,u.checkout_id AS checkoutId,
-  u.working_directory AS workingDirectory,u.parent_project_key AS parentProjectKey,c.provider_project_id AS providerProjectId`;
+  u.working_directory AS workingDirectory,u.parent_project_key AS parentProjectKey,u.short_code AS shortCode,c.provider_project_id AS providerProjectId`;
  const userProject=p=>db.prepare(`SELECT ${userProjectColumns}
   FROM team_development_projects u LEFT JOIN chat_projects c USING(project_key) WHERE project_key=?`).get(p)??null;
  return {
   userProject,
+  shortCodes:()=>db.prepare('SELECT short_code AS code FROM team_development_projects WHERE short_code IS NOT NULL ORDER BY short_code').all().map(row=>row.code),
+  shortCodeTaken:code=>Boolean(db.prepare('SELECT 1 FROM team_development_projects WHERE short_code=? COLLATE NOCASE').get(code)),
   userProjects:()=>db.prepare(`SELECT ${userProjectColumns}
    FROM team_development_projects u LEFT JOIN chat_projects c USING(project_key) ORDER BY projectKey`).all(),
   createUserProject(v){return tx(()=>{
    const old=userProject(v.projectKey);
    if(old){
     if(old.repository!==v.repository||old.label!==v.label||old.providerProjectId!==v.providerProjectId||
-       old.checkoutId!==v.checkoutId||old.parentProjectKey!==v.parentProjectKey)
+       old.checkoutId!==v.checkoutId||old.parentProjectKey!==v.parentProjectKey||v.shortCode!=null&&old.shortCode!==v.shortCode)
      throw Error('team_project_key_conflict');
     return old;
+   }
+   if(v.shortCode!=null){
+    if(!validProjectShortCode(v.shortCode))throw Error('invalid_project_short_code');
+    if(db.prepare('SELECT 1 FROM team_development_projects WHERE short_code=? COLLATE NOCASE').get(v.shortCode))throw Error('team_project_short_code_conflict');
    }
    if(v.checkoutId&&db.prepare('SELECT 1 FROM team_development_projects WHERE checkout_id=?').get(v.checkoutId))
     throw Error('team_checkout_already_registered');
    if(db.prepare('SELECT 1 FROM chat_projects WHERE project_key=? OR provider_project_id=?').get(v.projectKey,v.providerProjectId))
     throw Error('team_chat_project_already_registered');
    if(v.providerProjectId)db.prepare('INSERT INTO chat_projects(project_key,alias,provider_project_id,provider_project_name,title_prefix) VALUES(?,?,?,?,?)')
-    .run(v.projectKey,'p-'+randomUUID().replaceAll('-','').slice(0,18),v.providerProjectId,v.providerProjectName,v.projectKey);
-   db.prepare(`INSERT INTO team_development_projects(project_key,label,repository,checkout_id,working_directory,parent_project_key)
-    VALUES(?,?,?,?,?,?)`).run(v.projectKey,v.label,v.repository,v.checkoutId,v.workingDirectory??null,v.parentProjectKey);
+    .run(v.projectKey,'p-'+randomUUID().replaceAll('-','').slice(0,18),v.providerProjectId,v.providerProjectName,v.shortCode??v.projectKey);
+   db.prepare(`INSERT INTO team_development_projects(project_key,label,repository,checkout_id,working_directory,parent_project_key,short_code)
+    VALUES(?,?,?,?,?,?,?)`).run(v.projectKey,v.label,v.repository,v.checkoutId,v.workingDirectory??null,v.parentProjectKey,v.shortCode??null);
    return userProject(v.projectKey);
   });},
   userProvision(p){return db.prepare('SELECT request_id AS requestId,name,state,code FROM team_chat_provision_intents WHERE project_key=?').get(p)??null;},
@@ -58,7 +69,7 @@ export function openTeamChatRegistry(file){
   });},
   recordUserProvision(p,r,state,code=null){db.prepare('UPDATE team_chat_provision_intents SET state=?,code=? WHERE project_key=? AND request_id=?').run(state,code,p,r);},
   linkUserProjectChat(projectKey,providerProject){return tx(()=>{
-   if(!userProject(projectKey))throw Error('team_project_not_managed');
+   const managed=userProject(projectKey);if(!managed)throw Error('team_project_not_managed');
    const existing=db.prepare('SELECT provider_project_id FROM chat_projects WHERE project_key=?').get(projectKey);
    if(existing){
     if(existing.provider_project_id!==providerProject.id)throw Error('chat_project_mapping_conflict');
@@ -67,7 +78,7 @@ export function openTeamChatRegistry(file){
    if(db.prepare('SELECT 1 FROM chat_projects WHERE provider_project_id=?').get(providerProject.id))
     throw Error('team_chat_project_already_registered');
    db.prepare('INSERT INTO chat_projects(project_key,alias,provider_project_id,provider_project_name,title_prefix) VALUES(?,?,?,?,?)')
-    .run(projectKey,'p-'+randomUUID().replaceAll('-','').slice(0,18),providerProject.id,providerProject.name,projectKey);
+    .run(projectKey,'p-'+randomUUID().replaceAll('-','').slice(0,18),providerProject.id,providerProject.name,managed.shortCode??projectKey);
    return userProject(projectKey);
   });},
   registerProject({projectKey,alias,providerProjectId,providerProjectName=null,projectName}){

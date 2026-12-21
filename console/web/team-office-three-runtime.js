@@ -1,0 +1,116 @@
+import {advanceOfficeWalk} from './team-office-walking.js';
+import {createOfficeLeisureDirector} from './team-office-leisure.js';
+import {bindOfficeOrbit,officeMeetingPlan} from './team-office-life.js';
+import * as T from './three.module.min.js';
+import {createOfficeWorld} from './team-office-three-world.js';
+
+const sleepBand=(v,a,b)=>Math.max(a,Math.min(b,v));
+export function createThreeOffice({stage,onMember,onStereo,onFallback,onRedraw=()=>{}}){
+ const canvas=document.createElement('canvas');canvas.className='office-three-canvas';canvas.setAttribute('aria-label','三维办公室。点击员工打开工作聊天；也可使用员工索引。');canvas.tabIndex=0;
+ const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'low-power'});
+ renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
+ const world=createOfficeWorld(T),camera=new T.OrthographicCamera(-1,1,1,-1,.1,180),ray=new T.Raycaster(),pointer=new T.Vector2();
+ let model=null,key='',idleProject=null,width=0,height=0,disabled=false,disposed=false;
+ const leisure=createOfficeLeisureDirector();
+ const orbit=bindOfficeOrbit(canvas,onRedraw);
+ const resize=()=>{
+  const w=Math.floor(stage.clientWidth),h=Math.floor(stage.clientHeight);
+  if(w<1||h<1)return false;
+  if(w!==width||h!==height){width=w;height=h;renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.6));renderer.setSize(w,h,false);}
+  canvas.dataset.officeSkyAspect=String(model.sky.resize(w,h));
+  const aspect=w/h,span=Math.max((model.L.w+model.L.depth)/2+1, (model.L.w+model.L.depth)*.73/aspect);
+  const {zoom,azimuth,elevation,panX,panZ}=orbit.read(),R=Math.hypot(16,17,19);
+  camera.left=-span*aspect/(2*zoom);camera.right=-camera.left;camera.top=span/(2*zoom);camera.bottom=-camera.top;
+  const x=R*Math.cos(elevation)*Math.sin(azimuth),z=R*Math.cos(elevation)*Math.cos(azimuth);
+  camera.position.set(panX+x,R*Math.sin(elevation),panZ+z);camera.lookAt(panX,.4,panZ);camera.updateProjectionMatrix();camera.updateMatrixWorld();
+  model.walls.left.visible=x>-.8;model.walls.rear.visible=z>-.8;
+  canvas.dataset.officeCamera=[azimuth,elevation,panX,panZ,zoom].map(x=>x.toFixed(3)).join(',');
+  return true;
+ };
+ const hand=(evt)=>{
+  if(disabled||!model)return null;const r=canvas.getBoundingClientRect();if(!r.width||!r.height)return null;
+  pointer.set((evt.clientX-r.left)*2/r.width-1,1-(evt.clientY-r.top)*2/r.height);
+  ray.setFromCamera(pointer,camera);
+  return ray.intersectObjects([...model.actors.values()].map(a=>a.marker).concat(model.stereo),false).map(x=>x.object.userData).find(x=>x.employeeId||x.officeStereo)??null;
+ };
+ canvas.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')canvas.style.cursor=hand(e)?'pointer':'default';});
+ canvas.addEventListener('click',e=>{if(orbit.suppressClick(e))return;const hit=hand(e);if(hit?.officeStereo)onStereo?.();else if(hit?.employeeId)onMember(hit.employeeId);});
+ canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();if(!disposed){disabled=true;onFallback();}});
+
+ return {
+  render({staff,pairs,theme,now,fixed,projectKey,music=false,rain=null}){
+   if(disabled)return null;
+   const signature=JSON.stringify([projectKey,theme,staff.map(m=>[m.id,m.role,m.persona,m.onboarded,m.state==='unbound'||m.state==='handoff_pending'||m.state==='replacement_pending'])]);
+   if(signature!==key){model?.dispose();model=world.build(staff,theme);key=signature;}
+   if(!resize())return null;
+   if(idleProject!==projectKey){idleProject=projectKey;leisure.reset();}
+   leisure.prune(new Set(staff.map(m=>m.id)),now);
+   const around=officeMeetingPlan(pairs,model.L.meeting,new Set([...model.actors].filter(([,a])=>!a.reception).map(([id])=>id)));
+   let keep=false,meetingActors=0,walkingActors=0;
+   for(const m of staff){
+    const a=model.actors.get(m.id);if(!a)continue;
+    const idle=m.state==='idle'&&!a.reception&&!around.has(m.id)&&!fixed;
+    const leisureGoal=leisure.sample(m,{now,L:model.L,home:a.home,position:a.shell.position,enabled:idle,meetingActive:around.size>0});
+    const goal=a.reception?{...a.home,face:.35,c:'reception'}:
+     around.get(m.id)??leisureGoal;
+    const move=a.last=advanceOfficeWalk(a.last,a.shell.position,goal,now,model.L,{fixed,heading:a.shell.rotation.y});
+    a.shell.position.x=move.x;a.shell.position.z=move.z;a.shadow.position.x=move.x;a.shadow.position.z=move.z;
+    a.shell.rotation.y=move.heading+(idle&&!fixed&&!move.active ? .14*Math.sin(now/1400+a.seed):0);
+    const talk=goal.c==='meet',work=m.state==='working'&&goal.c==='desk',rest=goal.behavior==='rest';
+    const useCup=!move.active&&!fixed&&['drink','snack'].includes(goal.behavior);
+    const usePhone=!move.active&&!fixed&&goal.behavior==='phone';
+    a.shell.rotation.x=!move.active&&goal.behavior==='sleep'?-.17:0;
+    a.phone.visible=usePhone;
+    a.shell.position.y=move.y+(move.walking ? .011*Math.abs(Math.sin(move.phase)):0);
+    if(move.walking)walkingActors++;
+    a.shell.scale.setScalar(['unbound','unknown','uncertain'].includes(m.state) ? .93:1);
+    for(let i=0;i<2;i++){
+     const stride=fixed?0:Math.sin((move.walking?move.phase:now/125)+a.seed+(i===0?0:Math.PI));
+     a.legs[i].rotation.x=move.walking?stride*.49:0;
+     a.arms[i].rotation.x=move.walking ? -stride*.45 : work ? -.5+stride*.20 : talk&&!fixed ? stride*.17 : (useCup||usePhone)&&i===1 ? -.96+stride*.15:0;
+    }
+    a.cup.visible=useCup;
+    const peer=talk?model.actors.get(goal.peer):null,peerGoal=peer&&around.get(goal.peer);
+    const peerReady=peerGoal&&Math.hypot(peer.shell.position.x-peerGoal.x,peer.shell.position.z-peerGoal.z)<.09;
+    a.bubble.visible=Boolean(talk&&!move.active&&peerReady&&!peer.last?.active);
+    const toolAge=Date.now()-(m.toolAt??0);
+    a.toolBadge.visible=!a.reception&&!a.bubble.visible&&toolAge>=0&&toolAge<16000;
+    const moodWindow=Math.floor((now+a.seed*9000)/9500),chance=Math.sin(moodWindow*242.33+a.seed*901.47)*18437.49;
+    const roll=chance-Math.floor(chance);
+    const mood=music&&idle&&!move.active&&!a.toolBadge.visible&&!a.bubble.visible?(roll<.13?'sing':roll<.30?'happy':null):null;
+    if(mood==='sing')a.shell.rotation.x=.025*Math.sin(now/165+a.seed*10);
+    a.setLeisure(!mood&&!move.active&&idle&&!a.toolBadge.visible&&!a.bubble.visible?goal.activity:null);
+    a.setMood(mood);
+    if(a.bubble.visible)meetingActors++;
+    keep ||= a.toolBadge.visible;
+    keep ||= !fixed&&(idle||work||talk||move.active);
+   }
+   canvas.dataset.officeDeskSlots=String(model.L.desks.length);
+   canvas.dataset.officeReceptionActors=String(model.L.reception.length);
+   canvas.dataset.officeMeetingActors=String(meetingActors);
+   canvas.dataset.officeWalkingActors=String(walkingActors);
+   const catGuests=[];
+   if(!fixed)for(const m of staff){
+    const actor=model.actors.get(m.id);
+    if(m.state==='idle'&&m.onboarded&&!around.has(m.id)&&actor&&!actor.last?.active)
+     catGuests.push({id:m.id,x:actor.shell.position.x,z:actor.shell.position.z});
+   }
+   const cat=model.cat(now,fixed,catGuests);
+   if(cat.visitor){const a=model.actors.get(cat.visitor);if(a&&!a.last?.active){
+    a.shell.rotation.y=Math.atan2(cat.x-a.shell.position.x,cat.z-a.shell.position.z);
+    a.arms[1].rotation.x=-.46+.12*Math.sin(now/160);
+   }}
+   keep ||= !fixed;
+   canvas.dataset.officeCat=cat.mode;
+   canvas.dataset.officeSpotlights=String(model.spotlights);
+   canvas.dataset.officeSkyRain=String(model.sky.paintWeather(rain));
+   canvas.dataset.officeRainWindows=String(model.walls.rainWindows);
+   renderer.render(model.scene,camera);
+   canvas.dataset.officeGeometry=String(renderer.info.render.triangles);canvas.dataset.officeTheme=theme;
+   if(!canvas.isConnected){stage.prepend(canvas);stage.dataset.officeRenderer='three';}
+   return {animated:keep};
+  },
+  zoomBy(change){orbit.zoomBy(change);},resetView(){orbit.reset();},
+  dispose(){if(disposed)return;disposed=true;disabled=true;model?.dispose();world.dispose();renderer.dispose();canvas.remove();delete stage.dataset.officeRenderer;}
+ };
+}

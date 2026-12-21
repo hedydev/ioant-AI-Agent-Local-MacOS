@@ -1,3 +1,4 @@
+import {validProjectShortCode} from './web/team-project-code.js';
 import {isAbsolute} from 'node:path';
 import {createTeamLocalGit,validTeamCheckoutId,parseProjectSetupRemote} from './team-local-git.mjs';
 export {parseProjectSetupRemote};
@@ -8,8 +9,9 @@ const repoId=/^[a-z0-9_-]{1,39}\/[a-z0-9_.-]{1,100}$/i;
 const workspace=/^[a-zA-Z0-9_-]{1,128}$/;
 
 export function validateProjectSetupInput(input){
- const {projectKey,label,repository=null,providerProjectId=null,checkoutId=null,checkoutMode='existing',chatMode=null,parentProjectKey=null}=input??{};
+ const {projectKey,label,repository=null,providerProjectId=null,checkoutId=null,checkoutMode='existing',chatMode=null,parentProjectKey=null,shortCode=null}=input??{};
  const wantedChat=chatMode??(providerProjectId?'existing':'none');
+ if(shortCode!==null&&!validProjectShortCode(shortCode))throw Error('invalid_project_short_code');
  if(!slug.test(projectKey??'')||typeof label!=='string'||!label.trim()||label.trim().length>80||
     /[\p{Cc}\p{Cf}]/u.test(label)||!['create','existing'].includes(checkoutMode)||checkoutMode==='existing'&&!checkoutId&&!repository||
     checkoutMode==='create'&&(repository!==null||checkoutId!==null&&checkoutId!==projectKey)||checkoutId!==null&&!validTeamCheckoutId(checkoutId)||
@@ -17,7 +19,7 @@ export function validateProjectSetupInput(input){
     !['create','existing','none'].includes(wantedChat)||(wantedChat==='existing')!==!!providerProjectId||
     parentProjectKey!==null&&(!workspace.test(parentProjectKey)||parentProjectKey===projectKey))
   throw Error('invalid_new_team_project');
- return {projectKey,label:label.trim(),repository,providerProjectId,checkoutId:checkoutMode==='create'?projectKey:checkoutId,checkoutMode,chatMode:wantedChat,parentProjectKey};
+ return {projectKey,label:label.trim(),repository,providerProjectId,checkoutId:checkoutMode==='create'?projectKey:checkoutId,checkoutMode,chatMode:wantedChat,parentProjectKey,...(shortCode===null?{}:{shortCode})};
 }
 export async function discoverTeamCheckoutOptions(root){
  const rows=await (await createTeamLocalGit(root)).list();

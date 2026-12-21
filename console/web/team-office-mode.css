@@ -1,0 +1,108 @@
+.office-mode-switch{display:inline-flex;gap:4px;border:1px solid var(--border,#d9e1ed);padding:3px;border-radius:10px;margin:0 0 7px;flex-wrap:wrap}
+.office-mode-switch button{padding:6px 10px;min-height:37px;margin:0}
+.office-mode-switch button[aria-pressed=true]{background:#334a70;color:#fff;border-color:#334a70}
+.team-office[hidden],.office-overview-details[hidden],.team-office [hidden]{display:none!important}
+.team-office{min-width:0;display:grid;gap:8px;margin-top:6px}
+.team-office p{margin:0;font-size:.84rem}
+.team-office canvas{display:block;width:100%;max-width:100%;height:auto;border-radius:12px;background:#18263d}
+.team-office footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.team-office details{min-width:0;margin:0;padding:4px 0;border:0}
+.team-office [data-office-directory]{display:flex;flex-wrap:wrap;gap:6px;padding:8px 0}
+.team-office [data-office-directory] button{min-height:40px;max-width:100%;white-space:normal;text-align:left}
+.team-office [data-office-page]{display:flex;align-items:center;gap:8px}
+@media(max-width:600px){.office-mode-switch button{min-height:44px}.team-office canvas{border-radius:8px}}
+
+/* Office is a viewport, not a card in the project overview. */
+.autonomous[data-console-view=office]{height:var(--team-visible-height,100dvh);min-height:0;overflow:hidden}
+.autonomous[data-console-view=office] .workspace{height:100%;min-height:0;display:flex;flex-direction:column}
+.autonomous[data-console-view=office] .workspace>main{flex:1 1 auto;display:flex;flex-direction:column;position:relative;inline-size:100%;max-inline-size:none;min-height:0;margin:0;padding:0;overflow:hidden}
+.autonomous[data-console-view=office] .pagehead,.autonomous[data-console-view=office] #projectActionNotice{display:none}
+.autonomous[data-console-view=office] #status:not([data-state=error]){display:none}
+.autonomous[data-console-view=office] .office-workspace:not([hidden]){display:block;position:relative;flex:1 1 auto;min-height:0;margin:0;padding:0;border:0;overflow:hidden}
+.office-stage{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;background:#18263d}
+body[data-theme=light] .office-stage{background:#101922}
+.office-stage canvas{border-radius:0}
+.office-hud{position:absolute;inset:10px 12px auto;display:flex;justify-content:space-between;align-items:start;gap:8px;pointer-events:none}
+.office-hud>*{pointer-events:auto}
+.office-hud-panel,.office-task-board,.office-access{background:var(--panel,#182238);color:var(--text,inherit);border:1px solid var(--line,#41516c);border-radius:10px;padding:8px 10px;box-shadow:0 4px 16px #1118}
+.office-hud-panel p{font-size:.74rem;max-inline-size:24ch;line-height:1.35}
+.office-task-board{position:absolute;left:12px;top:76px;width:min(14rem,40%);font-size:.81rem}
+.office-task-board p{overflow-wrap:anywhere;margin:4px 0}
+.office-task-board a{display:inline-block;margin-top:4px}
+.office-access{position:absolute;bottom:12px;left:12px;max-width:min(27rem,calc(100% - 24px));max-height:33%;overflow:auto;font-size:.81rem}
+.office-chat-drawer:not([hidden]){position:absolute;inset:0 0 0 auto;z-index:5;width:min(440px,100%);display:flex;flex-direction:column;background:var(--panel,#182238);border-inline-start:1px solid var(--line,#41516c);box-shadow:-12px 0 36px #0005;min-width:0}
+.office-drawer-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;font-size:.81rem;border-bottom:1px solid var(--line,#41516c)}
+.office-drawer-head button{min-height:36px}
+.autonomous .office-chat-drawer #officeChatMount{display:flex;flex:1 1 0;min-height:0;min-width:0;padding:0;overflow:hidden}
+.autonomous .office-chat-drawer #workDirectThread:not([hidden]){display:flex;flex-direction:column;flex:1 1 auto;min-height:0;min-width:0;padding:8px;overflow:hidden}
+.office-chat-drawer .im-scroll{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain}
+.office-chat-drawer :is(.im-composer,.chat-thread-heading){flex:0 0 auto}
+.office-chat-drawer :is(.im-composer textarea,input){font-size:16px}
+.office-chat-drawer #workChatBack{display:none}
+@media(max-width:700px){
+ .autonomous[data-console-view=office] .workspace>main{padding-bottom:calc(51px + env(safe-area-inset-bottom))}
+ .office-hud{inset:6px 7px auto}
+ .office-hud-panel,.office-task-board,.office-access{padding:5px 7px}
+ .office-task-board{left:7px;top:auto;bottom:58px;width:min(13rem,60%)}
+ .office-access{bottom:8px;left:7px}
+ .office-chat-drawer:not([hidden]){inset:auto 0 0;width:100%;height:84%;border-radius:16px 16px 0 0;border:1px solid var(--line,#41516c)}
+ .autonomous[data-console-view=office][data-office-chat=true] .workspace>main,
+ .autonomous[data-console-view=office][data-office-chat=true] .office-chat-drawer{padding-bottom:env(safe-area-inset-bottom);box-sizing:border-box}
+ .autonomous[data-console-view=office][data-office-chat=true] #mobileTeamNav{display:none}
+ .office-drawer-head button{min-height:44px}
+}
+.office-stage .office-three-canvas{position:absolute;inset:0;display:block;width:100%;height:100%;outline-offset:-2px}
+.office-workspace .office-hud-panel{padding:6px 9px;box-shadow:none}
+.office-workspace .office-hud-panel p{max-inline-size:30ch}
+.office-workspace .office-task-board{inset:auto 12px 12px auto;max-height:25vh;overflow:auto}
+.office-zoom{position:absolute;right:12px;top:48px;display:flex;gap:5px}
+.office-zoom button{min-width:36px;min-height:36px;margin:0}
+#officeTaskDialog{width:min(640px,calc(100vw - 20px));max-height:calc(100dvh - 24px);overflow:auto}
+#officeTaskDialog [data-office-task-row]{display:block;text-align:start;width:100%;margin:3px 0}
+#officeTaskDialog [data-office-task-description]{overflow-wrap:anywhere;white-space:pre-wrap}
+@media(max-width:700px){
+ .office-workspace .office-task-board{right:7px;bottom:8px;width:min(13rem,64%)}
+ .office-zoom{right:7px;top:47px}.office-zoom button{min-width:42px;min-height:42px}
+ .office-workspace .office-hud-panel{font-size:.8rem}.office-workspace .office-hud-panel p{max-inline-size:24ch}
+}
+
+.office-stage .office-three-canvas{touch-action:none;user-select:none;cursor:grab}
+.office-stage .office-three-canvas:active{cursor:grabbing}
+.office-zoom [data-office-center]{font-size:1.05rem}
+@media(max-width:700px){.office-zoom{gap:3px}.office-zoom button{min-width:36px}.office-hud-panel p{max-width:22ch;}}
+
+/* Compact tools stay off the room; dialogs use the app-wide chrome. */
+.office-tool-dock{position:absolute;inset:auto 12px 12px auto;display:flex;align-items:center;gap:4px;padding:5px;border:1px solid var(--line,#41516c);border-radius:14px;background:var(--panel,#182238);box-shadow:0 8px 22px #0005;z-index:2}
+.office-tool-dock button{position:relative;display:grid;place-items:center;inline-size:44px;block-size:44px;min-inline-size:44px;padding:0;margin:0;border-radius:9px}
+.office-tool-badge{position:absolute;top:1px;right:0;padding:0 3px;border-radius:999px;min-inline-size:14px;line-height:14px;font-size:10px;font-weight:700;background:#6b3bbf;color:white;text-align:center;pointer-events:none}
+.office-tool-badge[data-empty=true]{background:transparent;color:inherit;opacity:.65}
+.office-zoom{top:12px}
+.office-dock-dialog{width:min(440px,calc(100vw - 20px));max-height:calc(100dvh - 24px);overflow:auto}
+.office-directory-list{display:grid;gap:6px}
+.office-directory-list button{margin:0;text-align:start;white-space:normal}
+body[data-office-chat=true] .office-tool-dock{visibility:hidden}
+@media(max-width:700px){
+ .office-tool-dock{right:8px;bottom:max(8px,env(safe-area-inset-bottom));gap:3px;padding:4px}
+ .office-zoom{top:8px}
+}
+
+.office-scene-title{position:absolute;z-index:1;inset:12px auto auto 12px;margin:0;padding:7px 11px;border-radius:9px;background:rgba(7,12,20,.74);color:#fff;font-size:.83rem;font-weight:650;line-height:1.2;pointer-events:none}
+@media(max-width:700px){.office-scene-title{top:8px;left:8px}}
+
+.office-ambient-controls{position:absolute;right:62px;top:12px;z-index:2;display:flex;gap:4px}
+.office-ambient-controls button{display:grid;place-items:center;min-width:44px;min-height:44px;margin:0;padding:0}
+.office-ambient-controls button[hidden]{display:none}.office-ambient-controls button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+#officeStereoDialog{width:min(510px,calc(100vw - 20px));max-height:calc(100dvh - 24px);overflow:auto}
+.office-stereo-controls{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
+.office-stereo-controls button,.office-stereo-tracks button{min-height:44px;margin:0}
+.office-stereo-tracks{list-style:none;padding:0;display:grid;gap:6px}
+.office-stereo-tracks li{display:flex;gap:8px;min-width:0}
+.office-stereo-tracks li>button:first-child{flex:1;overflow-wrap:anywhere;text-align:start}
+#officeStereoDialog button[aria-pressed=true]{border-color:var(--accent);background:var(--tint)}
+@media(max-width:700px){.office-ambient-controls{right:54px;top:8px}}
+
+#officeRenderNotice:not([hidden]){position:absolute;z-index:2;left:12px;bottom:14px;max-inline-size:calc(100% - 220px);padding:6px 9px;border-radius:8px;background:rgba(7,12,20,.83);color:#fff;margin:0;font-size:.75rem;pointer-events:none}
+@media(max-width:520px){#officeRenderNotice:not([hidden]){left:8px;bottom:68px;max-inline-size:calc(100% - 16px)}}
+.autonomous[data-console-view=office] #notice:not([hidden]){margin:12px}
+/* The rain canvas is a texture source, never a foreground overlay. */
+.team-office .office-stage canvas.office-weather-canvas{background:transparent;border-radius:0;visibility:hidden}

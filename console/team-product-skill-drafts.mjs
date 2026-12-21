@@ -33,3 +33,8 @@ export function approveClassicProductSkills(registry,projectKey){
  const approved=registry.approvePinnedDrafts(projectKey,selected.map(id=>({id,version:productDraftVersion,digest:manifest[id]})));
  return {...approved,selected,items:inspectProductSkillDrafts(registry,projectKey)};
 }
+
+export function productSkillSource({id,version,digest}={}){
+ return version===productDraftVersion&&Object.hasOwn(manifest,id)&&manifest[id]===digest
+  ?{type:'pinned-product-draft',path:'skills/'+id+'/SKILL.md',revision:version}:null;
+}

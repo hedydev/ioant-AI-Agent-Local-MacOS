@@ -23,6 +23,18 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
     throw Error('operator_access_denied');
    return action==='projectSetupOptions'?service.projectSetupOptions():service.createStandaloneProject(request.project);
   }
+  if(action==='providerConnectionStatus'){
+   if(Object.keys(request).some(k=>k!=='action'))throw Error('invalid_operator_action');
+   const projects=await service.listProjects();
+   // The global diagnostic card is explicitly using the Lab binding when
+   // present and authorized, rather than reporting another project's session.
+   const ordered=[...projects].sort((a,b)=>Number(b.projectKey==='ai-team-lab')-Number(a.projectKey==='ai-team-lab'));
+   for(const project of ordered){
+    if(await authorize(principal,{projectKey:project.projectKey,action:'chatdockStatus'})===true)
+     return service.chatdockStatus(project.projectKey);
+   }
+   throw Error('operator_access_denied');
+  }
   if(action==='dashboard'){
    if(Object.keys(request).some(k=>k!=='action'))throw Error('invalid_operator_action');
    const projects=await service.listProjects();const rows=[];
@@ -31,9 +43,37 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
    return {projects:rows,projectSetupEnabled:typeof authorizeProjectSetup==='function'&&await authorizeProjectSetup(principal)===true,observedAt:Date.now()};
   }
   if(typeof projectKey!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(projectKey))throw new Error('invalid_project');
-  const fields={sendOwnerLeadProposal:['id','expectedRevision'],reconcileOwnerLeadProposal:['id','expectedRevision','operationId'],answerOwnerLeadClarification:['id','expectedRevision','body'],listProductSkillDrafts:[],importProductSkillDrafts:[],beginAutonomousDelivery:['id','requestRevision','version','phaseId','targetId','baseCommit','confirm'],readAutonomousDelivery:['id'],stageFinalizedTaskPlan:['id','requestRevision','version'],releaseFinalizedTaskPlan:['id','requestRevision','version','confirm','phaseId'],inspectTaskCheckpoint:['id','expectedRevision','reason','priorCommit'],sendLeadPlanFinalization:['id','requestRevision','version'],reconcileLeadPlanFinalization:['id','requestRevision','version','operationId'],sendLeadPlanDraft:['id','requestRevision','expectedVersion'],reconcileLeadPlanDraft:['id','requestRevision','operationId','expectedVersion'],sendPlanInvitation:['id','requestRevision','version','memberId'],reconcilePlanInvitation:['id','requestRevision','version','memberId','invitationId'],listPlanRooms:[],readPlanRoom:['id','requestRevision'],postPlanRoom:['id','requestRevision','version','messageId','body'],decideProductReport:['id','expectedRevision','approve'],reconcileLeaderResponse:['id','receipt'],activateProductRequest:['id','expectedRevision'],submitProductRequest:['body'],decideProductRequest:['id','expectedRevision','approve'],chatdockStatus:[],listChatDockProfiles:[],inspectEmployeeChat:['chatId','accountId'],getChatProject:[],registerChatProject:['project'],prepareEmployeeChat:['memberId','url','expectedGeneration'],standaloneChatProjectOptions:[],linkStandaloneChatProject:['providerProjectId'],provisionStandaloneChatProject:[],listEmployeeChats:[],listEmployeeChatCreations:[],reconcileEmployeeChatCreation:['requestId'],prepareCreatedEmployeeChat:['requestId'],provisionApprovedStaffing:['id'],decideStaffing:['id','approve'],reconcileResponse:['id','receipt'],reconcileMessageResponse:['id','receipt'],setDirectSuperior:['subordinate','superior'],addReportingRelationship:['relationship'],removeReportingRelationship:['relationship'],saveCapabilityGrant:['grant'],registerSkill:['id','version','content'],approveSkill:['id','version'],saveRoleProfile:['role','profile'],registerProjectType:['type'],registerRole:['role','label'],listBehavior:['before','category'],refreshEnrollmentIncidents:[],board:[],start:[],stop:[],tick:[],reconcile:['dispatchId','receipt'],recruitTeam:['templateId','revision','operationId','talentRevisions'],previewTeamRecruitment:['templateId','revision'],recruitTalent:['role','revision','name','provisionId'],advanceEmployeeChatEnrollment:['requestId'],createEmployeeChat:['memberId','expectedGeneration'],prepareEmployeeChatReplacement:['memberId','expectedGeneration'],initializeEmployeeChat:['memberId','chatId','expectedGeneration'],reconcileEmployeeInitialization:['memberId','generation'],retireMember:['memberId','expectedGeneration'],createMember:['name','role'],createTask:['task'],bindMember:['memberId','sessionKey','expectedGeneration']};
+  const fields={readEmployeeBindingHealth:[],openclawExecutionStatus:[],bootstrapManagedLeader:[],registerScreenshotEvidence:['taskId','taskRevision','messageId','fileName'],prepareScreenshotReview:['artifactId'],decideScreenshotReview:['artifactId','reviewId','expectedDigest','decision'],stageSignedChatHandoff:['memberId','expectedGeneration','expectedDigest','packageDigest','targetUrl','signoffId','confirm'],inspectChatHandoffSwitch:['memberId','expectedGeneration','expectedDigest','packageDigest','targetUrl','signoffId'],prepareChatHandoffSignoff:['memberId','expectedGeneration','expectedDigest','packageDigest','targetUrl'],verifyChatHandoffSignoff:['memberId','expectedGeneration','expectedDigest','packageDigest','targetUrl','signoffId'],readChatHandoffPackage:['memberId','expectedGeneration','expectedDigest'],confirmChatRecoveryReview:['memberId','expectedGeneration','expectedDigest'],sendOwnerWorkChatAttachments:['memberId','expectedGeneration','messageId','body','attachments'],listOwnerWorkChat:['memberId','expectedGeneration'],sendOwnerWorkChat:['memberId','expectedGeneration','messageId','body'],
+   reconcileOwnerWorkChat:['memberId','expectedGeneration','messageId'],promoteOwnerWorkChatToRequest:['memberId','expectedGeneration','messageId'],listProjectDocuments:[],readProjectDocument:['path','expectedCommit'],sendOwnerLeadProposal:['id','expectedRevision'],reconcileOwnerLeadProposal:['id','expectedRevision','operationId'],answerOwnerLeadClarification:['id','expectedRevision','body'],listProductSkillDrafts:[],importProductSkillDrafts:[],beginAutonomousDelivery:['id','requestRevision','version','phaseId','targetId','baseCommit','confirm'],readAutonomousDelivery:['id'],stageFinalizedTaskPlan:['id','requestRevision','version'],releaseFinalizedTaskPlan:['id','requestRevision','version','confirm','phaseId'],inspectTaskCheckpoint:['id','expectedRevision','reason','priorCommit'],sendLeadPlanFinalization:['id','requestRevision','version'],reconcileLeadPlanFinalization:['id','requestRevision','version','operationId'],sendLeadPlanDraft:['id','requestRevision','expectedVersion'],reconcileLeadPlanDraft:['id','requestRevision','operationId','expectedVersion'],sendPlanInvitation:['id','requestRevision','version','memberId'],reconcilePlanInvitation:['id','requestRevision','version','memberId','invitationId'],listPlanRooms:[],readPlanRoom:['id','requestRevision'],postPlanRoom:['id','requestRevision','version','messageId','body'],decideProductReport:['id','expectedRevision','approve'],reconcileLeaderResponse:['id','receipt'],activateProductRequest:['id','expectedRevision'],submitProductRequest:['body'],decideProductRequest:['id','expectedRevision','approve'],chatdockStatus:[],listChatDockProfiles:[],inspectEmployeeChat:['chatId','accountId'],getChatProject:[],registerChatProject:['project'],prepareEmployeeChat:['memberId','url','expectedGeneration'],standaloneChatProjectOptions:[],linkStandaloneChatProject:['providerProjectId'],provisionStandaloneChatProject:[],listEmployeeChats:[],listEmployeeChatCreations:[],reconcileEmployeeChatCreation:['requestId'],prepareCreatedEmployeeChat:['requestId'],provisionApprovedStaffing:['id'],decideStaffing:['id','approve'],reconcileResponse:['id','receipt'],reconcileMessageResponse:['id','receipt'],setDirectSuperior:['subordinate','superior'],addReportingRelationship:['relationship'],removeReportingRelationship:['relationship'],saveCapabilityGrant:['grant'],readSkillVersion:['id','version'],registerSkill:['id','version','content'],approveSkill:['id','version'],saveRoleProfile:['role','profile'],saveRoleSkills:['role','expectedRevision','skillIds'],registerProjectType:['type'],registerRole:['role','label'],listBehavior:['before','category'],refreshEnrollmentIncidents:[],board:[],start:[],stop:[],tick:[],reconcile:['dispatchId','receipt'],recruitTeam:['templateId','revision','operationId','talentRevisions'],previewTeamRecruitment:['templateId','revision'],recruitTalent:['role','revision','name','provisionId'],advanceEmployeeChatEnrollment:['requestId'],createEmployeeChat:['memberId','expectedGeneration'],prepareEmployeeChatReplacement:['memberId','expectedGeneration'],initializeEmployeeChat:['memberId','chatId','expectedGeneration'],reconcileEmployeeInitialization:['memberId','generation'],retireMember:['memberId','expectedGeneration'],createMember:['name','role'],createTask:['task'],bindMember:['memberId','sessionKey','expectedGeneration']};
   if(!Object.hasOwn(fields,action)||Object.keys(request).some(k=>!['projectKey','action',...fields[action]].includes(k)))throw new Error('invalid_operator_action');
   if(await authorize(principal,{projectKey,action})!==true)throw new Error('operator_access_denied');
+  if(service.isArchivedValidationAction?.({projectKey,action,id:request.id}))throw new Error('validation_record_archived');
+
+  if(['prepareChatHandoffSignoff','verifyChatHandoffSignoff','inspectChatHandoffSwitch','stageSignedChatHandoff'].includes(action)){
+   if(principal?.kind!=='local-console'||!(/^[A-Za-z0-9_-]{1,128}$/.test(request.memberId??''))||
+    !Number.isSafeInteger(request.expectedGeneration)||request.expectedGeneration<1||
+    !(/^[a-f0-9]{64}$/.test(request.expectedDigest??''))||!(/^[a-f0-9]{64}$/.test(request.packageDigest??''))||
+    typeof request.targetUrl!=='string'||request.targetUrl.length>2048||
+    action!=='prepareChatHandoffSignoff'&&!(/^[a-f0-9-]{36}$/.test(request.signoffId??''))||action==='stageSignedChatHandoff'&&request.confirm!==true)throw Error('invalid_chat_handoff_signoff');
+   return service[action](projectKey,request);
+  }
+  if(['readChatHandoffPackage','confirmChatRecoveryReview'].includes(action)){
+   if(principal?.kind!=='local-console'||typeof request.memberId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(request.memberId)||
+    !Number.isSafeInteger(request.expectedGeneration)||!(/^[a-f0-9]{64}$/.test(request.expectedDigest??'')))throw Error('invalid_chat_recovery_review');
+   return service[action](projectKey,request);
+  }
+  if(action==='sendOwnerWorkChatAttachments'){
+   if(principal?.kind!=='local-console'||principal?.channel!=='owner-dm-attachments')throw Error('operator_access_denied');
+   return service.sendOwnerWorkChatAttachments(projectKey,{memberId:request.memberId,expectedGeneration:request.expectedGeneration,
+    messageId:request.messageId,body:request.body,attachments:request.attachments});
+  }
+  if(['listOwnerWorkChat','sendOwnerWorkChat','reconcileOwnerWorkChat','promoteOwnerWorkChatToRequest'].includes(action))
+   return service[action](projectKey,{memberId:request.memberId,expectedGeneration:request.expectedGeneration,messageId:request.messageId,body:request.body});
+  if(action==='listProjectDocuments')return service.listProjectDocuments(projectKey);
+  if(action==='readSkillVersion')return service.readSkillVersion(projectKey,{id:request.id,version:request.version});
+  if(action==='readProjectDocument')return service.readProjectDocument(projectKey,{path:request.path,expectedCommit:request.expectedCommit});
+
+  if(['prepareScreenshotReview','decideScreenshotReview','registerScreenshotEvidence'].includes(action)){const {action:_,projectKey:__,...args}=request;return service[action](projectKey,args,principal);}
   if(['sendOwnerLeadProposal','reconcileOwnerLeadProposal','answerOwnerLeadClarification'].includes(action))
    return service[action](projectKey,{id:request.id,expectedRevision:request.expectedRevision,operationId:request.operationId,body:request.body});
   if(action==='beginAutonomousDelivery')
@@ -56,13 +96,17 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
    version:request.version,messageId:request.messageId,body:request.body});
   if(action==='listBehavior')return service.listBehavior(projectKey,{before:request.before,category:request.category});
   if(action==='refreshEnrollmentIncidents')return service.refreshEnrollmentIncidents(projectKey);
+  if(action==='readEmployeeBindingHealth')return service.readEmployeeBindingHealth(projectKey);
   if(action==='board'){
    const b=await service.board(projectKey);
    const chats=typeof service.listEmployeeChats==='function'?await service.listEmployeeChats(projectKey):[];
    const mapping=typeof service.getChatProject==='function'?await service.getChatProject(projectKey):null;
    const providerId=mapping?.providerProjectId;
    const lead=b.members.find(m=>m.role==='lead'&&m.state!=='retired');
-   return {...b,projectChatBinding:mapping??null,members:b.members.map(member=>projectMemberEnrollment({member,chats,providerId,creations:b.chatCreations,
+   const controls=Object.fromEntries(await Promise.all(['start','stop','tick','saveCapabilityGrant','saveRoleProfile','registerSkill','approveSkill','setDirectSuperior'].map(async key=>[key,await authorize(principal,{projectKey,action:key})===true])));
+   const employeeScreenshotReviews=typeof service.listScreenshotReviews==='function'?await service.listScreenshotReviews(projectKey,principal):[];
+   const screenshotEvidenceRegistrationEnabled=typeof service.screenshotEvidenceRegistrationAvailable==='function'&&await service.screenshotEvidenceRegistrationAvailable(projectKey,principal);
+   return {...b,operatorControls:controls,screenshotEvidenceRegistrationEnabled,employeeScreenshotReviews,projectChatBinding:mapping??null,members:b.members.map(member=>projectMemberEnrollment({member,chats,providerId,creations:b.chatCreations,
     onboarding:b.onboarding,lanes:b.responseLanes,leadOwnerId:lead?.id})),workspaces:b.workspaces.map(({path,...w})=>w)};
   }
   if(action==='decideProductReport')return service.decideProductReport(projectKey,request.id,{expectedRevision:request.expectedRevision,approve:request.approve});
@@ -93,9 +137,12 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
   if(action==='listProductSkillDrafts'||action==='importProductSkillDrafts')return service[action](projectKey);
   if(action==='registerSkill')return service.registerSkill(projectKey,{id:request.id,version:request.version,content:request.content});
   if(action==='approveSkill')return service.approveSkill(projectKey,{id:request.id,version:request.version});
+  if(action==='saveRoleSkills')return service.saveRoleSkills(projectKey,{role:request.role,expectedRevision:request.expectedRevision,skillIds:request.skillIds});
   if(action==='saveRoleProfile')return service.saveRoleProfile(projectKey,request.role,request.profile);
   if(action==='registerProjectType')return service.registerProjectType(projectKey,request.type);
   if(action==='registerRole')return service.registerRole(projectKey,{role:request.role,label:request.label});
+  if(action==='openclawExecutionStatus')return service.openclawExecutionStatus(projectKey);
+  if(action==='bootstrapManagedLeader')return service.bootstrapManagedLeader(projectKey);
   if(action==='recruitTeam'){
    if(!talentCatalog||typeof authorizeTalent!=='function'||await authorizeTalent(principal,{action:'teamTemplates'})!==true)throw Error('operator_access_denied');
    for(const permission of ['recruitTalent','setDirectSuperior'])if(await authorize(principal,{projectKey,action:permission})!==true)throw Error('operator_access_denied');

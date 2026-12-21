@@ -1,5 +1,5 @@
-const readActions = new Set(['dashboard','projectSetupOptions','standaloneChatProjectOptions','board','talentCatalog','teamTemplates','listBehavior',
- 'listEmployeeChats','listProductSkillDrafts','chatdockStatus','listPlanRooms','readPlanRoom']);
+const readActions = new Set(['inspectChatHandoffSwitch','readChatHandoffPackage','dashboard','listOwnerWorkChat','readSkillVersion','listProjectDocuments','readProjectDocument','projectSetupOptions','standaloneChatProjectOptions','board','talentCatalog','teamTemplates','listBehavior',
+ 'listEmployeeChats','listProductSkillDrafts','chatdockStatus','providerConnectionStatus','listPlanRooms','readPlanRoom']);
 const validToken = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const authFailure = 'local_session_required';
 
@@ -16,10 +16,12 @@ export function createTeamSession({
   return refreshing;
  };
  async function send(payload, value) {
-  const response = await fetchImpl('/api/team/operator', {
+  const native=payload?.action==='sendOwnerWorkChatAttachments';
+  const {action,...body}=payload;
+  const response = await fetchImpl(native?'/api/team/owner-dm-attachments':'/api/team/operator', {
    method:'POST', mode:'same-origin', referrerPolicy:'same-origin', redirect:'error', cache:'no-store',
    headers:{'content-type':'application/json','x-console-token':value},
-   body:JSON.stringify(payload),
+   body:JSON.stringify(native?body:payload),
   });
   const data = await response.json();
   return {response,data};
@@ -55,3 +57,4 @@ export function bindTeamSession() {
   },
  });
 }
+

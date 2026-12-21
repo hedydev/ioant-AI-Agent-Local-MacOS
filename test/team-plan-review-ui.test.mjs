@@ -20,11 +20,12 @@ test('task board shows nested planning separately, with ownership and prerequisi
  renderTaskPlanReviews(root,{taskPlanReviews:[plan],productRequests:[{id:'r',body:'贪吃蛇'}],
   members:[{id:'a',name:'Dev A',generation:1},{id:'b',name:'Dev B',generation:2}]});
  const text=allText(root).join('\n');
- assert.match(text,/贪吃蛇 · 第 2 版 · 已定稿 · 未生成任务/);
+ assert.match(text,/贪吃蛇[\s\S]*第 2 版 · 已定稿 · 未生成任务/);
+ assert.equal(root.children[0].open,false);
  assert.match(text,/阶段：实现[\s\S]*子任务组：模块[\s\S]*规则 · Dev A · 已接受/);
  assert.match(text,/集成 · Dev B · 人员绑定已变更[\s\S]*依赖：规则/);
  renderTaskPlanReviews(root,{taskPlanReviews:[]});
- assert.equal(root.children.length,0);
+ assert.match(allText(root).join('\n'),/暂无已登记的分工方案/);
 });
 
 test('phase digest displays real evidence-backed counts and names the task that needs attention',t=>{

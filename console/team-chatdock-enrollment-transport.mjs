@@ -1,3 +1,4 @@
+import {parseEmployeePersonaReply,optionalPersonaAck,employeePersonaPrompt} from './team-employee-persona.mjs';
 import {inspectProviderJob,inspectProviderRuntime,verifyChatDockMembership} from './team-chatdock-verification.mjs';
 const id=s=>typeof s==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s);
 const safeConfig=p=>typeof p?.projectKey==='string'&&/^[a-z0-9_-]{1,100}$/i.test(p.projectKey)&&
@@ -12,7 +13,7 @@ export function onboardingMarkerMatches(reply,marker){
  return wrapped?.[1].trim()===marker;
 }
 
-export function createChatDockEnrollmentTransport({client,scopes,inspectionOnly=false,onInspection=()=>{},receiptRequestId=async s=>s.operationId}={}){
+export function createChatDockEnrollmentTransport({client,scopes,personaEnabled=process.env.OPENCLAW_EMPLOYEE_PERSONA_V1==='1',inspectionOnly=false,onInspection=()=>{},receiptRequestId=async s=>s.operationId}={}){
  if(typeof client?.jobByRequest!=='function'||typeof onInspection!=='function'||
   (!inspectionOnly&&(typeof client.createEnrollmentConversation!=='function'||typeof client.postEnrollmentMessage!=='function'))||
   !Array.isArray(scopes)||!scopes.length||!scopes.every(safeConfig))throw Error('chatdock_enrollment_not_configured');
@@ -82,7 +83,7 @@ export function createChatDockEnrollmentTransport({client,scopes,inspectionOnly=
     validatePacket(s);
     const config=await proof(s,stores);
     requireMatch(config&&await ready(config)===true&&eligiblePath(s,stores)===config,'chatdock_enrollment_send_denied');
-    const text='Employee onboarding only. No tools or external actions. Read this identity, operating guide and project context for the bound employee. Acknowledge receipt, not work completion. Reply exactly: '+marker(s)+'\nPacket: '+JSON.stringify(s.packet);
+    const text='Employee onboarding only. No tools or external actions. Read this identity, operating guide and project context for the bound employee. Acknowledge receipt, not work completion. '+(personaEnabled?employeePersonaPrompt()+'First line (copy exactly): ':'Reply exactly: ')+marker(s)+'\nPacket: '+JSON.stringify(s.packet);
     requireMatch(text.length<=22000,'chatdock_enrollment_packet_too_large');
     return client.postEnrollmentMessage({...config,conversationId:s.sessionKey,requestId:s.operationId,text});
    },
@@ -109,10 +110,11 @@ export function createChatDockEnrollmentTransport({client,scopes,inspectionOnly=
       ?'not_submitted':evidence.state==='busy'?'in_progress':evidence.state==='uncertain'?'submission_unknown':'completion_unverified');
      return null;
     }
-    if(!onboardingMarkerMatches(j.assistantText,marker(s))){report('acknowledgement_mismatch');return null;}
+    const persona=personaEnabled?parseEmployeePersonaReply(j.assistantText,marker(s)):null;
+    if(!onboardingMarkerMatches(j.assistantText,marker(s))&&!(personaEnabled&&optionalPersonaAck(j.assistantText,marker(s)))){report('acknowledgement_mismatch');return null;}
     if(eligiblePath(s,stores)!==config){report('scope_unverified');return null;}
     report('acknowledgement_verified');
-    return {...target(s),operationId:s.operationId,digest:s.digest,verified:true,completed:true,acknowledged:true};
+    return {...target(s),operationId:s.operationId,digest:s.digest,verified:true,completed:true,acknowledged:true,...(persona?{persona}:{})};
    }
   }
  };

@@ -1,11 +1,17 @@
+import {createEmployeeBindingHealth} from './team-employee-binding-health.mjs';
+import {createChatDockHandoffRevocation} from './team-chatdock-revocation.mjs';
+import {createValidationArchive} from './team-validation-archive.mjs';
+import {createOpenClawExecutionWatch} from './team-openclaw-execution-watch.mjs';
 import {createTeamAlProjectClient} from './team-al-project-client.mjs';
 import {createTeamProjectSetup} from './team-project-setup.mjs';
 import {inspectProviderRuntime,verifyChatDockMembership,inspectProviderActivity} from './team-chatdock-verification.mjs';
 import {createChatDockEnrollmentTransport} from './team-chatdock-enrollment-transport.mjs';
+import {createManagedTeamRoutes} from './team-managed-staffing-routes.mjs';
 import {createChatDockPlanReviewTransport} from './team-chatdock-plan-review-transport.mjs';
 import {createChatDockEmployeeDialogue} from './team-chatdock-employee-dialogue.mjs';
 import {createChatDockInitialTask} from './team-chatdock-initial-task.mjs';
 import {createChatDockClient} from './team-chatdock-client.mjs';
+import {createTeamLocalScreenshotPoster,createTeamLocalOwnerFilePoster} from './team-screenshot-local-bridge.mjs';
 import {createTeamRepositoryTargets} from './team-repository-target.mjs';
 import {createTeamPhaseBranch} from './team-phase-branch.mjs';
 import {readFileSync} from 'node:fs';
@@ -18,6 +24,12 @@ export async function createTeamConfiguration(){
  const projects=new Map(raw.projects.map(p=>[p.projectKey,p]));
  const managedProjects=new Map();
  const allowed=p=>projects.has(p)||managedProjects.has(p);
+ const pilot=raw.employeeScreenshotPilot;
+ const reviewEnabled=pilot?.enableReview===true;
+ if(reviewEnabled&&(!/^[A-Za-z0-9_-]{1,128}$/.test(pilot.projectKey??'')||(pilot.artifacts!==undefined&&!Array.isArray(pilot.artifacts))))throw Error('screenshot_pilot_configuration_invalid');
+ const screenshotReviewAllowed=p=>reviewEnabled&&p===pilot.projectKey&&allowed(p);
+ const screenshotOperatorActions=new Set(['prepareScreenshotReview','decideScreenshotReview','registerScreenshotEvidence']);
+ const transferEnabled=reviewEnabled&&pilot.enableTransfer===true;
  const checkouts=raw.projects.filter(p=>p.executionRepository!==undefined);
  const repositories=checkouts.length?createTeamRepositoryTargets({root:raw.approvedRepositoryRoot,
   targets:checkouts.map(p=>({...p.executionRepository,projectKey:p.projectKey}))}):null;
@@ -43,6 +55,9 @@ export async function createTeamConfiguration(){
  }):[];
  if(ownerEnabled&&(!token||!ownerScopes.length))throw Error('chatdock_owner_proposal_config_required');
  const ownerAllowed=p=>ownerScopes.some(s=>s.projectKey===p);
+ const ownerChatScopes=process.env.OPENCLAW_ENABLE_OWNER_WORK_CHAT==='1'?ownerScopes.filter(s=>s.projectKey==='ai-team-lab'):[];
+ const ownerChatAllowed=p=>ownerChatScopes.some(s=>s.projectKey===p);
+ const ownerChatActions=new Set(['listOwnerWorkChat','sendOwnerWorkChat','reconcileOwnerWorkChat','promoteOwnerWorkChatToRequest']);
  const reviewAndOwner=new Map(reviewScopes.map(s=>[s.projectKey,s]));
  for(const scope of ownerScopes){
   const old=reviewAndOwner.get(scope.projectKey);
@@ -63,25 +78,64 @@ export async function createTeamConfiguration(){
  }):[];
  if(initialTaskEnabled&&(!token||!initialTaskScopes.length))throw Error('chatdock_initial_task_config_required');
  const chatdock=token?createChatDockClient({token,baseUrl:process.env.OPENCLAW_CHATDOCK_URL??'http://127.0.0.1:38473',
-  ...(enable?{enrollmentWriteScopes:scopes}:{}),...(transportScopes.length?{planReviewWriteScopes:transportScopes}:{}),...(dialogueEnabled?{employeeDialogueWriteScopes:dialogueScopes}:{}),...(initialTaskEnabled?{initialTaskWriteScopes:initialTaskScopes}:{})}):null;
- const enrollment=enable?createChatDockEnrollmentTransport({client:chatdock,scopes}):null;
+  ...(ownerChatScopes.length?{ownerWorkChatWriteScopes:ownerChatScopes}:{}),...(enable?{enrollmentWriteScopes:scopes}:{}),...(transportScopes.length?{planReviewWriteScopes:transportScopes}:{}),...(dialogueEnabled?{employeeDialogueWriteScopes:dialogueScopes}:{}),...(initialTaskEnabled?{initialTaskWriteScopes:initialTaskScopes}:{})}):null;
+ const handoffScopes=process.env.OPENCLAW_ENABLE_OWNER_SIGNED_HANDOFF==='1'?ownerChatScopes.filter(s=>scopes.some(e=>
+  e.projectKey===s.projectKey&&e.accountId===s.accountId&&e.projectId===s.projectId)):[]; 
+ const handoffVerifier=handoffScopes.length?createChatDockHandoffRevocation({client:chatdock,scopes:handoffScopes}):null;
+ const legacyEnrollment=enable?createChatDockEnrollmentTransport({client:chatdock,scopes}):null;
  const planReviewTransport=transportScopes.length?createChatDockPlanReviewTransport({client:chatdock,scopes:transportScopes}):null;
  const dialogue=dialogueEnabled?createChatDockEmployeeDialogue({client:chatdock,scopes:dialogueScopes}):null;
  const setupRoot=process.env.OPENCLAW_TEAM_SETUP_ROOT,setupAccount=process.env.OPENCLAW_TEAM_SETUP_PROVIDER_ACCOUNT;
  const setup=setupRoot?createTeamProjectSetup({client:setupAccount?chatdock:null,root:setupRoot,accountId:setupAccount}):null;
  const alUrl=process.env.OPENCLAW_TEAM_AL_PROJECT_URL;
  const alProjects=alUrl&&setup?createTeamAlProjectClient({baseUrl:alUrl,token}):null;
- const managedReadActions=new Set(['board','listBehavior','listPlanRooms','readPlanRoom','chatdockStatus','listProductSkillDrafts',
+ const managedReadActions=new Set(['board','readEmployeeBindingHealth','readSkillVersion','listProjectDocuments','readProjectDocument','listBehavior','listPlanRooms','readPlanRoom','chatdockStatus','listProductSkillDrafts',
   'getChatProject','standaloneChatProjectOptions','linkStandaloneChatProject','provisionStandaloneChatProject','listEmployeeChats','listEmployeeChatCreations','submitProductRequest','decideProductRequest']);
+ const openclawExecutionWatch=process.env.OPENCLAW_TEAM_EXECUTION_WATCH==='1'?createOpenClawExecutionWatch({targets:()=>[
+  ...checkouts.map(x=>({projectKey:x.projectKey,path:x.executionRepository.path})),
+  ...[...managedProjects.values()].map(x=>({projectKey:x.projectKey,path:x.workingDirectory}))
+ ]}):null;
+ managedReadActions.add('openclawExecutionStatus');
  const initialTaskDelivery=initialTaskEnabled?createChatDockInitialTask({client:chatdock,scopes:initialTaskScopes}):null;
- const scopeFor=p=>scopes.find(s=>s.projectKey===p);
- const enrollmentActions=new Set(['createEmployeeChat','advanceEmployeeChatEnrollment','initializeEmployeeChat','reconcileEmployeeInitialization']);
+ const managedStaffing=p=>process.env.OPENCLAW_ENABLE_MANAGED_PROJECT_STAFFING==='1'&&managedProjects.has(p);
+ const baseUrl=process.env.OPENCLAW_CHATDOCK_URL??'http://127.0.0.1:38473';
+ const managedRoutes=createManagedTeamRoutes({managedProjects,accountId:setupAccount,staticScopes:[...scopes,...ownerChatScopes],
+  enabled:p=>managedStaffing(p)&&enable&&!!token&&!!setup,
+  verifyProject:id=>setup.verifyChatProject(id),
+  makeEnrollment:s=>createChatDockEnrollmentTransport({scopes:[s],client:createChatDockClient({token,baseUrl,enrollmentWriteScopes:[s]})}),
+  makeOwnerClient:s=>createChatDockClient({token,baseUrl,ownerWorkChatWriteScopes:[s]})});
+ const managedStaffingActions=new Set(['bootstrapManagedLeader','previewTeamRecruitment','recruitTeam','recruitTalent','setDirectSuperior']);
+ const enrollment=process.env.OPENCLAW_ENABLE_MANAGED_PROJECT_STAFFING==='1'?managedRoutes.enrollment(legacyEnrollment):legacyEnrollment;
+ const scopeFor=p=>scopes.find(s=>s.projectKey===p)??managedRoutes.scope(p);
+ const managedOwnerScope=p=>process.env.OPENCLAW_ENABLE_OWNER_WORK_CHAT==='1'?managedRoutes.scope(p):null;
+ const enrollmentActions=new Set(['createEmployeeChat','reconcileEmployeeChatCreation','advanceEmployeeChatEnrollment','initializeEmployeeChat','reconcileEmployeeInitialization']);
+ const bridgePath=process.env.OPENCLAW_SCREENSHOT_BRIDGE_CONFIG;
+ if(transferEnabled&&(!bridgePath||!token||!chatdock))throw Error('screenshot_local_bridge_not_configured');
+ const screenshotPoster=transferEnabled?createTeamLocalScreenshotPoster({configPath:bridgePath,baseUrl:process.env.OPENCLAW_CHATDOCK_URL,token}):null;
+ const ownerPoster=transferEnabled&&pilot.allowOwnerFiles===true?createTeamLocalOwnerFilePoster({configPath:bridgePath,baseUrl:process.env.OPENCLAW_CHATDOCK_URL,token}):null;
  const denied=async()=>{throw Error('alpha_execution_disabled');};
  return {dataRoot:join(root,'team-data'),workspaceRoot:join(root,'team-workspaces'),providers:new Map(),
   authorizeProjectSetup:async principal=>!!setup&&principal?.kind==='local-console',
   authorizeTalent:async principal=>principal?.kind==='local-console',
-  authorizeOperator:async(principal,{projectKey,action})=>principal?.kind==='local-console'&&allowed(projectKey)&&(!managedProjects.has(projectKey)||managedReadActions.has(action))&&(!enrollmentActions.has(action)||!!scopeFor(projectKey))&&(!['sendPlanInvitation','reconcilePlanInvitation','sendLeadPlanDraft','reconcileLeadPlanDraft','sendLeadPlanFinalization','reconcileLeadPlanFinalization'].includes(action)||reviewAllowed(projectKey))&&!['start','tick','bindMember','reconcile','reconcileResponse','reconcileMessageResponse'].includes(action),
-  adapters:{projectSetup:setup?{...setup,alProjects,workspaceLabel:p=>projects.get(p)?.label,register:r=>managedProjects.set(r.projectKey,r)}:null,...enrollment,...dialogue,preparePhaseBranch:repositories?createTeamPhaseBranch({targets:repositories}):null,initialTaskDelivery,planReviewTransport,creationClient:chatdock,listChatDockProfiles:async()=>{if(!chatdock)return [];const result=await chatdock.accounts();return (result.accounts??[]).filter(a=>a.authorized===true&&a.state==='ready'&&a.id===a.profileId).map(a=>({id:a.id,name:a.name}));},inspectEmployeeChat:async scope=>{if(!chatdock)return {verified:false,reason:'provider_not_configured',activity:'unknown'};try{const result=await verifyChatDockMembership(chatdock,scope);return {...result,activity:result.verified?inspectProviderActivity(await chatdock.activeJob(scope.accountId,scope.conversationId)):'unknown'};}catch{return {verified:false,reason:'provider_read_failed',activity:'unknown'};}},chatdockStatus:async()=>{if(!chatdock)return {configured:false,reachable:false};try{const runtime=inspectProviderRuntime(await chatdock.runtime());return {configured:true,reachable:true,...runtime};}catch{return {configured:true,reachable:false};}},policy:async p=>({authorized:allowed(p),allowPlanInvitations:reviewAllowed(p),allowOwnerLeadProposal:ownerAllowed(p),paused:true,requireV1Readiness:true,requireOnboarding:true,
+  authorizeOperator:async(principal,{projectKey,action})=>principal?.kind==='local-console'&&allowed(projectKey)&&(!ownerChatActions.has(action)||ownerChatAllowed(projectKey)||!!managedOwnerScope(projectKey)&&action!=='sendOwnerWorkChatAttachments')&&(!managedProjects.has(projectKey)||managedReadActions.has(action)||screenshotReviewAllowed(projectKey)&&screenshotOperatorActions.has(action)||managedStaffing(projectKey)&&(managedStaffingActions.has(action)||enrollmentActions.has(action)||ownerChatActions.has(action)))&&(!enrollmentActions.has(action)||!!scopeFor(projectKey))&&(!['sendPlanInvitation','reconcilePlanInvitation','sendLeadPlanDraft','reconcileLeadPlanDraft','sendLeadPlanFinalization','reconcileLeadPlanFinalization'].includes(action)||reviewAllowed(projectKey))&&!['start','tick','bindMember','reconcile','reconcileResponse','reconcileMessageResponse'].includes(action),
+  adapters:{openclawExecutionWatch,employeeBindingHealth:createEmployeeBindingHealth({client:chatdock,scopeFor}),...(handoffVerifier?{verifyEmployeeAccessRevoked:handoffVerifier}:{}),validationArchive:createValidationArchive(process.env.OPENCLAW_TEAM_VALIDATION_ARCHIVE),ownerWorkChat:(ownerChatScopes.length||process.env.OPENCLAW_ENABLE_MANAGED_PROJECT_STAFFING==='1'&&!!chatdock)?{client:managedRoutes.attachOwnerClient(ownerPoster?{...chatdock,postOwnerWorkChatAttachments:ownerPoster}:chatdock),scopes:ownerChatScopes,resolveScope:managedOwnerScope,...(ownerPoster?{allowAttachments:async s=>screenshotReviewAllowed(s.projectKey)}:{})}:null,inspectProjectDocumentsTarget:repositories?async p=>{
+   if(!checkouts.some(t=>t.projectKey===p))return null;
+   try{return await repositories.inspect(p);}catch{return {verified:false};}
+  }:null,projectSetup:setup?{...setup,alProjects,workspaceLabel:p=>projects.get(p)?.label,register:r=>managedProjects.set(r.projectKey,r)}:null,...enrollment,...dialogue,preparePhaseBranch:repositories?createTeamPhaseBranch({targets:repositories}):null,initialTaskDelivery,planReviewTransport,creationClient:chatdock,listChatDockProfiles:async()=>{if(!chatdock)return [];const result=await chatdock.accounts();return (result.accounts??[]).filter(a=>a.authorized===true&&a.state==='ready'&&a.id===a.profileId).map(a=>({id:a.id,name:a.name}));},inspectEmployeeChat:async scope=>{if(!chatdock)return {verified:false,reason:'provider_not_configured',activity:'unknown'};try{const result=await verifyChatDockMembership(chatdock,scope);return {...result,activity:result.verified?inspectProviderActivity(await chatdock.activeJob(scope.accountId,scope.conversationId)):'unknown'};}catch{return {verified:false,reason:'provider_read_failed',activity:'unknown'};}},chatdockStatus:async projectKey=>{
+   if(!chatdock)return {configured:false,reachable:false};
+   let runtime;try{runtime=inspectProviderRuntime(await chatdock.runtime());}catch{return {configured:true,reachable:false};}
+   if(!runtime.compatible)return {configured:true,reachable:true,...runtime,ready:false};
+   try{
+    const result=await chatdock.accounts();
+    if(!Array.isArray(result.accounts))throw Error('provider_accounts_unverified');
+    const ready=result.accounts.some(a=>a?.authorized===true&&a.state==='ready'&&a.id===a.profileId);
+    const scope=ownerChatScopes.find(p=>p.projectKey===projectKey);
+    let diagnostics=null;
+    if(scope&&result.accounts.some(a=>a?.profileId===scope.accountId))
+     diagnostics=await chatdock.diagnosticSummary(scope.accountId).catch(()=>null);
+    return {configured:true,reachable:true,...runtime,accountsChecked:true,ready:runtime.ready&&ready,diagnostics};
+   }catch{return {configured:true,reachable:true,...runtime,accountsChecked:false,ready:false};}
+  },employeeScreenshotTransport:screenshotPoster?{client:chatdock,postScopedAttachment:screenshotPoster,resolveArtifact:denied}:null,employeeScreenshotPilot:reviewEnabled?{projectKey:pilot.projectKey,artifacts:pilot.artifacts??[],allowQaScreenshotWithoutIndividualReview:pilot.allowQaScreenshotWithoutIndividualReview===true,authorizeOwner:async ({projectKey,principal})=>principal?.kind==='local-console'&&screenshotReviewAllowed(projectKey)}:null,policy:async p=>({authorized:allowed(p),allowEmployeeScreenshotTransfer:transferEnabled&&screenshotReviewAllowed(p),allowQaScreenshotWithoutIndividualReview:transferEnabled&&screenshotReviewAllowed(p)&&pilot.allowQaScreenshotWithoutIndividualReview===true,allowEmployeeScreenshotReview:screenshotReviewAllowed(p),allowPlanInvitations:reviewAllowed(p),allowOwnerLeadProposal:ownerAllowed(p),allowManagedProjectStaffing:managedStaffing(p),allowOwnerWorkChat:ownerChatAllowed(p)||!!managedOwnerScope(p),allowEmployeeChatReplacement:handoffScopes.some(s=>s.projectKey===p),paused:true,requireV1Readiness:true,requireOnboarding:true,
    ...(scopeFor(p)?{allowEmployeeChatCreation:true,allowEmployeeInitialization:true,employeeChatAccountId:scopeFor(p).accountId}:{})}),resolveSession:async()=>null,resolveRepository:repositories?.resolveRepository??denied,resolveBase:repositories?.resolveBase??denied,acquireLeases:denied,verifyLeases:async()=>false,buildContext:denied,health:async()=>[],verifyTaskEvidence:async()=>false,withSettlementLock:denied,verifyAcceptance:async()=>false,revokeTaskAccess:async()=>false},
   initialProjects:[...projects.values()]
  };

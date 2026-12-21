@@ -10,6 +10,8 @@ export function openTeamMembers(file,{hasRole=(_p,r)=>['lead','developer','revie
  try{if(!db.prepare('PRAGMA table_info(team_members)').all().some(c=>c.name==='dispatch_id'))db.exec('ALTER TABLE team_members ADD COLUMN dispatch_id TEXT');db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');db.close();throw e;}
  db.exec('CREATE TABLE IF NOT EXISTS team_member_releases(project_key TEXT NOT NULL,dispatch_id TEXT NOT NULL,member_id TEXT NOT NULL,task_id TEXT NOT NULL,generation INTEGER NOT NULL,PRIMARY KEY(project_key,dispatch_id))');
  db.exec('CREATE TABLE IF NOT EXISTS team_idle_replacements(project_key TEXT NOT NULL,member_id TEXT NOT NULL,generation INTEGER NOT NULL,PRIMARY KEY(project_key,member_id,generation))');
+ db.exec('CREATE TABLE IF NOT EXISTS team_signed_chat_replacements(project_key TEXT NOT NULL,member_id TEXT NOT NULL,source_generation INTEGER NOT NULL,signoff_id TEXT NOT NULL UNIQUE,source_chat TEXT NOT NULL,target_chat TEXT NOT NULL UNIQUE,package_digest TEXT NOT NULL,lease_id TEXT NOT NULL,staged_at INTEGER NOT NULL,PRIMARY KEY(project_key,member_id,source_generation))');
+ const signedStage=(p,id,g)=>db.prepare('SELECT * FROM team_signed_chat_replacements WHERE project_key=? AND member_id=? AND source_generation=?').get(p,id,g)??null;
  const hasIdleReplacement=(p,id,g)=>!!db.prepare('SELECT 1 FROM team_idle_replacements WHERE project_key=? AND member_id=? AND generation=?').get(p,id,g);
  const valid=s=>typeof s==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(s);
  const get=(project,id)=>{const row=db.prepare('SELECT * FROM team_members WHERE project_key=? AND id=?').get(project,id);if(!row)throw new Error('member_not_found');return row;};
@@ -82,6 +84,27 @@ export function openTeamMembers(file,{hasRole=(_p,r)=>['lead','developer','revie
    });
   },
   hasIdleReplacement,
+  signedStage,
+  stageSignedIdleReplacement(project,id,{expectedGeneration,oldChat,targetChat,signoffId,packageDigest,leaseId,oldAccessRevoked}){
+   if(![oldChat,targetChat,signoffId,leaseId].every(valid)||oldChat===targetChat||!(/^[a-f0-9]{64}$/.test(packageDigest??''))||
+    !Number.isSafeInteger(expectedGeneration)||expectedGeneration<1||expectedGeneration>Number.MAX_SAFE_INTEGER-2||oldAccessRevoked!==true)
+    throw Error('signed_chat_stage_invalid');
+   return tx(()=>{
+    const m=get(project,id),existing=signedStage(project,id,expectedGeneration);
+    if(existing){
+     if(existing.signoff_id!==signoffId||existing.source_chat!==oldChat||existing.target_chat!==targetChat||
+      existing.package_digest!==packageDigest||existing.lease_id!==leaseId)throw Error('signed_chat_stage_conflict');
+     return existing;
+    }
+    if(m.generation!==expectedGeneration||m.session_key!==oldChat||m.state!=='idle'||m.task_id!==null||m.dispatch_id!==null||
+     db.prepare('SELECT 1 FROM team_members WHERE session_key=?').get(targetChat))throw Error('signed_chat_stage_stale');
+    db.prepare('INSERT INTO team_signed_chat_replacements VALUES (?,?,?,?,?,?,?,?,?)')
+     .run(project,id,expectedGeneration,signoffId,oldChat,targetChat,packageDigest,leaseId,Date.now());
+    db.prepare('INSERT INTO team_idle_replacements VALUES (?,?,?)').run(project,id,expectedGeneration+1);
+    db.prepare("UPDATE team_members SET session_key=NULL,generation=generation+1,state='replacement_pending',updated_at=? WHERE project_key=? AND id=?").run(Date.now(),project,id);
+    return signedStage(project,id,expectedGeneration);
+   });
+  },
   prepareIdleReplacement(project,id,{expectedGeneration,oldAccessRevoked}){
    return tx(()=>{
     const row=get(project,id);
@@ -99,6 +122,8 @@ export function openTeamMembers(file,{hasRole=(_p,r)=>['lead','developer','revie
     const row=get(project,id);
     if(row.generation!==expectedGeneration||row.state!=='replacement_pending'||row.session_key!==null||row.task_id!==null||
      !hasIdleReplacement(project,id,expectedGeneration))throw Error('handoff_required');
+    const signed=signedStage(project,id,expectedGeneration-1);
+    if(signed&&signed.target_chat!==sessionKey)throw Error('signed_chat_target_changed');
     db.prepare("UPDATE team_members SET session_key=?,generation=generation+1,state='idle',updated_at=? WHERE project_key=? AND id=?").run(sessionKey,Date.now(),project,id);
     return get(project,id);
    });

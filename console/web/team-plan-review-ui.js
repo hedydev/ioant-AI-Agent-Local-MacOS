@@ -1,3 +1,4 @@
+import {displayRequestTitle} from './team-owner-inbox.js';
 import {formatPlanTotals,planExecutionLabels} from './team-plan-execution-ui.js';
 const decisionLabels={accept:'已接受',split:'建议拆分',blocked:'有阻塞',unavailable:'暂无档期'};
 const element=(type,text)=>{
@@ -9,21 +10,20 @@ const element=(type,text)=>{
 export function renderTaskPlanReviews(root,board,{activate}={}){
  const plans=board.taskPlanReviews??[];
  root.replaceChildren();
- if(!plans.length)return;
- root.append(element('h3','分阶段工作计划'));
+ if(!plans.length){root.append(element('p','暂无已登记的分工方案。'));return;}
  const members=new Map((board.members??[]).map(m=>[m.id,m]));
  const requests=new Map((board.productRequests??[]).map(r=>[r.id,r]));
  for(const plan of plans){
   const card=element('details');card.className='team-task-card';
-  card.open=plan.state==='finalized';
-  const heading=requests.get(plan.requestId)?.body?.trim().slice(0,90)??'已确认需求';
+  const finalized=plan.state==='finalized';card.open=false;
+  const heading=displayRequestTitle(requests.get(plan.requestId)?.body??'已确认需求');
   const tasks=(board.tasks??[]).filter(t=>t.productRequestId===plan.requestId&&t.approvedRevision===plan.requestRevision&&t.hierarchicalPlan?.version===plan.version);
   const staged=tasks.length>0,held=tasks.some(t=>t.executionHold===true);
   const view=(board.planExecution??[]).find(p=>p.requestId===plan.requestId&&p.requestRevision===plan.requestRevision&&p.version===plan.version);
   const actual=new Map(view?.items.map(n=>[n.nodeId,n]));
   const groupTotals=new Map(view?.groups.map(g=>[g.nodeId,g.totals]));
-  const state=card.open?(staged?(held?'已生成任务 · 等待开工':(planExecutionLabels[view?.state]??'已开放调度')):'已定稿 · 未生成任务'):'讨论中 · 未派发';
-  card.append(element('summary',heading+' · 第 '+plan.version+' 版 · '+state));
+  const state=finalized?(staged?(held?'已生成任务 · 等待开工':(planExecutionLabels[view?.state]??'已开放调度')):'已定稿 · 未生成任务'):'讨论中 · 未派发';
+  const header=element('summary'),title=element('strong',heading),label=element('span','第 '+plan.version+' 版 · '+state);label.className='pill';header.append(title,label);card.append(header);
   if(view&&staged)card.append(element('p',formatPlanTotals(view.totals)));
   const nodes=new Map(plan.nodes.map(n=>[n.id,n]));
   const children=new Map();
@@ -60,7 +60,7 @@ export function renderTaskPlanReviews(root,board,{activate}={}){
    return list;
   }
   card.append(branch(null));
-  if(card.open&&activate&&(!staged||held&&board.hierarchicalExecutionEnabled)){
+  if(finalized&&activate&&(!staged||held&&board.hierarchicalExecutionEnabled)){
    const button=element('button',staged?'允许调度这批任务':'生成看板任务（暂不派发）');
    button.type='button';button.onclick=()=>activate(plan,staged);card.append(button);
   }
@@ -68,3 +68,4 @@ export function renderTaskPlanReviews(root,board,{activate}={}){
   root.append(card);
  }
 }
+

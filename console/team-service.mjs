@@ -1,3 +1,15 @@
+import {createSignedChatSwitch} from './team-signed-chat-switch.mjs';
+import {assessChatSwitchReadiness,replacementTargetGeneration} from './team-chat-switch-readiness.mjs';
+import {parseChatGPTSessionUrl} from './team-chat-url.mjs';
+import {verifyChatDockMembership,inspectProviderActivity} from './team-chatdock-verification.mjs';
+import {openChatHandoffAcks,createChatHandoffSignoff} from './team-chat-handoff-ack.mjs';
+import {assembleChatHandoff} from './team-chat-handoff-package.mjs';
+import {buildChatRecovery,openChatRecoveryReviews} from './team-chat-recovery.mjs';
+import {updateRoleSkills} from './team-role-skill-policy.mjs';
+import {teamProviderDiagnosticView} from './team-provider-diagnostic-view.mjs';
+import {createValidationArchive,isArchivedValidationAction} from './team-validation-archive.mjs';
+import {createOwnerWorkChat,openOwnerWorkChat} from './team-owner-work-chat.mjs';
+import {createTeamProjectDocuments} from './team-project-documents.mjs';
 import {validateProjectSetupInput} from './team-project-setup.mjs';
 import {createTeamSessionCreation} from './team-session-creation.mjs';
 import {createTeamCreationRecovery} from './team-creation-recovery.mjs';
@@ -50,6 +62,10 @@ import {openEmployeeExecution} from './team-employee-execution.mjs';
 import {createTeamTaskResponse} from './team-task-response.mjs';
 import {openTeamOrganizationGraph} from './team-organization-graph.mjs';
 import {openTeamMailbox} from './team-mailbox.mjs';
+import {openTeamScreenshotTransfers} from './team-employee-screenshot-transfers.mjs';
+import {openScreenshotApproval,createOwnerApprovedScreenshotResolver} from './team-screenshot-owner-approval.mjs';
+import {createProjectScreenshotPilot,openPilotScreenshotEvidence} from './team-screenshot-project-pilot.mjs';
+import {createEmployeeScreenshotTransport,employeeScreenshotTools,callEmployeeScreenshotTool} from './team-employee-screenshot-tools.mjs';
 import {createTeamCommunicationTools} from './team-communication-tools.mjs';
 import {createTeamSelfAwareness} from './team-self-awareness.mjs';
 import {createTeamTransportBinding} from './team-transport-binding.mjs';
@@ -82,7 +98,7 @@ import {createTeamRuntime} from './team-runtime.mjs';
 import {openTeamDeliveryPipeline} from './team-delivery-pipeline.mjs';
 import {createOwnerLeadProposal} from './team-owner-lead-proposal.mjs';
 import {assertRecruitableRole,isConsultationOnlyRole} from './team-product-talent.mjs';
-import {inspectProductSkillDrafts,stageProductSkillDrafts} from './team-product-skill-drafts.mjs';
+import {inspectProductSkillDrafts,stageProductSkillDrafts,productSkillSource} from './team-product-skill-drafts.mjs';
 import {createTeamDeliveryNativePhase,planNativeDeliveryAssignments} from './team-delivery-native-phase.mjs';
 import {projectAutonomousDelivery} from './team-delivery-view.mjs';
 // Internal composition root. HTTP/MCP authorization belongs at the boundary.
@@ -131,7 +147,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     if(receipt.state==='complete'&&/^g-p-[a-f0-9]{32}$/.test(receipt.projectId??'')){
      const live=await adapters.projectSetup.verifyChatProject(receipt.projectId);ensure();
      if(live.name!==op.name)throw Error('automatic_chat_project_receipt_unverified');
-     const row=chatRegistry.linkUserProjectChat(p,live);
+     const row=chatRegistry.linkUserProjectChat(p,live);registerManagedProject(row);
      chatRegistry.recordUserProvision(p,op.requestId,'linked');
      return {state:'linked',name:live.name,providerProjectId:row.providerProjectId};
     }
@@ -155,6 +171,23 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    return {workingDirectory:source.workingDirectory,repository:source.repository,available:false,
     checkoutId:source.checkoutId,hasRemote:!!source.repository,branch:null,commit:null,detached:false};
   };
+  const projectDocuments=createTeamProjectDocuments({
+   authorize:async p=>!closed&&(await adapters.policy(p))?.authorized===true,
+   resolve:async p=>{
+    const record=chatRegistry.userProject(p);
+    if(record){
+     if(!record.checkoutId||!record.workingDirectory)return {state:'no_checkout'};
+     const git=await describeManagedGit(p);
+     if(!git?.available)return {state:'checkout_unavailable'};
+     if(!git.commit)return {state:'no_commit'};
+     return {state:'ready',projectKey:p,path:git.workingDirectory,commit:git.commit};
+    }
+    const approved=await adapters.inspectProjectDocumentsTarget?.(p);
+    if(!approved)return {state:'no_checkout'};
+    if(approved.verified!==true||approved.projectKey!==p)return {state:'checkout_unavailable'};
+    return {state:'ready',projectKey:p,path:approved.path,commit:approved.baseCommit};
+   }
+  });
   const chatCreations=open(openTeamCreationStore,'chat-creations');
   const chatEnrollment=createTeamChatEnrollment({registry:chatRegistry,members,execution,authorizeProject:async p=>(await adapters.policy(p))?.authorized===true});
   const waits=open(openTeamMessageWaits,'message-waits',{members,mailbox});
@@ -227,6 +260,94 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    start:r=>r.step==='implement'&&nativeImplementation?nativeImplementation.start(r):deliveryAdapter.start(r,stores),
    inspect:r=>r.step==='implement'&&nativeImplementation?nativeImplementation.inspect(r):deliveryAdapter.inspect(r,stores)
   }):null;
+  const ownerWorkChat=adapters.ownerWorkChat?createOwnerWorkChat({...adapters.ownerWorkChat,
+   store:open(openOwnerWorkChat,'owner-work-chat'),members,chatRegistry,execution,
+   allowAttachments:adapters.ownerWorkChat.allowAttachments,
+   allowBoundChat:(p,m)=>!members.signedStage(p,m.id,m.generation-2)||
+    onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
+   allowed:async p=>{const policy=await adapters.policy(p);return !closed&&policy?.authorized===true&&policy.allowOwnerWorkChat===true;}
+  }):null;
+  const chatRecoveryReviews=open(openChatRecoveryReviews,'chat-recovery-reviews');
+  const makeChatRecovery=(projectKey,m,{excludedHandoffLaneId=null}={})=>{
+   const health=ownerWorkChat?.health(projectKey,m.id,m.generation);
+   const lane=execution.active(projectKey,m.id);
+   const task=m.task_id?visibleTasks(projectKey).find(t=>t.id===m.task_id):null;
+   const visibleIds=new Set(visibleTasks(projectKey).map(t=>t.id));
+   if(m.task_id&&!task&&tasks.list(projectKey).some(t=>t.id===m.task_id))return null;
+   const card=buildChatRecovery({projectKey,member:m,task,lanes:lane&&!(lane.kind==='handoff'&&lane.id===excludedHandoffLaneId)?[lane]:[],
+    dispatches:dispatches.unsettled(projectKey).filter(d=>visibleIds.has(d.task_id)),ownerChat:health?.latest,lastConfirmedAt:health?.lastConfirmedAt});
+   return card?{...card,reviewedAt:chatRecoveryReviews.find(card)}:null;
+  };
+  const chatHandoffAcks=open(openChatHandoffAcks,'chat-handoff-acks');
+  const makeHandoffSignoff=readPackage=>createChatHandoffSignoff({store:chatHandoffAcks,async readScope(args){
+   ensure();const policy=await adapters.policy(args.projectKey);ensure();
+   if(policy?.authorized!==true||policy.allowOwnerWorkChat!==true)throw Error('chat_handoff_signoff_scope_denied');
+   const expected=adapters.ownerWorkChat?.scopes?.find(s=>s.projectKey===args.projectKey);
+   const client=adapters.ownerWorkChat?.client;
+   if(!expected||typeof client?.conversation!=='function')throw Error('chat_handoff_signoff_unavailable');
+   const destination=parseChatGPTSessionUrl(args.targetUrl);
+   if(destination.projectId!==expected.projectId)throw Error('chat_handoff_signoff_scope_denied');
+   const exact=()=>{
+    const m=members.get(args.projectKey,args.memberId);
+    const source=chatRegistry.get(args.projectKey,m?.session_key??'');
+    const proof=source&&chatRegistry.verification(args.projectKey,source.chat_id);
+    const mapped=chatRegistry.listProjects().find(s=>s.project_key===args.projectKey);
+    const target=chatRegistry.get(args.projectKey,destination.chatId);
+    const activeTarget=members.list(args.projectKey).some(m=>m.session_key===destination.chatId);
+    if(m?.generation!==args.expectedGeneration||m.state!=='idle'||m.task_id||m.dispatch_id||
+      m.session_key===destination.chatId||!m.session_key||execution.active(args.projectKey,m.id)||
+      dispatches.unsettled(args.projectKey).some(d=>d.member_id===m.id)||
+      source?.member_id!==m.id||source.generation!==m.generation||proof?.account_id!==expected.accountId||
+      proof.generation!==m.generation||mapped?.provider_project_id!==expected.projectId||activeTarget||
+      target&&(target.member_id!==m.id||target.generation!==replacementTargetGeneration(m.generation)))throw Error('chat_handoff_signoff_scope_denied');
+    return m.session_key;
+   };
+   const sourceChatId=exact();
+   const live=await verifyChatDockMembership(client,{accountId:expected.accountId,projectId:expected.projectId,conversationId:destination.chatId});
+   if(!live.verified)throw Error('chat_handoff_signoff_chat_unverified');
+   const packet=await readPackage(args.projectKey,args);
+   ensure();if(exact()!==sourceChatId)throw Error('chat_handoff_signoff_scope_denied');
+   return {scope:{projectKey:args.projectKey,memberId:args.memberId,generation:args.expectedGeneration,
+    accountId:expected.accountId,providerProjectId:expected.projectId,sourceChatId,targetChatId:destination.chatId},packet};
+  },async readConversation({accountId,targetChatId}){
+   const result=await adapters.ownerWorkChat.client.conversation(accountId,targetChatId);return result?.conversation;
+  }});
+  const makeSignedChatSwitch=service=>createSignedChatSwitch({members,execution,
+   verifyReady:args=>service.inspectChatHandoffSwitch(args.projectKey,args),
+   validateCurrent(args,lane){
+    ensure();
+    const p=args.projectKey,m=members.get(p,args.memberId),a=chatHandoffAcks.read(p,m.id,args.expectedGeneration);
+    const snapshot=makeChatRecovery(p,m,{excludedHandoffLaneId:lane.id});
+    const target=parseChatGPTSessionUrl(args.targetUrl),active=execution.active(p,m.id);
+    const parked=waits.list(p).some(w=>w.waiter===m.id&&w.generation===m.generation&&w.state==='waiting');
+    if(m.generation!==args.expectedGeneration||m.state!=='idle'||m.task_id||m.dispatch_id||parked||
+     active?.id!==lane.id||active.state!=='reserved'||active.kind!=='handoff'||
+     snapshot?.digest!==args.expectedDigest||!snapshot.reviewedAt||!a?.receipt||
+     a.id!==args.signoffId||a.packageDigest!==args.packageDigest||
+     a.targetChatId!==target.chatId||a.providerProjectId!==target.projectId||a.sourceChatId!==m.session_key||
+     dispatches.unsettled(p).some(d=>d.member_id===m.id)||
+     workspaces.list(p).some(w=>w.member_id===m.id&&w.generation===m.generation&&!['released','cancelled'].includes(w.state)))
+     throw Error('signed_chat_stage_stale');
+    return {oldChat:m.session_key,accountId:a.accountId,memberLabel:m.role};
+   },
+   registerCandidate(args,current){
+    const p=args.projectKey,old=chatRegistry.get(p,args.targetChatId);
+    const cached=old?chatRegistry.verification(p,args.targetChatId):null;
+    if(old&&(old.member_id!==args.memberId||old.generation!==current.targetGeneration)||
+     cached&&cached.account_id!==current.accountId)throw Error('signed_chat_candidate_conflict');
+    const reg=chatRegistry.registerChat({projectKey:p,memberId:args.memberId,memberLabel:current.memberLabel,
+     generation:current.targetGeneration,url:args.targetUrl,createdAt:Date.now()});
+    if(reg.chat_id!==args.targetChatId||reg.generation!==current.targetGeneration)throw Error('signed_chat_candidate_unverified');
+    const confirmed=chatRegistry.recordVerification(p,reg.chat_id,{accountId:current.accountId,generation:reg.generation,verifiedAt:Date.now()});
+    return {chatId:reg.chat_id,generation:reg.generation,verified:confirmed.generation===reg.generation};
+   }
+  });
+  const requireOwnerWorkChat=()=>{ensure();if(!ownerWorkChat)throw Error('owner_chat_unavailable');return ownerWorkChat;};
+  const validationArchive=adapters.validationArchive??createValidationArchive();
+  const visibleRequests=p=>validationArchive.requests(p,productRequests.list(p));
+  const visibleTasks=p=>validationArchive.tasks(p,tasks.list(p));
+  const visibleReports=p=>validationArchive.reports(p,productReports.list(p));
+  const visibleLeaderRequests={...productRequests,pendingLeader:(p,opts)=>validationArchive.requests(p,productRequests.pendingLeader(p,opts))};
   const ownerLeadAllowed=async p=>{const v=await adapters.policy(p);return v?.authorized===true&&v.allowOwnerLeadProposal===true;};
   const ownerLeadProposal=adapters.planReviewTransport?createOwnerLeadProposal({
    requests:productRequests,members,execution,transport:adapters.planReviewTransport,stores,allowed:ownerLeadAllowed,
@@ -290,6 +411,15 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   mkdirSync(workspaceRoot,{recursive:true,mode:0o700});
   const git=createWorkspaceGit({workspaceRoot,resolveRepository:p=>adapters.resolveRepository(p,stores)});
   const inspectCheckpoint=createTeamTaskCheckpoint({tasks,dispatches,members,workspaces,git,reviews,execution});
+  const screenshotAuthorized=async p=>{const flags=await adapters.policy(p);return flags?.authorized===true&&flags.allowEmployeeScreenshotTransfer===true;};
+  const pilotRuntime=adapters.employeeScreenshotPilot;
+  const qaScreenshotAllowed=async p=>{const flags=await adapters.policy(p);return flags?.authorized===true&&flags.allowEmployeeScreenshotTransfer===true&&flags.allowQaScreenshotWithoutIndividualReview===true;};
+  const pilotEvidence=pilotRuntime?open(openPilotScreenshotEvidence,'employee-screenshot-evidence'):null;
+  const reviewConfig=pilotRuntime?createProjectScreenshotPilot({...pilotRuntime,evidence:pilotEvidence,allowQaProject:qaScreenshotAllowed,workspaceRoot,stores,git,inspectCheckpoint}):adapters.employeeScreenshotReview;
+  const screenshotReview=reviewConfig?open(openScreenshotApproval,'employee-screenshot-reviews',{authorizeOwner:reviewConfig.authorizeOwner,resolveCandidate:reviewConfig.resolveCandidate,allowProject:async p=>{const policy=await adapters.policy(p);return policy?.authorized===true&&policy.allowEmployeeScreenshotReview===true;}}):null;
+  const ownerApprovedScreenshot=screenshotReview?createOwnerApprovedScreenshotResolver({...reviewConfig.git,reviews:screenshotReview}):null;
+  const qaScreenshotTool={name:'openclaw_team_qa_screenshot',description:'Forward a committed QA screenshot to a same-project developer or lead under the project policy.',inputSchema:{type:'object',additionalProperties:false,required:['messageId','taskId','taskRevision','fileName'],properties:{messageId:{type:'string'},taskId:{type:'string'},taskRevision:{type:'integer',minimum:1},fileName:{type:'string'}}}};
+  const screenshotTransfers=adapters.employeeScreenshotTransport?open(openTeamScreenshotTransfers,'employee-screenshot-transfers',{stores,authorize:screenshotAuthorized,...createEmployeeScreenshotTransport({...adapters.employeeScreenshotTransport,...(screenshotReview?{resolveArtifact:async x=>await reviewConfig.resolveQaAuthorized?.(x)??await ownerApprovedScreenshot(x)}:{}),stores})}):null;
   if(messageEnabled&&adapters.planReviewTransport&&draftOps)leadRoundWake=createLeadRoundWake({tasks,dispatches,members,mailbox,
    execution,operations:draftOps,continuations,transport:adapters.planReviewTransport,stores,
    getPolicy:p=>adapters.policy(p),isReady:(p,m)=>onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
@@ -300,6 +430,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const verifyEnvironment=async(s,p)=>isLogical(s)?adapters.supportsLogicalEnvironment===true&&p?.kind==='logical'&&logical.verify(s,p):workspaceLease.verify(s,p);
   const hierarchicalDispatchAllowed=async s=>{
    const t=tasks.get(s.projectKey,s.taskId);
+   if(validationArchive.hidden(s.projectKey,t.productRequestId))return false;
    if(!t.hierarchicalPlan)return true;
    const policy=await adapters.policy(s.projectKey);
    return t.executionHold===false&&policy?.authorized===true&&policy.paused!==true&&policy.allowHierarchicalPlanExecution===true;
@@ -337,9 +468,9 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   handlers.set('communication.wait_timeout',async()=>({verified:true}));
   const consumer=createTeamEventConsumer({events,handlers});
   const leaderEnabled=['resolveLeaderRecipient','sendLeaderInstruction','verifyLeaderDelivery','verifyLeaderCompletion'].every(k=>typeof adapters[k]==='function');
-  const reportWork=p=>productAttention({requests:productRequests.list(p),reports:productReports.list(p),tasks:tasks.list(p)}).reportWork;
+  const reportWork=p=>productAttention({requests:visibleRequests(p),reports:visibleReports(p),tasks:visibleTasks(p)}).reportWork;
   const leaderDelivery=leaderEnabled?createLeaderDelivery({requests:productRequests,execution,reportPending:(p,id,v,rv)=>reportWork(p).some(r=>r.id===id&&r.revision===v&&r.reportRevision===rv),resolveRecipient:(p,m)=>adapters.resolveLeaderRecipient(p,m,stores),send:v=>adapters.sendLeaderInstruction(v,stores),verifyDelivery:(lane,receipt)=>adapters.verifyLeaderDelivery(lane,receipt,stores),verifyCompletion:(lane,receipt)=>adapters.verifyLeaderCompletion(lane,receipt,stores)}):null;
-  const leaderScheduler=leaderDelivery?createLeaderScheduler({requests:productRequests,members,execution,reportWork,delivery:leaderDelivery,isReady:async(p,m,g)=>onboardingReceipts.ready(p,m,g,roleProfiles.get(p,'lead')?.revision??0)}):null;
+  const leaderScheduler=leaderDelivery?createLeaderScheduler({requests:visibleLeaderRequests,members,execution,reportWork,delivery:leaderDelivery,isReady:async(p,m,g)=>onboardingReceipts.ready(p,m,g,roleProfiles.get(p,'lead')?.revision??0)}):null;
   async function syncEnrollmentIncidents(projectKey){
    const current=members.list(projectKey);
    const lead=current.find(m=>m.role==='lead'&&m.state!=='retired');
@@ -383,7 +514,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     try{await leadRoundWake.tick(projectKey);}catch(e){adapters.onError?.(e);}
    }
    if(policy.paused!==true&&messageScheduler)await messageScheduler.tick(projectKey,{maxAttempts:4});
-   return {tasks:tasks.list(projectKey),members:members.list(projectKey).filter(m=>(policy.requireOnboarding!==true||onboardingReceipts.ready(projectKey,m.id,m.generation,roleProfiles.get(projectKey,m.role)?.revision??0))&&!execution.active(projectKey,m.id)&&!waits.list(projectKey).some(w=>w.waiter===m.id&&w.generation===m.generation&&w.state==='waiting')),health:await adapters.health(projectKey,stores),paused:policy.paused===true,allowHierarchicalExecution:policy.allowHierarchicalPlanExecution===true,maxParallel:policy.maxParallel??4};
+   return {tasks:visibleTasks(projectKey),members:members.list(projectKey).filter(m=>(policy.requireOnboarding!==true||onboardingReceipts.ready(projectKey,m.id,m.generation,roleProfiles.get(projectKey,m.role)?.revision??0))&&!execution.active(projectKey,m.id)&&!waits.list(projectKey).some(w=>w.waiter===m.id&&w.generation===m.generation&&w.state==='waiting')),health:await adapters.health(projectKey,stores),paused:policy.paused===true,allowHierarchicalExecution:policy.allowHierarchicalPlanExecution===true,maxParallel:policy.maxParallel??4};
   };
   const runtime=createTeamRuntime({snapshot,bridge,dispatcher,events,intervalMs,onError:adapters.onError});
   const validPlanAssignee=(p,n)=>{
@@ -403,6 +534,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    }
   };
   let deliverySweeping=false;
+  const screenshotTimer=screenshotTransfers?setInterval(()=>{if(!closed)void screenshotTransfers.poll(screenshotAuthorized).catch(()=>{});},10000):null;
+  screenshotTimer?.unref();
   let deliveryTimer;
   if(delivery&&deliveryAdapter.background===true){
    deliveryTimer=setInterval(()=>{
@@ -411,6 +544,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    },intervalMs);
    deliveryTimer.unref();
   }
+  const observer=adapters.openclawExecutionWatch;
+  observer?.start((project,row)=>{if(!closed)behavior.record(project,{eventKey:'openclaw:'+row.state+':'+row.operationId,actorKind:'system',actorId:'openclaw',action:'execution.watch_issue',outcome:['failed','timed_out','stopped'].includes(row.state)?'failed':row.state==='blocked'?'blocked':'uncertain',targetId:row.operationId,source:'local'});});
   const ensure=()=>{if(closed)throw new Error('team_service_closed');};
   const authorizeCreationProject=async p=>{ensure();const allowed=(await adapters.policy(p))?.authorized===true;ensure();return allowed;};
   const authorizeCreationScope=async(p,row)=>await authorizeCreationProject(p)&&chatRegistry.listProjects().some(m=>m.project_key===p&&m.provider_project_id===row.project_id);
@@ -437,7 +572,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
      if(!definition&&(await adapters.policy(project.projectKey))?.authorized===true)
       workspaces.push({projectKey:project.projectKey,label:adapters.projectSetup.workspaceLabel?.(project.projectKey)??project.projectKey});
     }
-    return {...result,automaticChatProject,workspaces,checkouts:result.checkouts.filter(r=>!usedCheckouts.has(r.checkoutId)),
+    return {...result,automaticChatProject,workspaces,usedProjectShortCodes:chatRegistry.shortCodes(),checkouts:result.checkouts.filter(r=>!usedCheckouts.has(r.checkoutId)),
      chatProjects:result.chatProjects.filter(row=>!inUse.has(row.id))};
    },
    async createStandaloneProject(input){
@@ -445,7 +580,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     const v=validateProjectSetupInput(input),existing=chatRegistry.userProject(v.projectKey);
     if(existing){
      if(v.repository&&existing.repository?.toLowerCase()!==v.repository.toLowerCase()||existing.label!==v.label||existing.providerProjectId!==v.providerProjectId||
-       v.checkoutId&&existing.checkoutId!==v.checkoutId||existing.parentProjectKey!==v.parentProjectKey)
+       v.checkoutId&&existing.checkoutId!==v.checkoutId||existing.parentProjectKey!==v.parentProjectKey||v.shortCode!=null&&existing.shortCode!==v.shortCode)
       throw Error('team_project_key_conflict');
      const stored=registerManagedProject(existing);
      return v.chatMode==='create'&&!stored.providerProjectId?{...stored,chatProvision:await runStandaloneChatProvision(stored.projectKey)}:stored;
@@ -459,7 +594,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
      throw Error('team_project_key_conflict');
     if(v.providerProjectId&&chatRegistry.listProjects().some(r=>r.provider_project_id===v.providerProjectId))
      throw Error('team_chat_project_already_registered');
-    const keys=['project:'+v.projectKey,...(v.providerProjectId?['provider:'+v.providerProjectId]:[])];
+    if(v.shortCode&&chatRegistry.shortCodeTaken(v.shortCode))throw Error('team_project_short_code_conflict');
+    const keys=['project:'+v.projectKey,...(v.providerProjectId?['provider:'+v.providerProjectId]:[]),...(v.shortCode?['short-code:'+v.shortCode]:[])];
     if(keys.some(k=>localProjectSetupPending.has(k)))throw Error('team_project_setup_in_progress');
     keys.forEach(k=>localProjectSetupPending.add(k));
     try{
@@ -470,9 +606,103 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     }finally{keys.forEach(k=>localProjectSetupPending.delete(k));}
    },
    async registerChatProject(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(!projectTypes.listProjects().some(p=>p.projectKey===projectKey))throw Error('project_not_registered');const existing=chatRegistry.listProjects().find(p=>p.project_key===projectKey);if(existing){if(existing.provider_project_id!==input.providerProjectId||existing.title_prefix!==input.projectName)throw Error('chat_project_mapping_conflict');return existing;}return chatRegistry.registerProject({...input,projectKey});},
+   async listScreenshotReviews(projectKey,principal){ensure();return screenshotReview?await screenshotReview.list(principal,projectKey):[];},
+   async screenshotEvidenceRegistrationAvailable(projectKey,principal){ensure();const p=await adapters.policy(projectKey);return !!pilotEvidence&&p?.authorized===true&&p.allowEmployeeScreenshotReview===true&&await reviewConfig.authorizeOwner({projectKey,principal})===true;},
+   async registerScreenshotEvidence(projectKey,args,principal){ensure();if(!await this.screenshotEvidenceRegistrationAvailable(projectKey,principal))throw Error('screenshot_review_denied');const artifact=await reviewConfig.registerEvidence(principal,{...args,projectKey});const result=await screenshotReview.prepare(principal,{projectKey,artifactId:artifact.artifactId});recordBehavior(projectKey,{actorKind:'operator',actorId:'operator',action:'screenshot.evidence',source:'console',outcome:'completed',targetId:result.reviewId});return result;},
+   async prepareScreenshotReview(projectKey,args,principal){ensure();if(!screenshotReview)throw Error('screenshot_review_unavailable');return screenshotReview.prepare(principal,{...args,projectKey});},
+   async decideScreenshotReview(projectKey,args,principal){ensure();if(!screenshotReview)throw Error('screenshot_review_unavailable');const result=await screenshotReview.decide(principal,{...args,projectKey});recordBehavior(projectKey,{actorKind:'operator',actorId:'operator',action:'screenshot.review',source:'console',outcome:'completed',targetId:result.reviewId});return result;},
    async submitProductRequest(projectKey,body){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return productRequests.create(projectKey,body);},
    async decideProductRequest(projectKey,id,decision){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const request=productRequests.decide(projectKey,id,decision);if(request.state==='approved'&&request.task_plan){try{const created=activateApprovedProductRequest({requests:productRequests,tasks,projectKey,requestId:id,expectedRevision:request.revision});return {...request,activation:'created',taskCount:created.length};}catch{return {...request,activation:'pending_recovery'};}}return request;},
    async decideProductReport(projectKey,id,decision){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const request=productRequests.get(projectKey,id);if(!request)throw Error('product_request_not_found');return productReports.decide(projectKey,request,tasks.list(projectKey),decision);},
+   async listOwnerWorkChat(p,input){return requireOwnerWorkChat().list(p,input);},
+   async readChatHandoffPackage(projectKey,{memberId,expectedGeneration,expectedDigest}){
+    ensure();
+    if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');
+    ensure();
+    const requireCard=()=>{
+     const m=members.get(projectKey,memberId);
+     if(m?.generation!==expectedGeneration)throw Error('chat_recovery_snapshot_changed');
+     const card=makeChatRecovery(projectKey,m);
+     if(card?.digest!==expectedDigest)throw Error('chat_recovery_snapshot_changed');
+     return card;
+    };
+    const before=requireCard();
+    const task=before.currentTask?visibleTasks(projectKey).find(t=>t.id===before.currentTask.id):null;
+    let checkpoint=null;
+    if(task)try{checkpoint=await inspectCheckpoint(projectKey,{id:task.id,expectedRevision:task.revision,reason:'handoff_gate'});}catch{}
+    if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');
+    ensure();const card=requireCard();
+    const again=task?visibleTasks(projectKey).find(t=>t.id===task.id):null;
+    if(task&&again?.revision!==task.revision)throw Error('chat_recovery_snapshot_changed');
+    const workspace=checkpoint?.dispatchId?workspaces.list(projectKey).find(w=>w.task_id===task?.id&&w.dispatch_id===checkpoint.dispatchId):null;
+    return assembleChatHandoff({card,task:again,workspace,checkpoint});
+   },
+   async prepareChatHandoffSignoff(projectKey,args){
+    return makeHandoffSignoff(this.readChatHandoffPackage.bind(this)).prepare({...args,projectKey});
+   },
+   async verifyChatHandoffSignoff(projectKey,args){
+    return makeHandoffSignoff(this.readChatHandoffPackage.bind(this)).verify({...args,projectKey});
+   },
+   async inspectChatHandoffSwitch(projectKey,args){
+    const signoff=makeHandoffSignoff(this.readChatHandoffPackage.bind(this));
+    const snapshot=await signoff.inspect({...args,projectKey});
+    const scope=snapshot.scope,client=adapters.ownerWorkChat.client;
+    const p=await adapters.policy(projectKey);
+    if(p?.authorized!==true||p.allowOwnerWorkChat!==true)throw Error('project_not_authorized');
+    const policy=p.allowEmployeeChatReplacement===true&&p.requireOnboarding===true&&p.allowEmployeeInitialization===true&&!!employeeInitialization;
+    const hasRevocationVerifier=typeof adapters.verifyEmployeeAccessRevoked==='function';
+    const observe=async chat=>{
+     if(typeof client.activeJob!=='function')return 'unknown';
+     const r=await client.activeJob(scope.accountId,chat).catch(()=>null);
+     return r?.runtime?.conversationId===chat&&r.runtime.matchesConversation===true?inspectProviderActivity(r):'unknown';
+    };
+    const [oldActivity,newActivity,oldAccess]=await Promise.all([
+     observe(scope.sourceChatId),observe(scope.targetChatId),
+     policy&&hasRevocationVerifier?Promise.resolve().then(()=>adapters.verifyEmployeeAccessRevoked({
+      projectKey,memberId:scope.memberId,generation:scope.generation,sessionKey:scope.sourceChatId,signoffId:args.signoffId
+     },stores)).then(v=>typeof v==='boolean'?v:null).catch(()=>null):null
+    ]);
+    const fresh=await signoff.inspect({...args,projectKey});
+    const finalPolicy=await adapters.policy(projectKey);ensure();
+    if(finalPolicy?.authorized!==true||finalPolicy.allowOwnerWorkChat!==true)throw Error('project_not_authorized');
+    const m=members.get(projectKey,scope.memberId);
+    const scopeFresh=m?.session_key===scope.sourceChatId&&m.generation===scope.generation&&
+     ['projectKey','memberId','generation','accountId','providerProjectId','sourceChatId','targetChatId'].every(k=>fresh.scope[k]===scope[k]);
+    const localWork=scopeFresh&&!m.task_id&&!m.dispatch_id&&!execution.active(projectKey,m.id)&&
+     !dispatches.unsettled(projectKey).some(d=>d.member_id===m.id)&&
+     !waits.list(projectKey).some(w=>w.waiter===m.id&&w.generation===m.generation&&w.state==='waiting')&&
+     !workspaces.list(projectKey).some(w=>w.member_id===m.id&&w.generation===m.generation&&!['released','cancelled'].includes(w.state));
+    return {projectKey,memberId:scope.memberId,generation:scope.generation,packageDigest:args.packageDigest,
+     ...(fresh.signoff&&scopeFresh?{fenceScope:{accountId:scope.accountId,projectId:scope.providerProjectId,conversationId:scope.sourceChatId,
+      generation:scope.generation,operationId:args.signoffId}}:{}),
+     ...assessChatSwitchReadiness({source:true,generation:scope.generation,signoff:snapshot.signoff&&fresh.signoff,
+      policy:policy&&finalPolicy.allowEmployeeChatReplacement===true&&finalPolicy.requireOnboarding===true&&finalPolicy.allowEmployeeInitialization===true,
+      hasRevocationVerifier,oldAccess,oldActivity,newActivity,localWork,memberState:m?.state,scopeFresh})};
+   },
+   async stageSignedChatHandoff(projectKey,args){
+    ensure();
+    const policy=await adapters.policy(projectKey);ensure();
+    if(policy?.authorized!==true||policy.allowEmployeeChatReplacement!==true||policy.requireOnboarding!==true||
+     policy.allowEmployeeInitialization!==true||typeof adapters.verifyEmployeeAccessRevoked!=='function'||!employeeInitialization)
+     throw Error('signed_chat_stage_disabled');
+    const target=parseChatGPTSessionUrl(args.targetUrl);
+    return makeSignedChatSwitch(this).stage({...args,projectKey,targetChatId:target.chatId});
+   },
+   async confirmChatRecoveryReview(projectKey,{memberId,expectedGeneration,expectedDigest}){
+    ensure();
+    if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');
+    ensure();const m=members.get(projectKey,memberId);
+    if(!m||m.generation!==expectedGeneration)throw Error('chat_recovery_snapshot_changed');
+    return chatRecoveryReviews.confirm(makeChatRecovery(projectKey,m),expectedDigest);
+   },
+   async sendOwnerWorkChat(p,input){return requireOwnerWorkChat().send(p,input);},
+   async sendOwnerWorkChatAttachments(p,input){return requireOwnerWorkChat().sendAttachments(p,input);},
+   async reconcileOwnerWorkChat(p,input){return requireOwnerWorkChat().reconcile(p,input);},
+   async promoteOwnerWorkChatToRequest(p,input){
+    const body=await requireOwnerWorkChat().promotionSource(p,input);
+    ensure();if(await ownerLeadAllowed(p)!==true)throw Error('owner_chat_promotion_not_allowed');
+    return productRequests.promoteChat(p,input.messageId,body);
+   },
    async sendOwnerLeadProposal(p,args){ensure();if(!ownerLeadProposal)throw Error('lead_provider_not_configured');return ownerLeadProposal.send(p,args);},
    async reconcileOwnerLeadProposal(p,args){ensure();if(!ownerLeadProposal)throw Error('lead_provider_not_configured');return ownerLeadProposal.reconcile(p,args);},
    async answerOwnerLeadClarification(p,{id,expectedRevision,body}){
@@ -512,7 +742,10 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     return {taskCount:result.tasks.length,state:'released',replayed:result.replayed,...(phaseId===undefined?{}:{phaseId})};
    },
    async activateProductRequest(projectKey,id,expectedRevision){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const created=activateApprovedProductRequest({requests:productRequests,tasks,projectKey,requestId:id,expectedRevision});return {activation:'created',taskCount:created.length};},
-   async chatdockStatus(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const status=await adapters.chatdockStatus?.();return {configured:status?.configured===true,reachable:status?.reachable===true,compatible:status?.compatible===true,ready:status?.ready===true,verifiedCompletion:status?.verifiedCompletion===true,persistentRequestIds:status?.persistentRequestIds===true,instantSelectionSupported:status?.instantSelectionSupported===true};},
+   async readEmployeeBindingHealth(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
+    if(!adapters.employeeBindingHealth)return {projectKey,checkedAt:Date.now(),members:[]};
+    const result=await adapters.employeeBindingHealth(projectKey,stores);ensure();return result;},
+   async chatdockStatus(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const status=await adapters.chatdockStatus?.(projectKey);return {diagnostics:teamProviderDiagnosticView(status?.diagnostics),configured:status?.configured===true,reachable:status?.reachable===true,compatible:status?.compatible===true,accountsChecked:status?.accountsChecked===true,ready:status?.ready===true,verifiedCompletion:status?.verifiedCompletion===true,persistentRequestIds:status?.persistentRequestIds===true,instantSelectionSupported:status?.instantSelectionSupported===true};},
    async provisionStandaloneChatProject(p){return runStandaloneChatProvision(p);},
    async standaloneChatProjectOptions(p){
     ensure();
@@ -532,7 +765,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     const verified=await adapters.projectSetup.verifyChatProject(providerProjectId);ensure();
     if((await adapters.policy(p))?.authorized!==true)throw Error('project_setup_unavailable');
     ensure();
-    const result=chatRegistry.linkUserProjectChat(p,verified);
+    const result=chatRegistry.linkUserProjectChat(p,verified);registerManagedProject(result);
     return {projectKey:p,providerProjectId:result.providerProjectId,providerProjectName:verified.name,leadBound:false};
    },
    async getChatProject(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const p=chatRegistry.listProjects().find(p=>p.project_key===projectKey);return p?{providerProjectId:p.provider_project_id,projectName:p.title_prefix,providerProjectName:p.provider_project_name??null}:null;},
@@ -540,6 +773,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async inspectEmployeeChat(projectKey,{chatId,accountId}){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const chat=chatRegistry.get(projectKey,chatId),mapping=chatRegistry.listProjects().find(p=>p.project_key===projectKey);if(!chat||!mapping)throw Error('chat_not_registered');const member=members.get(projectKey,chat.member_id);if(member.generation+1!==chat.generation||member.state!=='unbound')throw Error('stale_enrollment');if(typeof accountId!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(accountId))throw Error('invalid_profile_id');const result=await adapters.inspectEmployeeChat?.({accountId,projectId:mapping.provider_project_id,conversationId:chat.chat_id});ensure();const current=members.get(projectKey,chat.member_id);if(current.generation+1!==chat.generation||current.state!=='unbound')throw Error('stale_enrollment');const verified=result?.verified===true&&result.accountId===accountId&&result.projectId===mapping.provider_project_id&&result.conversationId===chat.chat_id;if(verified)chatRegistry.recordVerification(projectKey,chatId,{accountId,generation:chat.generation,verifiedAt:Date.now()});else chatRegistry.clearVerification(projectKey,chatId);return {chatId,memberId:chat.member_id,verified,activity:['idle','busy'].includes(result?.activity)?result.activity:'unknown',reason:result?.reason??null,enrollment:inspectEnrollmentReadiness({member:current,chat,observation:chatRegistry.verification(projectKey,chatId),transportAvailable:!!sessionBindingVerifier}),bindingActivated:false};},
    async prepareEmployeeChat(projectKey,input){ensure();return chatEnrollment.prepare(projectKey,input);},
    async createEmployeeChat(projectKey,{memberId,expectedGeneration}){
+    ensure();if(members.signedStage(projectKey,memberId,expectedGeneration-1))throw Error('signed_chat_target_already_registered');
     ensure();const policy=await adapters.policy(projectKey);ensure();
     if(policy?.authorized!==true||policy.allowEmployeeChatCreation!==true||!creationStart)
      throw Error('employee_chat_creation_disabled');
@@ -584,11 +818,18 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
       };
       if(!await authorize())throw Error('phase_branch_denied');
       return adapters.preparePhaseBranch(p,args,{authorize});
-     }:null,continuations,resolveIdentity:transport.resolveIdentity,authorizeProject:async p=>(await adapters.policy(p))?.authorized===true});const bound={catalog:()=>[...development.catalog(),...communication.catalog(),...(identity.role==='lead'||members.get(identity.projectKey,identity.memberId).role==='lead'?leader.catalog():[]),{name:'openclaw_team_onboarding_ack',description:'Acknowledge onboarding digest.',inputSchema:{type:'object',additionalProperties:false,required:['digest'],properties:{digest:{type:'string'}}}},{name:'openclaw_team_onboarding',description:'Read authenticated employee onboarding context.',inputSchema:{type:'object',additionalProperties:false,properties:{}}},{name:'openclaw_team_whoami',description:'Read your current authenticated employee identity, responsibilities, skills, permissions and task.',inputSchema:{type:'object',additionalProperties:false,properties:{}}}],async call(name,args,context){if(leader.catalog().some(t=>t.name===name)){const principal=await transport.resolvePrincipal(context);if(!principal)throw Error('team_principal_unverified');return observeEmployee(identity,name,args,()=>leader.call(name,args,principal));}if(communication.catalog().some(t=>t.name===name)){const principal=await transport.resolvePrincipal(context);if(!principal)throw Error('team_principal_unverified');return observeEmployee(identity,name,args,()=>communication.call(name,args,principal));}if(!['openclaw_team_whoami','openclaw_team_onboarding','openclaw_team_onboarding_ack'].includes(name)){if(!development.catalog().some(t=>t.name===name))return development.call(name,args,context);const principal=await transport.resolvePrincipal(context);if(!principal)throw Error('team_principal_unverified');return observeEmployee(identity,name,args,()=>development.call(name,args,context));}if(!args||typeof args!=='object'||Array.isArray(args)||(name==='openclaw_team_onboarding_ack'?(Object.keys(args).length!==1||typeof args.digest!=='string'||!/^[a-f0-9]{64}$/.test(args.digest)):Object.keys(args).length!==0))throw Error('whoami_arguments_invalid');const principal=await transport.resolvePrincipal(context);if(!principal)throw Error('team_principal_unverified');if(name==='openclaw_team_onboarding'){const packet=await onboarding(principal);onboardingReceipts.issue(packet.employee,packet.digest);recordBehavior(identity.projectKey,{actorKind:'employee',actorId:identity.memberId,action:'onboarding.read',outcome:'completed',source:'mcp',toolName:name});return packet;}if(name==='openclaw_team_onboarding_ack'){const packet=await onboarding(principal);if(packet.digest!==args.digest)throw Error('onboarding_context_changed');const ack=onboardingReceipts.acknowledge(packet.employee,args.digest);recordBehavior(identity.projectKey,{actorKind:'employee',actorId:identity.memberId,action:'onboarding.confirm',outcome:'completed',source:'mcp',toolName:name});return ack;}const info=await whoami(principal);recordBehavior(identity.projectKey,{actorKind:'employee',actorId:identity.memberId,action:'identity.lookup',outcome:'completed',source:'mcp',toolName:name});return {...info,relationships:organization.relationships(info.projectKey,info.memberId)};}};
+     }:null,continuations,resolveIdentity:transport.resolveIdentity,authorizeProject:async p=>(await adapters.policy(p))?.authorized===true});const bound={catalog:()=>[...development.catalog(),...communication.catalog(),...(screenshotTransfers?employeeScreenshotTools:[]),...(screenshotTransfers&&pilotRuntime?.allowQaScreenshotWithoutIndividualReview===true&&members.get(identity.projectKey,identity.memberId)?.role==='qa'?[qaScreenshotTool]:[]),...(identity.role==='lead'||members.get(identity.projectKey,identity.memberId).role==='lead'?leader.catalog():[]),{name:'openclaw_team_onboarding_ack',description:'Acknowledge onboarding digest.',inputSchema:{type:'object',additionalProperties:false,required:['digest'],properties:{digest:{type:'string'}}}},{name:'openclaw_team_onboarding',description:'Read authenticated employee onboarding context.',inputSchema:{type:'object',additionalProperties:false,properties:{}}},{name:'openclaw_team_whoami',description:'Read your current authenticated employee identity, responsibilities, skills, permissions and task.',inputSchema:{type:'object',additionalProperties:false,properties:{}}}],async call(name,args,context){if(name===qaScreenshotTool.name){if(!screenshotTransfers||pilotRuntime?.allowQaScreenshotWithoutIndividualReview!==true||!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length!==4||!qaScreenshotTool.inputSchema.required.every(k=>Object.hasOwn(args,k)))throw Error('screenshot_qa_policy_denied');const principal=await transport.resolvePrincipal(context),actor=await transport.resolveIdentity(principal);if(!actor||await qaScreenshotAllowed(actor.projectKey)!==true)throw Error('screenshot_qa_policy_denied');return observeEmployee(identity,name,args,async()=>{const a=await reviewConfig.registerQaEvidence(actor,args);return screenshotTransfers.submit(actor,{messageId:a.messageId,artifactId:a.artifactId});});}if(screenshotTransfers&&employeeScreenshotTools.some(t=>t.name===name)){const principal=await transport.resolvePrincipal(context),actor=await transport.resolveIdentity(principal);if(!actor)throw Error('team_principal_unverified');return observeEmployee(identity,name,args,()=>callEmployeeScreenshotTool(name,args,actor,{stores,transfers:screenshotTransfers,authorize:screenshotAuthorized}));}if(leader.catalog().some(t=>t.name===name)){const principal=await transport.resolvePrincipal(context);if(!principal)throw Error('team_principal_unverified');return observeEmployee(identity,name,args,()=>leader.call(name,args,principal));}if(communication.catalog().some(t=>t.name===name)){const principal=await transport.resolvePrincipal(context);if(!principal)throw Error('team_principal_unverified');return observeEmployee(identity,name,args,()=>communication.call(name,args,principal));}if(!['openclaw_team_whoami','openclaw_team_onboarding','openclaw_team_onboarding_ack'].includes(name)){if(!development.catalog().some(t=>t.name===name))return development.call(name,args,context);const principal=await transport.resolvePrincipal(context);if(!principal)throw Error('team_principal_unverified');return observeEmployee(identity,name,args,()=>development.call(name,args,context));}if(!args||typeof args!=='object'||Array.isArray(args)||(name==='openclaw_team_onboarding_ack'?(Object.keys(args).length!==1||typeof args.digest!=='string'||!/^[a-f0-9]{64}$/.test(args.digest)):Object.keys(args).length!==0))throw Error('whoami_arguments_invalid');const principal=await transport.resolvePrincipal(context);if(!principal)throw Error('team_principal_unverified');if(name==='openclaw_team_onboarding'){const packet=await onboarding(principal);onboardingReceipts.issue(packet.employee,packet.digest);recordBehavior(identity.projectKey,{actorKind:'employee',actorId:identity.memberId,action:'onboarding.read',outcome:'completed',source:'mcp',toolName:name});return packet;}if(name==='openclaw_team_onboarding_ack'){const packet=await onboarding(principal);if(packet.digest!==args.digest)throw Error('onboarding_context_changed');const ack=onboardingReceipts.acknowledge(packet.employee,args.digest);recordBehavior(identity.projectKey,{actorKind:'employee',actorId:identity.memberId,action:'onboarding.confirm',outcome:'completed',source:'mcp',toolName:name});return ack;}const info=await whoami(principal);recordBehavior(identity.projectKey,{actorKind:'employee',actorId:identity.memberId,action:'identity.lookup',outcome:'completed',source:'mcp',toolName:name});return {...info,relationships:organization.relationships(info.projectKey,info.memberId)};}};
     return withTeamPlanTools(bound,{plans:planReview,identity,transport,members,authorizeProject:async p=>(await adapters.policy(p))?.authorized===true,observe:observeEmployee});
    },
    createDevelopmentTools(options={}){ensure();return createTeamDevelopmentRuntime({...options,members,dispatches,workspaces,git,authorizeCapability});},
-   listProjects(){ensure();return projectTypes.listProjects().map(p=>{const definition=chatRegistry.userProject(p.projectKey);return {...p,...definition,projectKind:definition?'development':'workspace'};});},
+   listProjects(){
+    ensure();
+    const linkedProjects=new Set(chatRegistry.listProjects().filter(p=>p.provider_project_id).map(p=>p.project_key));
+    return projectTypes.listProjects().map(p=>{
+     const definition=chatRegistry.userProject(p.projectKey);
+     return {...p,...definition,chatProjectLinked:linkedProjects.has(p.projectKey),projectKind:definition?'development':'workspace'};
+    });
+   },
    async registerProjectType(projectKey,type){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(members.list(projectKey).length||tasks.list(projectKey).length)throw Error('project_type_requires_empty_project');return projectTypes.registerProject(projectKey,type);},
    async saveCapabilityGrant(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return grants.save(projectKey,input);},
    async setDirectSuperior(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return organization.setDirectSuperior(projectKey,input);},
@@ -608,8 +849,18 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
      ensure();return content;
     }});
    },
+   async readSkillVersion(projectKey,{id,version}={}){
+    ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
+    const row=skills.readVersion(projectKey,id,version);
+    return {...row,source:productSkillSource(row)};
+   },
    async registerSkill(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return skills.register({...input,projectKey});},
    async approveSkill(projectKey,{id,version}){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();skills.approve(projectKey,id,version);return {id,version,approved:true};},
+   async saveRoleSkills(projectKey,{role,expectedRevision,skillIds}){
+    ensure();
+    if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');
+    ensure();return updateRoleSkills({roleProfiles,skills,projectKey,role,expectedRevision,skillIds});
+   },
    async saveRoleProfile(projectKey,role,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return roleProfiles.save(projectKey,role,input);},
    async registerRole(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return projectTypes.registerRole(projectKey,input);},
    async decideStaffing(projectKey,{id,approve}){ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw Error('project_not_authorized');ensure();const r=staffing.list(projectKey).find(v=>v.id===id);if(!r||!projectTypes.hasRole(projectKey,r.role))throw Error('staffing_role_invalid');const decision=staffing.decide(projectKey,id,{approver:'authorized-operator',approve,maxMembers:policy.maxMembers??12,currentMembers:members.list(projectKey).length});
@@ -631,6 +882,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     ensureDefaultTeamRoleProfile({profiles:roleProfiles,projectTypes,projectKey,role:request.role});
     return {requestId:id,created,provisioned:staffing.slots(projectKey,id).filter(s=>!!s.member_id).length,activation:'local_only'};
    },
+   async bootstrapManagedLeader(projectKey){ensure();const policy=await adapters.policy(projectKey);ensure();if(!chatRegistry.userProject(projectKey)||policy?.authorized!==true||policy.allowManagedProjectStaffing!==true)throw Error('managed_staffing_denied');const current=members.list(projectKey).find(m=>m.role==='lead');if(current)return {memberId:current.id,state:current.session_key?'bound':'unbound',created:false};if(members.list(projectKey).length+staffing.reserved(projectKey)>=(policy.maxMembers??12))throw Error('staffing_capacity_exceeded');ensureDefaultTeamRoleProfile({profiles:roleProfiles,projectTypes,projectKey,role:'lead'});const m=members.create(projectKey,{name:'Leader',role:'lead'});organization.ensureDefaults(projectKey);return {memberId:m.id,state:m.state,created:true};},
    async recruitTalent(projectKey,{template,name,provisionId}){
     ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw Error('project_not_authorized');ensure();
     const {role,label,responsibilities,skills,requestedCapabilities,builtin}=template;
@@ -720,6 +972,17 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     if(!Number.isSafeInteger(expectedGeneration)||expectedGeneration<0||expectedGeneration>=Number.MAX_SAFE_INTEGER)
      throw Error('invalid_employee_initialization');
     const intended=expectedGeneration+1,registered=chatRegistry.get(projectKey,chatId);
+    const signed=members.signedStage(projectKey,memberId,expectedGeneration-1);
+    if(signed){
+     if(signed.target_chat!==chatId)throw Error('signed_chat_target_changed');
+     const fence=execution.get(projectKey,signed.lease_id);
+     if(fence?.state==='reserved'&&fence.kind==='handoff'&&fence.member===memberId&&
+      fence.generation===signed.source_generation&&fence.work_key==='chat-switch:'+signed.signoff_id){
+      const phased=members.get(projectKey,memberId);
+      if(phased.state==='replacement_pending'&&phased.generation===expectedGeneration&&!phased.session_key)
+       execution.transition(projectKey,fence.id,{generation:fence.generation,expectedState:'reserved',state:'cancelled',verified:true});
+     }
+    }
     if(registered?.member_id!==memberId||registered.generation!==intended||!chatRegistry.verification(projectKey,chatId))
      throw Error('employee_chat_registration_unverified');
     let row=members.get(projectKey,memberId);
@@ -758,10 +1021,12 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async tick(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return runtime.tick(projectKey);},
    async start(projectKey){ensure();const p=await adapters.policy(projectKey);ensure();if(p?.authorized!==true)throw new Error('project_not_authorized');if(runtime.start(projectKey))active.add(projectKey);},
    async stop(projectKey){ensure();await runtime.stop(projectKey);active.delete(projectKey);},
+   async listProjectDocuments(projectKey){ensure();return projectDocuments.list(projectKey);},
+   async readProjectDocument(projectKey,args){ensure();return projectDocuments.read(projectKey,args);},
    async listPlanRooms(projectKey){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
     const requests=new Map(productRequests.list(projectKey).map(r=>[r.id,r]));
-    return planReview.list(projectKey).map(({requestId,requestRevision,version,state})=>({requestId,requestRevision,version,state,
+    return validationArchive.plans(projectKey,planReview.list(projectKey)).map(({requestId,requestRevision,version,state})=>({requestId,requestRevision,version,state,
      title:requests.get(requestId)?.body.trim().slice(0,90)??'已确认需求'}));
    },
    async readPlanRoom(projectKey,args){
@@ -826,16 +1091,35 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     return behavior.list(projectKey,filters);
    },
    recordOperatorBehavior(projectKey,event){ensure();recordBehavior(projectKey,event);},
+   isArchivedValidationAction(input){return isArchivedValidationAction(validationArchive,input);},
+   async openclawExecutionStatus(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return observer?.get(projectKey)??{state:'not_linked',jobs:[],recent:[]};},
    async board(projectKey){ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw new Error('project_not_authorized');ensure();organization.ensureDefaults(projectKey);
-    const currentPlans=planReview.list(projectKey),currentTasks=tasks.list(projectKey),currentMembers=members.list(projectKey),currentDispatches=dispatches.unsettled(projectKey);
-    const proposedRows=productRequests.list(projectKey);
+    const currentPlans=validationArchive.plans(projectKey,planReview.list(projectKey)),currentTasks=visibleTasks(projectKey),currentMembers=members.list(projectKey),currentDispatches=dispatches.unsettled(projectKey);
+    const proposedRows=visibleRequests(projectKey),archiveSummary={requests:validationArchive.entries(projectKey),tasks:tasks.list(projectKey).length-currentTasks.length};
     const proposalEnabled=!!ownerLeadProposal&&policy.allowOwnerLeadProposal===true;
-    return {projectGit:await describeManagedGit(projectKey),chatProvision:((r)=>r?{name:r.name,state:r.state,code:r.code}:null)(chatRegistry.userProvision(projectKey)),
+    const ownerWorkChatReady=ownerWorkChat&&policy.allowOwnerWorkChat===true?Object.fromEntries(await Promise.all(currentMembers.map(async m=>[
+     m.id,await ownerWorkChat.availability(projectKey,m.id,m.generation)]))):{};
+    ensure();
+    const ownerDmAttachmentReady={};
+    if(ownerWorkChat&&adapters.ownerWorkChat.allowAttachments&&typeof adapters.ownerWorkChat.client?.postOwnerWorkChatAttachments==='function'&&policy.allowOwnerWorkChat===true){
+     const provider=await adapters.ownerWorkChat.client.runtime().catch(()=>null);
+     for(const m of currentMembers)if(ownerWorkChatReady[m.id]===true&&await ownerWorkChat.attachmentAvailability(projectKey,m.id,m.generation,provider))
+      ownerDmAttachmentReady[m.id]={enabled:true,generation:m.generation};
+    }
+    ensure();
+    return {signedChatSwitches:currentMembers.flatMap(m=>{
+      const row=m.state==='replacement_pending'?members.signedStage(projectKey,m.id,m.generation-1):
+       m.state==='idle'?members.signedStage(projectKey,m.id,m.generation-2):null;
+      if(!row||m.state==='idle'&&m.session_key!==row.target_chat)return [];
+      const phase=m.state==='replacement_pending'?'awaiting_initialization':onboardingReceipts.ready(projectKey,m.id,m.generation,roleProfiles.get(projectKey,m.role)?.revision??0)?'ready':'initialization_pending';
+      if(phase==='ready'&&Date.now()-row.staged_at>86400000)return [];
+      return [{memberId:m.id,state:phase,expectedGeneration:row.source_generation+1,targetGeneration:row.source_generation+2,targetChatId:row.target_chat}];
+     }),chatRecoveryCards:currentMembers.map(m=>makeChatRecovery(projectKey,m)).filter(Boolean),archiveSummary,openclawExecutionWatchEnabled:!!observer,employeePersonaEnabled:process.env.OPENCLAW_EMPLOYEE_PERSONA_V1==='1',employeeEnrollmentAvailable:!!creationStart&&!!employeeInitialization&&policy.authorized===true&&policy.allowEmployeeChatCreation===true&&policy.allowEmployeeInitialization===true,managedStaffingEnabled:policy.allowManagedProjectStaffing===true,ownerWorkChatReady,ownerDmAttachmentReady,projectShortCode:chatRegistry.userProject(projectKey)?.shortCode??null,projectGit:await describeManagedGit(projectKey),chatProvision:((r)=>r?{name:r.name,state:r.state,code:r.code}:null)(chatRegistry.userProvision(projectKey)),
      automaticChatProject:!!adapters.projectSetup?.alProjects,ownerLeadProposalEnabled:proposalEnabled,ownerLeadPending:proposalEnabled?proposedRows.filter(r=>['submitted','revision_requested'].includes(r.state)).map(r=>({
      id:r.id,revision:r.revision,...ownerLeadProposal.status(projectKey,r.id,r.revision)
-    })):[],autonomousDelivery:projectAutonomousDelivery({pipeline:delivery,projectKey,policy,plans:currentPlans,requests:productRequests.list(projectKey)}),planExecution:projectPlanExecution({plans:currentPlans,tasks:currentTasks,members:currentMembers,dispatches:currentDispatches,
-     paused:policy.paused===true,executionEnabled:policy.allowHierarchicalPlanExecution===true}),hierarchicalExecutionEnabled:policy.allowHierarchicalPlanExecution===true,leadPlanDraftEnabled:!!leadDraft&&policy.allowPlanInvitations===true,leadPlanDrafts:leadDraft&&policy.allowPlanInvitations===true?productRequests.list(projectKey).filter(r=>r.state==='approved'&&!r.task_plan).flatMap(r=>{const receipt=leadDraft.status(projectKey,{id:r.id,requestRevision:r.revision});return receipt?[{id:r.id,revision:r.revision,...receipt}]:[];}):[],taskPlanReviews:currentPlans,recentBehavior:behavior.list(projectKey,{limit:5}).rows,enrollmentIncidentTracking:policy.trackEnrollmentIncidents!==false,leaderEnrollmentInbox:enrollmentIncidents.listOpen(projectKey),chatCreations:chatCreations.list(projectKey).map(creationSummary),developmentPolicy:employeeDevelopmentPolicy(),scheduler:runtime.status(projectKey),readiness:inspectTeamReadiness({adapters,providers,policy,responseEnabled,messageEnabled}),onboarding:currentMembers.map(m=>({memberId:m.id,generation:m.generation,ready:onboardingReceipts.ready(projectKey,m.id,m.generation,roleProfiles.get(projectKey,m.role)?.revision??0)})),staffingRequests:staffing.list(projectKey),messageWaits:waits.list(projectKey),recentMessages:mailbox.recent(projectKey),productAttention:productAttention({requests:productRequests.list(projectKey),reports:productReports.list(projectKey),tasks:currentTasks}),productReports:productReports.list(projectKey),productRequests:proposalEnabled?proposedRows.map(r=>({...r,dialogue:productRequests.dialogue(projectKey,r.id)})):proposedRows,productProgress:productRequests.list(projectKey).map(r=>productProgress(r,currentTasks)),leaderDeliveryEnabled:leaderEnabled&&policy.allowLeaderDelivery===true,leaderQueue:inspectLeaderQueue({requests:productRequests,members,execution,projectKey}),responseProtectionEnabled:responseEnabled,messageDeliveryEnabled:messageEnabled,responseLanes:currentMembers.map(m=>execution.active(projectKey,m.id)).filter(Boolean),organization:organization.list(projectKey),capabilityGrants:grants.list(projectKey),skills:skills.list(projectKey),staffingCapacity:{max:policy.maxMembers??12,reserved:staffing.reserved(projectKey)},projectType:projectTypes.typeOf(projectKey),roles:projectTypes.listRoles(projectKey),roleProfiles:roleProfiles.list(projectKey),tasks:currentTasks,members:currentMembers,dispatches:currentDispatches,workspaces:workspaces.list(projectKey),recoveryRequired:currentDispatches.filter(d=>['reserved','sending','uncertain'].includes(d.state)).map(d=>({dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,state:d.state,updatedAt:d.updated_at}))};},
-   async close(){if(closed)return;closed=true;clearInterval(deliveryTimer);await delivery?.drain();await deliveryAdapter?.close?.();await Promise.allSettled([...active].map(p=>runtime.stop(p)));await runtime.drain();for(const s of opened.reverse())s.close();}
+    })):[],autonomousDelivery:projectAutonomousDelivery({pipeline:delivery,projectKey,policy,plans:currentPlans,requests:proposedRows}),planExecution:projectPlanExecution({plans:currentPlans,tasks:currentTasks,members:currentMembers,dispatches:currentDispatches,
+     paused:policy.paused===true,executionEnabled:policy.allowHierarchicalPlanExecution===true}),hierarchicalExecutionEnabled:policy.allowHierarchicalPlanExecution===true,leadPlanDraftEnabled:!!leadDraft&&policy.allowPlanInvitations===true,leadPlanDrafts:leadDraft&&policy.allowPlanInvitations===true?proposedRows.filter(r=>r.state==='approved'&&!r.task_plan).flatMap(r=>{const receipt=leadDraft.status(projectKey,{id:r.id,requestRevision:r.revision});return receipt?[{id:r.id,revision:r.revision,...receipt}]:[];}):[],taskPlanReviews:currentPlans,recentBehavior:behavior.list(projectKey,{limit:5}).rows,enrollmentIncidentTracking:policy.trackEnrollmentIncidents!==false,leaderEnrollmentInbox:enrollmentIncidents.listOpen(projectKey),chatCreations:chatCreations.list(projectKey).map(creationSummary),developmentPolicy:employeeDevelopmentPolicy(),scheduler:runtime.status(projectKey),readiness:inspectTeamReadiness({adapters,providers,policy,responseEnabled,messageEnabled}),onboarding:currentMembers.map(m=>({memberId:m.id,generation:m.generation,persona:onboardingReceipts.persona(projectKey,m.id,m.generation),ready:onboardingReceipts.ready(projectKey,m.id,m.generation,roleProfiles.get(projectKey,m.role)?.revision??0)})),staffingRequests:staffing.list(projectKey),messageWaits:waits.list(projectKey),recentMessages:mailbox.recent(projectKey),employeeScreenshotReceipts:screenshotTransfers&&policy.allowEmployeeScreenshotTransfer===true?screenshotTransfers.list(projectKey,mailbox.recent(projectKey).map(m=>m.id)):[],productAttention:productAttention({requests:proposedRows,reports:visibleReports(projectKey),tasks:currentTasks}),productReports:visibleReports(projectKey),productRequests:proposalEnabled?proposedRows.map(r=>({...r,dialogue:productRequests.dialogue(projectKey,r.id)})):proposedRows,productProgress:proposedRows.map(r=>productProgress(r,currentTasks)),leaderDeliveryEnabled:leaderEnabled&&policy.allowLeaderDelivery===true,leaderQueue:inspectLeaderQueue({requests:visibleLeaderRequests,members,execution,projectKey}),responseProtectionEnabled:responseEnabled,messageDeliveryEnabled:messageEnabled,responseLanes:currentMembers.map(m=>execution.active(projectKey,m.id)).filter(Boolean),organization:organization.list(projectKey),capabilityGrants:grants.list(projectKey),skills:skills.list(projectKey),staffingCapacity:{max:policy.maxMembers??12,reserved:staffing.reserved(projectKey)},projectType:projectTypes.typeOf(projectKey),roles:projectTypes.listRoles(projectKey),roleProfiles:roleProfiles.list(projectKey),tasks:currentTasks,members:currentMembers,dispatches:currentDispatches,workspaces:workspaces.list(projectKey),recoveryRequired:currentDispatches.filter(d=>['reserved','sending','uncertain'].includes(d.state)).map(d=>({dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,state:d.state,updatedAt:d.updated_at}))};},
+   async close(){if(closed)return;closed=true;await observer?.close();clearInterval(deliveryTimer);clearInterval(screenshotTimer);await screenshotTransfers?.drain();await delivery?.drain();await deliveryAdapter?.close?.();await Promise.allSettled([...active].map(p=>runtime.stop(p)));await runtime.drain();for(const s of opened.reverse())s.close();}
   };
  }catch(e){for(const s of opened.reverse())s.close();throw e;}
 }

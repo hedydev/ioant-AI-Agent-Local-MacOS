@@ -56,3 +56,411 @@
  .autonomous .workspace main{padding-inline:12px}
  .owner-inbox-action{min-height:44px}
 }
+
+
+/* Owner's workspace: the overview is a lobby, while approvals and chat remain separate tasks. */
+#leaderShortcut{display:block;margin:12px;padding:7px 0;color:var(--accent);font-weight:650}
+#leaderShortcut[hidden],#mobileTeamNav,#workChatBack,#planRoomBack{display:none}
+.autonomous .lobby-column{display:grid;align-content:start;gap:12px;min-width:0}
+.autonomous .lobby-column .lobby-panel{margin:0;background:var(--panel)}
+.autonomous .lobby-column article:not(.behavior-row){box-shadow:none;border-radius:0;border:0;border-bottom:1px solid var(--line);padding:8px 0;background:transparent}
+.autonomous .lobby-column article:last-child{border-bottom:0}
+.autonomous #overviewPeople:not(:has(article)){display:none}
+.autonomous #workbenchPending{margin:0 0 12px;border-color:color-mix(in srgb,var(--line),var(--accent) 20%);padding:10px 12px}
+#workbenchPending p{margin:0;font-weight:650}
+#workbenchPending a{border-radius:8px;background:var(--accent);color:#fff;padding:7px 12px;white-space:nowrap}
+.autonomous .work-chat aside,.autonomous .work-chat-thread{background:var(--panel)}
+.chat-search{font-size:var(--console-meta);color:var(--muted);margin:6px 0 12px}
+.chat-search input{display:block;width:100%;min-width:0;margin-top:3px}
+#workChatPeople button[hidden]{display:none}
+.autonomous .work-chat-bubble.owner{background:var(--tint)}
+.autonomous .work-chat-bubble.employee{background:var(--bg)}
+.chat-thread-heading{display:flex;align-items:center;gap:8px}
+.autonomous #approvalDetails{position:fixed;inset:0 0 0 auto;margin:0;width:min(31rem,100vw);height:100dvh;max-height:none;border-radius:12px 0 0 12px;background:var(--panel);padding:18px;box-sizing:border-box}
+.autonomous #approvalDetails::backdrop{background:#11182735}
+.approval-source{color:var(--muted);background:var(--bg);border-radius:8px;padding:8px 10px}
+.approval-decisions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding-top:10px}
+@media(max-width:700px){
+ .autonomous .workspace main{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+ #mobileTeamNav{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;inset:auto 0 0;z-index:3;background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+ #mobileTeamNav a,#mobileTeamNav button{display:flex;align-items:center;justify-content:center;gap:4px;color:var(--ink);min-height:48px;font-size:.84rem;background:transparent;border:0;margin:0;white-space:nowrap;border-radius:0}
+ #mobileTeamNav .nav-icon{width:17px;height:17px;flex:0 0 17px}
+ #mobileTeamNav [aria-current=page]{color:var(--accent);background:var(--tint);font-weight:700}
+ #mobileInboxBadge{font-size:.7rem;min-width:1.15rem;min-height:1.15rem}
+ .autonomous .work-chat:not([data-thread=true]) .work-chat-thread,.autonomous .work-chat[data-thread=true]>aside{display:none}
+ #workChatBack,#planRoomBack{display:inline-block;min-height:44px;margin:0;background:var(--tint);color:var(--accent)}
+ .autonomous #approvalDetails{width:100vw;max-width:none;border-radius:0;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+ #approvalDetails .approval-decisions{position:sticky;bottom:0;background:var(--panel);padding-bottom:8px}
+ .autonomous #workChatSearch,.autonomous #workChatDraft,.autonomous #planRoomDraft{font-size:16px}
+}
+
+#workChatForm[hidden]{display:none}
+
+.autonomous #sidebar h2 label{margin:0;font:inherit}
+.project-switcher{padding:0 8px 8px}
+.autonomous .project-switcher select{width:100%;min-width:0;padding:7px 9px;margin:0;font-size:.875rem;border-radius:8px}
+.workspace-project-name{font-size:.86rem;color:var(--muted);font-weight:650}
+#globalScopeHint{margin:0 0 12px}
+.project-setup-review{border:1px solid var(--line);border-radius:9px;padding:7px 12px;color:var(--muted)}
+.project-setup-review ul{margin:3px 0 4px;padding-inline-start:1.1rem}
+.autonomous #members .employee-card{display:grid;gap:9px;padding:12px;border-radius:12px;box-shadow:none}
+.employee-card-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px}
+.employee-card-identity{display:grid;min-width:0}
+.employee-card-identity strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.employee-card-identity small,.employee-card-work small,.employee-card .employee-binding small{color:var(--muted)}
+.employee-card-work{border-block:1px solid var(--line);padding:7px 0}
+.employee-card-work p{margin:1px 0;overflow-wrap:anywhere}
+.employee-card .employee-binding{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.employee-card-enrollment{color:var(--muted)}
+.employee-card .employee-actions{margin-top:0}
+.employee-card .employee-actions button{min-height:36px;margin:0}
+.im-field-label{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.im-message-time{display:block;font-size:.72rem;color:var(--muted);margin-top:4px;text-align:end;white-space:nowrap}
+.im-system-note{align-self:center;color:var(--muted);margin:.25rem 0}
+.autonomous .work-chat-thread{min-height:0}
+.autonomous #workChatMessages,.autonomous #planRoomTimeline{display:flex;flex-direction:column;gap:8px;min-height:15rem;max-height:53dvh;overflow-y:auto}
+.autonomous .work-chat-thread .im-workflow-entry,.autonomous .work-chat-thread .im-system-card{
+ align-self:stretch;margin:0;padding:7px 9px;border:1px solid var(--line);border-radius:9px;background:var(--bg);box-shadow:none}
+.im-workflow-action{margin:6px 0 0}
+.im-room-members{margin:0 0 8px;color:var(--muted);font-size:.75rem}
+.im-room-members p{margin:.3rem 0 0}
+.im-group-avatar{flex:none;display:inline-grid;place-items:center;border-radius:8px;background:var(--tint);color:var(--accent);width:2rem;height:2rem}
+.autonomous .im-group-contact{display:flex;align-items:center;gap:7px}
+.im-group-contact>span:last-child{overflow:hidden;text-overflow:ellipsis}
+.autonomous :is(#planRoomForm,#workChatForm){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;padding-top:8px;border-top:1px solid var(--line)}
+.autonomous :is(#planRoomForm,#workChatForm)[hidden]{display:none}
+.autonomous :is(#planRoomForm,#workChatForm) label{margin:0}
+.autonomous :is(#planRoomSend,#workChatSend){margin:0;background:var(--accent);color:#fff}
+.autonomous :is(#planRoomSend,#workChatSend):disabled{opacity:.45}
+@media(max-width:700px){
+ .autonomous .project-switcher select{font-size:16px}
+ .autonomous #workChatMessages,.autonomous #planRoomTimeline{min-height:12rem;max-height:48dvh}
+}
+
+/* A project selector sits in the project content, never in the global header. */
+.project-scope-bar{display:flex;align-items:center;gap:10px;margin-bottom:12px;min-width:0}
+.project-scope-bar[hidden]{display:none}
+.project-scope-bar label{margin:0;color:var(--muted);white-space:nowrap}
+.autonomous .project-scope-bar #project{width:min(100%,22rem);margin:0;max-width:100%;min-width:0;font-size:16px}
+.task-filter-chip{display:flex;align-items:center;justify-content:space-between;gap:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:9px;margin:0;padding:7px 9px}
+.task-filter-chip[aria-pressed=true]{background:var(--tint);color:var(--accent);border-color:var(--accent)}
+.task-row-title{display:grid;min-width:0;gap:2px}
+.task-row-title small,#taskResultCount{color:var(--muted)}
+.task-empty{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;color:var(--muted)}
+#taskPlanReviews summary>strong{min-width:0;overflow-wrap:anywhere}
+#taskPlanReviews summary>.pill{white-space:normal;text-align:right}
+.autonomous .work-chat:not([hidden]){height:clamp(25rem,calc(100dvh - 143px),66rem);align-items:stretch}
+.autonomous .work-chat>aside{overflow:auto}
+.autonomous .work-chat-thread:not([hidden]){display:grid;min-height:0}
+.autonomous #workDirectThread:not([hidden]){grid-template-rows:auto minmax(0,1fr) auto auto auto}
+.autonomous #planRoomThread:not([hidden]){grid-template-rows:auto auto minmax(0,1fr) auto auto}
+.autonomous #workChatMessages,.autonomous #planRoomTimeline{min-height:0;max-height:none;overflow:auto;padding:8px 1px}
+#workChatStatus,#planRoomStatus{margin:5px 0 0}
+#workChatStatus:empty,#planRoomStatus:empty{display:none}
+#workChatCards:empty{display:none}
+.im-message-row{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.im-message-row.owner{justify-content:flex-end}
+.im-message-row.employee .employee-avatar{width:32px!important;height:32px!important;flex:0 0 32px;border-radius:8px!important}
+.im-message-row.employee .employee-avatar svg{width:21px;height:21px}
+.autonomous .im-message-row .work-chat-bubble{max-width:min(80%,40rem);margin:0;background:var(--bg);box-shadow:none}
+.autonomous .im-message-row .work-chat-bubble.owner{background:var(--tint);border-color:transparent}
+.im-group-avatars{display:inline-flex;align-items:center;gap:2px;flex:none}
+.im-group-avatars .employee-avatar{width:18px!important;height:20px!important;border-radius:5px!important}
+.im-group-avatars .employee-avatar svg{width:14px;height:14px}
+.im-group-avatars>small{padding-left:3px}
+#projectDocumentText{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+@media(max-width:700px){
+ .autonomous .work-chat:not([hidden]){height:clamp(21rem,calc(100dvh - 205px),60rem)}
+ .autonomous .work-chat[data-thread=true]>aside,.autonomous .work-chat:not([data-thread=true]) .work-chat-thread{display:none!important}
+ .autonomous .im-message-row .work-chat-bubble{max-width:calc(100% - 42px)}
+}
+.project-document-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:9px 0;margin:0;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none}
+.project-document-row strong{overflow-wrap:anywhere}
+.project-document-row small{color:var(--muted)}
+.project-document-row button{margin:0}
+.im-direct-receipt{display:flex;justify-content:flex-end;align-items:center;gap:8px;color:var(--muted)}
+.im-direct-receipt button{margin:0;padding:3px 7px;min-height:28px;font-size:.75rem}
+.autonomous #workChatMessages>.im-system-card>div{display:grid;gap:8px;padding-top:9px}
+
+/* The work chat gets the remaining viewport, not a viewport-height box below the headers. */
+html:has(body[data-console-view=work-chat]),
+.autonomous[data-console-view=work-chat]{overflow:hidden;overscroll-behavior:none}
+.autonomous[data-console-view=work-chat]{height:var(--team-visible-height,100dvh);min-height:0}
+.autonomous[data-console-view=work-chat] #sidebar{height:var(--team-visible-height,100dvh)}
+.autonomous[data-console-view=work-chat] .workspace{
+ display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:hidden}
+.autonomous[data-console-view=work-chat] .workspace>header{flex:0 0 auto}
+.autonomous[data-console-view=work-chat] .workspace>main{
+ display:flex;flex:1 1 auto;flex-direction:column;min-height:0;min-width:0;overflow:hidden;padding-bottom:12px}
+.autonomous[data-console-view=work-chat] :is(.project-scope-bar,.pagehead,#status,#notice){flex:0 0 auto}
+.autonomous[data-console-view=work-chat] .work-chat:not([hidden]){
+ flex:1 1 auto;min-height:0;height:auto;max-height:none;overflow:hidden}
+.autonomous[data-console-view=work-chat] .work-chat-thread:not([hidden]){
+ display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.autonomous[data-console-view=work-chat] .work-chat-thread>.chat-thread-heading{flex:0 0 auto}
+.autonomous[data-console-view=work-chat] .im-room-members{
+ flex:0 0 auto;max-height:16dvh;overflow-y:auto}
+.autonomous[data-console-view=work-chat] .im-scroll{
+ flex:1 1 auto;min-height:0;min-width:0;max-height:none;overflow:auto;overscroll-behavior:contain;padding:6px 2px}
+.autonomous[data-console-view=work-chat] #workChatMessages{
+ min-height:0;max-height:none;overflow:visible;padding:0}
+.autonomous[data-console-view=work-chat] .im-composer{
+ flex:0 0 auto;padding-top:4px;background:var(--panel)}
+.autonomous[data-console-view=work-chat] .im-composer textarea{
+ display:block;max-height:5.5rem;min-height:2.75rem;resize:none;box-sizing:border-box}
+.autonomous[data-console-view=work-chat] :is(#workChatStatus,#planRoomStatus){margin:0 0 4px}
+@media(max-width:700px){
+ .autonomous[data-console-view=work-chat] .workspace>main{padding-bottom:calc(51px + env(safe-area-inset-bottom))}
+ .autonomous[data-console-view=work-chat][data-chat-keyboard=true] .workspace>main{padding-bottom:6px}
+ .autonomous[data-console-view=work-chat][data-chat-keyboard=true] #mobileTeamNav{display:none}
+}
+@media(max-height:540px){
+ .autonomous[data-console-view=work-chat] .workspace>header{height:44px;padding-block:2px}
+ .autonomous[data-console-view=work-chat] .workspace>main{padding-top:6px}
+ .autonomous[data-console-view=work-chat] :is(.project-scope-bar,.pagehead){margin-bottom:5px}
+ .autonomous[data-console-view=work-chat] .work-chat,.autonomous[data-console-view=work-chat] .work-chat-thread{padding:7px!important}
+}
+
+/* Match the desktop reference: chat spans the workspace even when the thread is empty. */
+.autonomous[data-console-view=work-chat] .workspace>main{
+ inline-size:100%;max-inline-size:none;margin-inline:0;align-self:stretch}
+.autonomous[data-console-view=work-chat] .work-chat:not([hidden]){
+ inline-size:100%;min-inline-size:0;grid-template-columns:13rem minmax(0,1fr)}
+.autonomous[data-console-view=work-chat] :is(.work-chat>aside,.work-chat-thread,.im-scroll){
+ min-inline-size:0;max-inline-size:100%}
+.autonomous[data-console-view=work-chat] .im-contact{min-inline-size:0}
+.autonomous[data-console-view=work-chat] .im-contact>span:first-child{flex-shrink:0}
+.autonomous[data-console-view=work-chat] .im-contact>span:last-child{min-inline-size:0}
+.autonomous[data-console-view=work-chat] .im-contact:not(.im-group-contact)>span:last-child :is(strong,small){
+ display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.autonomous[data-console-view=work-chat] .im-message-row .work-chat-bubble{
+ min-inline-size:0;overflow-wrap:anywhere}
+@media (min-width:701px) and (max-width:1050px){
+ .autonomous[data-console-view=work-chat] .work-chat:not([hidden]){grid-template-columns:11rem minmax(0,1fr)}
+}
+@media (max-width:700px){
+ .autonomous[data-console-view=work-chat] .work-chat:not([hidden]){grid-template-columns:minmax(0,1fr)}
+}
+
+/* Shared only by the talent library and project member lists. */
+.autonomous .talent-grid .personnel-card{
+ display:grid;grid-template-rows:auto 1fr auto;gap:10px;align-items:start;border-radius:12px;
+ padding:12px;min-width:0;background:var(--panel);box-shadow:none}
+.personnel-card-heading{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;min-width:0}
+.personnel-card-icons{display:flex;align-items:center;gap:4px}
+.personnel-robot-icon,.personnel-occupation-icon{display:inline-flex;align-items:center;justify-content:center}
+.personnel-card .employee-avatar{width:38px!important;height:38px!important;border-radius:9px!important}
+.personnel-card .employee-avatar svg{width:23px;height:23px}
+.personnel-occupation-icon{width:22px;height:22px;border-radius:6px;color:var(--muted);background:var(--bg);border:1px solid var(--line)}
+.personnel-occupation-icon .nav-icon{width:14px;height:14px}
+.personnel-card-identity{min-width:0;display:grid;gap:2px}
+.personnel-card-identity strong,.personnel-card-identity small{overflow-wrap:anywhere}
+.personnel-card-identity small,.personnel-card-body>p{color:var(--muted)}
+.personnel-card-status{justify-self:end;align-self:start;max-width:7rem;line-height:1.35;text-align:right}
+.personnel-card-body{display:grid;gap:6px;min-width:0}
+.personnel-card-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.personnel-card-actions button{margin:0;min-height:36px;padding:4px 9px}
+@media(max-width:700px){.personnel-card-actions button{min-height:44px}}
+
+/* Shared semantic status text, independent of connectivity checks. */
+.autonomous [data-tone="success"]{color:#13643e}
+.autonomous [data-tone="warning"]{color:#855600}
+.autonomous [data-tone="danger"]{color:#ad2527}
+body.autonomous[data-theme="dark"] [data-tone="success"]{color:#7de4ab}
+body.autonomous[data-theme="dark"] [data-tone="warning"]{color:#ffce72}
+body.autonomous[data-theme="dark"] [data-tone="danger"]{color:#ff9b9b}
+.provider-settings .settings-facts{display:grid;grid-template-columns:minmax(7em,max-content) 1fr;gap:8px 16px;margin:14px 0}
+.provider-settings .settings-facts dd{margin:0}
+.provider-settings .lobby-panel{margin-top:12px}
+#workChatEmployee:not([hidden]){display:flex;align-items:center;gap:9px;min-width:0;max-width:100%;text-align:left;background:transparent;border-color:transparent;padding:3px 7px}
+#workChatEmployee:hover{border-color:var(--border)}
+.chat-employee-summary{display:grid;gap:2px;min-width:0}
+.chat-employee-summary>strong,.chat-employee-summary>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-employee-arrow{font-size:17px}
+.skill-document-list{display:grid;gap:7px}
+.skill-document-list>button{display:flex;justify-content:space-between;align-items:center;gap:6px;overflow-wrap:anywhere;text-align:left}
+.skill-document{width:min(680px,calc(100% - 30px));max-width:calc(100% - 30px)}
+.skill-document-body{max-height:54vh;overflow:auto;overflow-wrap:anywhere}
+.skill-document-body pre{white-space:pre-wrap}
+#runtimeProjects,#grantInventory{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px}
+#grantOptions label{display:flex;align-items:center;gap:7px}
+#grantOptions input[type="checkbox"]{width:auto}
+.chat-contact-status{font-size:.68rem;font-weight:500;white-space:nowrap;margin-inline-start:auto}
+#workChatForm .chat-input-tools{grid-column:1 / -1;display:flex;gap:5px}
+#workChatForm .chat-input-tools button{min-height:26px;padding:3px 8px}
+#workChatInputStatus:empty{display:none}
+#workChatInputStatus{margin:0;font-size:.74rem}
+#workChatFileDialog label input{width:100%}
+
+.team-resource-picker{width:min(650px,calc(100% - 28px));max-width:calc(100% - 28px)}
+.team-resource-picker input[type=search]{width:100%;font-size:16px;box-sizing:border-box}
+.team-resource-picker .resource-picker-list{display:grid;gap:7px;max-height:min(48vh,400px);overflow:auto;margin:9px 0}
+.team-resource-picker .resource-picker-row{display:grid;text-align:left;gap:3px;margin:0;white-space:normal;overflow-wrap:anywhere}
+.team-resource-picker .resource-picker-row[aria-pressed=true]{border-color:var(--accent);background:var(--tint)}
+.team-resource-picker .resource-picker-row small{color:var(--muted)}
+
+/* ChatGPT-inspired private composer; no effect on conversation or footer routing. */
+.autonomous #workChatForm:not([hidden]){display:flex;flex-direction:column;align-items:stretch;gap:5px;border:1px solid var(--line);border-radius:18px;padding:8px 10px;background:var(--panel)}
+.autonomous #workChatForm:focus-within{border-color:var(--accent)}
+.autonomous #workChatForm label{display:block}
+.autonomous #workChatDraft{display:block;width:100%;min-height:42px;max-height:124px;resize:vertical;background:transparent;border:0;box-shadow:none;outline:0;padding:6px;line-height:1.45}
+#workChatForm .chat-input-tools{position:relative;align-items:center;gap:7px}
+#workChatForm .composer-icon-button{display:grid;place-items:center;width:34px;height:34px;min-width:34px;padding:0;border-radius:50%;margin:0;background:var(--tint);color:var(--ink);border:1px solid transparent}
+#workChatForm .composer-icon-button:hover,#workChatForm .composer-icon-button:focus-visible{border-color:var(--accent)}
+#workChatForm .composer-icon-button svg{width:18px;height:18px;margin:0}
+#workChatForm #workChatSend{margin-inline-start:auto;background:var(--accent);color:#fff}
+#workChatForm .composer-attach-popover{position:absolute;z-index:5;bottom:calc(100% + 7px);left:0;width:min(248px,70vw);padding:8px;border:1px solid var(--line);background:var(--panel);border-radius:12px;box-shadow:0 5px 20px #0002}
+#workChatForm .composer-attach-popover p{margin:4px 6px;font-size:.75rem}
+#workChatForm .composer-attach-popover[hidden],.composer-attachments[hidden]{display:none}
+.composer-attachments{display:flex;gap:6px;flex-wrap:wrap}
+.composer-attachment{display:flex;align-items:center;gap:4px;border:1px solid var(--line);background:var(--tint);border-radius:999px;padding:0 3px}
+.composer-attachment button{background:transparent;border:0;margin:0;font-size:.75rem;padding:3px 7px}
+.composer-attachment button svg{width:14px;height:14px}
+.work-chat-file{display:flex;align-items:center;flex-wrap:wrap;gap:7px;border:1px solid var(--line);border-radius:11px;padding:7px}
+.work-chat-file-glyph{display:grid;place-items:center;width:28px;height:28px;border-radius:7px;background:var(--tint);color:var(--accent)}
+.work-chat-file-meta{display:grid;flex:1;min-width:7em}
+.work-chat-file button{margin:0}
+.work-chat-media-dialog{width:min(850px,calc(100vw - 30px));max-width:calc(100vw - 30px)}
+.work-chat-media-dialog iframe{display:block;width:100%;height:min(58vh,530px);border:1px solid var(--line);border-radius:8px;margin:8px 0}
+
+/* Employees keep one status treatment in chat, team cards, and the detail dialog. */
+.autonomous .employee-status-badge{display:inline-flex;align-items:center;justify-self:start;align-self:start;width:max-content;max-width:100%;white-space:normal;overflow-wrap:anywhere;border:1px solid currentColor;border-radius:999px;padding:1px 6px;font-size:.68rem;line-height:1.35;font-weight:600}
+.autonomous #workChatPeople .employee-contact{display:grid;grid-template-columns:36px minmax(0,1fr);align-items:start;gap:8px;text-align:left;white-space:normal;min-width:0;padding:7px}
+.autonomous #workChatPeople .employee-contact>span:first-child{width:36px;height:36px;margin:0}
+.autonomous #workChatPeople .employee-contact .employee-contact-identity{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-width:0}
+.autonomous #workChatPeople .employee-contact :is(.employee-contact-name,.employee-contact-role){white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.3}
+.autonomous #workChatPeople .employee-contact-pin{display:inline-block;margin-inline-start:4px;color:var(--muted);font-size:.63rem;font-weight:500;white-space:nowrap}
+.chat-dictation-actions{display:flex;gap:6px}
+.chat-dictation-actions button{padding:3px 8px;margin:0;font-size:.72rem}
+.chat-dictation-actions button[hidden]{display:none}
+#workChatAttachOptions:not([hidden]){display:grid;gap:3px}
+#workChatAttachOptions button{display:flex;align-items:center;min-height:32px;gap:8px;text-align:left}
+#workChatAttachOptions button svg,.local-attachment-chip .composer-attachment-preview svg{width:16px;height:16px;flex:none}
+.local-attachment-chip{min-width:0;max-width:100%}
+.local-attachment-chip .composer-attachment-preview{display:flex;align-items:center;gap:5px;min-width:0}
+.local-attachment-chip .composer-attachment-preview span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.local-attachment-state{white-space:nowrap;font-size:.64rem;color:var(--muted)}
+.composer-local-media{display:block;max-width:100%;max-height:57vh;margin:8px auto}
+
+/* Decorative icon language shared by module headings and overview cards. */
+.team-module-icon{display:inline-grid;place-items:center;flex:none;inline-size:1.65rem;block-size:1.65rem;border-radius:.5rem;background:color-mix(in srgb,var(--module-ink) 10%,transparent);color:var(--module-ink);--module-ink:var(--accent);vertical-align:middle}
+.team-module-icon svg{inline-size:1rem;block-size:1rem}
+.team-module-icon[data-icon-tone="info"]{--module-ink:#2767b4}
+.team-module-icon[data-icon-tone="success"]{--module-ink:#11795d}
+.team-module-icon[data-icon-tone="warning"]{--module-ink:#a45b0b}
+.team-module-icon[data-icon-tone="danger"]{--module-ink:#af3941}
+.team-module-icon[data-icon-tone="neutral"]{--module-ink:var(--muted)}
+.autonomous[data-theme="dark"] .team-module-icon[data-icon-tone="info"]{--module-ink:#8fbcff}
+.autonomous[data-theme="dark"] .team-module-icon[data-icon-tone="success"]{--module-ink:#7de4ab}
+.autonomous[data-theme="dark"] .team-module-icon[data-icon-tone="warning"]{--module-ink:#ffce72}
+.autonomous[data-theme="dark"] .team-module-icon[data-icon-tone="danger"]{--module-ink:#ff9b9b}
+.team-module-title:not(summary){display:flex;align-items:center;gap:.45rem;min-inline-size:0}
+summary.team-module-title>.team-module-icon{margin-inline:.3rem .35rem}
+.autonomous .workspace #overviewMetrics .team-metric{grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:clamp(.65rem,1.4vw,.95rem)}
+#overviewMetrics .team-module-icon{grid-column:2;grid-row:1/span 2;inline-size:clamp(1.9rem,4vw,2.5rem);block-size:clamp(1.9rem,4vw,2.5rem);border-radius:.7rem}
+#overviewMetrics .team-module-icon svg{inline-size:1.15rem;block-size:1.15rem}
+.task-filter-caption{display:flex;align-items:center;gap:.3rem;min-inline-size:0}
+.task-filter-caption>.team-module-icon{inline-size:1.1rem;block-size:1.1rem;background:transparent}
+.task-filter-caption>.team-module-icon svg{inline-size:.95rem;block-size:.95rem}
+
+.team-project-identity{display:inline-flex;align-items:center;gap:.45rem;min-inline-size:0;max-inline-size:100%;vertical-align:middle}
+.team-project-identity-text{min-inline-size:0;overflow-wrap:anywhere}
+.team-project-identity>.team-project-icon{inline-size:1.55rem;block-size:1.55rem}
+.card-title .team-project-icon{inline-size:2.1rem;block-size:2.1rem;border-radius:.65rem}
+.card-title strong{min-inline-size:0}
+.project-scope-bar .team-project-picker-field{position:relative;width:min(100%,22rem);min-inline-size:0}
+#projectPickerIcon:not(:empty){position:absolute;inset-inline-start:.6rem;top:50%;transform:translateY(-50%);pointer-events:none;display:flex}
+.autonomous .project-scope-bar #projectPickerIcon:not(:empty)+#project{padding-inline-start:2.5rem}
+
+.role-skill-block{margin:.75rem 0}
+.role-skill-block .actions{margin-top:.65rem}
+.role-skill-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.25rem 0;overflow-wrap:anywhere}
+.role-skill-row label{display:flex;align-items:center;gap:.4rem;margin:0;min-width:0}
+.role-skill-row input[type=checkbox]{flex:none;width:auto;margin:0}
+.role-skill-row button{flex:none}
+.role-skill-editor fieldset{max-height:40vh;overflow:auto}
+.skill-document-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.45rem}
+.skill-document-row>button:first-child{display:flex;justify-content:space-between;align-items:center;gap:.4rem;text-align:left;overflow-wrap:anywhere}
+
+.work-chat-markdown{display:grid;gap:.5rem;min-inline-size:0;overflow-wrap:anywhere}
+.work-chat-markdown :is(p,ul,ol,blockquote,pre,h3,h4,h5,h6){margin:0}
+.work-chat-markdown p{white-space:pre-wrap}
+.work-chat-markdown :is(ul,ol){padding-inline-start:1.25rem}
+.work-chat-markdown blockquote{border-inline-start:2px solid var(--line);padding-inline-start:.65rem}
+.work-chat-markdown pre{padding:.65rem;border-radius:.5rem;max-inline-size:100%;overflow:auto;background:var(--bg);white-space:pre}
+.work-chat-markdown code{overflow-wrap:normal}
+.work-chat-table{overflow:auto;max-inline-size:100%}
+.work-chat-table table{border-collapse:collapse;min-inline-size:max-content}
+.work-chat-table :is(th,td){border:1px solid var(--line);padding:.3rem .5rem;text-align:start;max-inline-size:22rem}
+.work-chat-table th{background:var(--bg)}
+.work-chat-reply-source,.work-chat-reply-origin{color:var(--muted);font-size:.75rem}
+
+.work-chat-image-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr));gap:.4rem;margin:.45rem 0;max-width:30rem}
+.work-chat-image-preview{text-align:start;display:grid;align-content:center;gap:.25rem;min-height:3.1rem;overflow-wrap:anywhere}
+.work-chat-image-preview small{color:var(--muted);font-weight:400}
+
+.chat-recovery-dialog{max-width:min(42rem,calc(100vw - 2rem))}
+.chat-handoff-package{margin:.7rem 0}
+.chat-handoff-text{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;max-height:min(21rem,45vh);overflow:auto;background:var(--surface,#151b26);padding:.65rem;border-radius:.5rem}
+
+/* One modal convention across the team console. */
+.autonomous dialog[data-team-dialog]{position:fixed;padding-top:max(44px,var(--team-dialog-padding,14px));}
+.autonomous dialog[data-team-dialog]::backdrop{background:rgb(7 13 25 / 59%);}
+.autonomous dialog[data-team-dialog] [data-team-dialog-close]{position:absolute;inset:6px 7px auto auto;width:36px;height:36px;padding:0;margin:0;display:grid;place-items:center;font-size:0;z-index:2;border-radius:9px;}
+.autonomous dialog[data-team-dialog] [data-team-dialog-close]::before{content:"×";font:500 25px/1 system-ui;}
+.autonomous dialog[data-team-dialog] [data-team-dialog-close]:focus-visible{outline:2px solid var(--accent,#649ef9);outline-offset:2px;}
+.autonomous .team-confirm-modal{width:min(420px,calc(100vw - 30px));max-height:calc(var(--team-visible-height,100dvh) - 28px);overflow:auto;}
+
+.team-persona-profile{border:1px solid var(--line,#41516c);border-radius:10px;padding:11px;margin:10px 0}
+.team-persona-profile h3{margin:0 0 6px}
+.team-persona-profile dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:5px 12px;margin:0}
+.team-persona-profile dd{margin:0;overflow-wrap:anywhere}
+
+.autonomous .team-confirm-modal h2{margin:0 0 10px;}
+.autonomous .team-confirm-modal p{white-space:pre-wrap;overflow-wrap:anywhere;}
+.autonomous .team-confirm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:15px;}
+.autonomous [data-team-confirm-apply]{background:#3765b7;color:#fff;border-color:#3765b7;}
+@media(max-width:700px){
+ .autonomous dialog[data-team-dialog]{padding-top:53px;}
+ .autonomous dialog[data-team-dialog] [data-team-dialog-close]{width:44px;height:44px;}
+ .autonomous .team-confirm-actions button{min-height:44px;}
+}
+
+/* The sticky topbar owns project context; global views still hide it. */
+.autonomous .workspace>header>.project-scope-bar{flex:1 1 25rem;max-inline-size:27rem;min-inline-size:0;margin:0}
+.autonomous .workspace>header .team-project-picker-field{flex:1 1 0;min-inline-size:0}
+.autonomous .workspace>header .project-scope-bar #project{width:100%;max-width:100%;min-width:0;text-overflow:ellipsis}
+.autonomous .workspace>header #projectPickerIcon,.autonomous .workspace>header #projectPickerIcon span{border:0;padding:0}
+.autonomous .workspace>header>button{flex:none}
+@media(max-width:400px){.autonomous .workspace>header{gap:7px;padding-inline:10px}}
+
+#employeeDetail{width:min(720px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain}
+#employeeDetailBody{display:grid;gap:14px;min-width:0}
+.employee-detail-identity{display:flex;align-items:center;gap:12px}
+.employee-detail-identity p{margin:5px 0 0}
+.employee-detail-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 14px;margin:0}
+.employee-detail-facts dt{color:var(--muted)}.employee-detail-facts dd{margin:0;overflow-wrap:anywhere}
+.employee-chat-detail{display:grid;gap:10px;min-width:0}
+.employee-chat-health{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
+.employee-chat-health p{margin:0;color:var(--muted);font-size:.88rem}
+.employee-project-binding{display:grid;gap:7px;border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}
+.employee-project-binding-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.employee-project-url{display:block;color:var(--accent);overflow-wrap:anywhere;word-break:break-word;max-width:100%;white-space:normal;font-weight:500}
+.pill[data-binding-health=missing]{color:var(--bad,#d85861);border-color:currentColor}
+.pill[data-binding-health=unverified]{color:var(--warn,#bb7b20);border-color:currentColor}
+[data-live-employee-link][hidden]{display:none!important}
+@media(max-width:520px){.employee-detail-facts{grid-template-columns:minmax(0,1fr);gap:4px}.employee-detail-facts dd+dt{margin-top:6px}}
+
+.team-organization-panel{margin-block-start:16px}
+.team-organization-panel .org-owner{width:fit-content;min-width:min(170px,100%);padding:9px 16px;margin:8px auto 0}
+.team-organization-panel .org-card{padding:10px 12px;display:grid;gap:6px;max-width:265px}
+.team-organization-panel .org-head{display:flex;align-items:center;gap:8px;min-width:0}
+.team-organization-panel .org-head>span{width:32px!important;height:32px!important;flex-shrink:0}
+.team-organization-panel .org-head svg{width:21px;height:21px}
+.team-organization-panel .org-identity{display:grid;gap:1px;min-width:0;overflow-wrap:anywhere}
+.team-organization-panel .org-identity small{color:var(--muted)}
+.team-organization-panel .org-relation{gap:6px;overflow-wrap:anywhere}
+.team-organization-panel .org-edit{justify-self:start;min-height:34px;margin:0;padding:4px 8px}
+.team-organization-panel .org-empty{text-align:center;margin-top:10px}
+.role-defaults-form{display:grid;gap:10px;margin-block:8px}
+.role-defaults-form textarea{display:block;width:100%;min-height:5rem}

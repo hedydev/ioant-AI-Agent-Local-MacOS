@@ -6,7 +6,7 @@ const id=n=>'aabbccdd-1111-4222-8333-'+String(n).padStart(12,'0');
 const config={projectKey:'lab',accountId:id(1),projectId:'g-p-'+'a'.repeat(32)};
 const session=id(2),operationId=id(3),digest='b'.repeat(64);
 const scope={projectKey:'lab',memberId:'employee',sessionKey:session,generation:1,operationId,digest};
-function fixture({wrong=false,wrongAck=false,verification=true,runtimeReady=true,inspectionOnly=false}={}){
+function fixture({wrong=false,wrongAck=false,personaReply=null,personaEnabled=false,verification=true,runtimeReady=true,inspectionOnly=false}={}){
  const posts=[],inspections=[];
  const fetchImpl=async(url,opts)=>{
   const route=url.pathname.slice('/v1/provider/'.length),body=opts.body?JSON.parse(opts.body):null;
@@ -21,7 +21,7 @@ function fixture({wrong=false,wrongAck=false,verification=true,runtimeReady=true
   if(route==='project-conversations')return Response.json({projectId:config.projectId,cursor:null,conversations:[{id:session,projectId:config.projectId}]});
   if(route==='jobs')return Response.json({job:{id:'job',requestId:operationId,accountId:config.accountId,projectId:config.projectId,
    conversationId:wrong?id(80):session,projectVerified:true,completionVerified:true,status:'complete',submitted:true,
-   userMessageId:'user',assistantMessageId:'assistant',assistantText:wrongAck?'READY':'ACK-ONBOARDING '+operationId+' '+digest}});
+   userMessageId:'user',assistantMessageId:'assistant',assistantText:wrongAck?'READY':'ACK-ONBOARDING '+operationId+' '+digest+(personaReply!==null?'\nPERSONA '+JSON.stringify(personaReply):'')}});
   assert.fail('unexpected route '+route);
  };
  const member={id:scope.memberId,session_key:session,generation:1,state:'idle',task_id:null};
@@ -29,7 +29,7 @@ function fixture({wrong=false,wrongAck=false,verification=true,runtimeReady=true
   verification:()=>verification?{account_id:config.accountId,generation:1}:null,
   listProjects:()=>[{project_key:config.projectKey,provider_project_id:config.projectId}]}};
  const client=createChatDockClient({token:'qa-fixture',fetchImpl,...(inspectionOnly?{}:{enrollmentWriteScopes:[config]})});
- const bridge=createChatDockEnrollmentTransport({client,scopes:[config],inspectionOnly,onInspection:e=>inspections.push(e.state)});
+ const bridge=createChatDockEnrollmentTransport({client,scopes:[config],inspectionOnly,personaEnabled,onInspection:e=>inspections.push(e.state)});
  return {client,bridge,posts,inspections,stores,scope:{...scope,packet:{digest,employee:{projectKey:'lab',memberId:'employee',generation:1},roleGuide:{role:'qa'}}}};
 }
 test('only explicit configured scope can create; read-only clients still have no new POST methods',async()=>{
@@ -77,4 +77,19 @@ test('reconciliation reports an ACK mismatch without accepting or leaking the re
  assert.equal(await f.bridge.employeeOnboardingTransport.inspect(scope,f.stores),null);
  assert.deepEqual(f.inspections,['acknowledgement_mismatch']);
  assert.equal(f.posts.length,0);
+});
+
+test('optional persona reuses the verified onboarding request and rejects foreign conversation',async()=>{
+ const personaReply={name:'墨芽',gender:'unspecified',personality:'curious',hobbies:['plants','reading']};
+ const f=fixture({personaEnabled:true,personaReply});
+ await f.bridge.employeeOnboardingTransport.send(f.scope,f.stores);
+ assert.match(f.posts[0][1].text,/Optional avatar profile/);
+ assert.equal(f.posts[0][1].requestId,operationId);
+ assert.deepEqual((await f.bridge.employeeOnboardingTransport.inspect(scope,f.stores)).persona,personaReply);
+ assert.equal(f.posts.length,1);
+ const other=fixture({personaEnabled:true,personaReply,wrong:true});
+ assert.equal(await other.bridge.employeeOnboardingTransport.inspect(scope,other.stores),null);
+ const noProfile=fixture({personaEnabled:true,personaReply:{...personaReply,name:'<script>'}});
+ const proof=await noProfile.bridge.employeeOnboardingTransport.inspect(scope,noProfile.stores);
+ assert.equal(proof.acknowledged,true);assert.equal(proof.persona,undefined);
 });

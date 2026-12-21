@@ -10,6 +10,7 @@
  <link rel="stylesheet" href="/team-behavior.css">
  <link rel="stylesheet" href="/team-console-density.css">
  <link rel="stylesheet" href="/team-mobile-controls.css">
+ <link rel="stylesheet" href="/team-office-mode.css">
  <script type="module" src="/team-autonomous.js"></script>
 </head>
 <body class="autonomous">
@@ -17,36 +18,40 @@
   <a class="brand" href="#dashboard"><b>◈</b> OpenClaw <small>Team</small></a>
   <nav aria-label="开发中心">
    <h2>全局管理</h2>
-   <a data-view="dashboard" href="#dashboard">Dashboard</a>
+   <a data-view="dashboard" href="#dashboard">全局概览</a>
    <a data-view="projects" href="#projects">项目管理</a>
-   <a data-view="talent" href="#talent">人力中心</a>
-   <h2>当前项目</h2>
-   <a data-view="work-chat" href="#work-chat" hidden>工作聊天</a>
-   <a data-view="approvals" data-title="待我处理" href="#approvals"><span>待我处理</span><span id="ownerInboxBadge" class="owner-inbox-count" hidden></span></a>
-   <a data-view="leader" href="#leader">Leader 沟通</a>
-   <a data-view="overview" href="#overview">项目工作台</a>
-   <a data-view="people" href="#people">项目团队</a>
-   <a data-view="behavior" href="#behavior">行为日志</a>
-   <a data-view="tasks" href="#tasks">任务管理</a>
-   <a data-view="knowledge" href="#knowledge">项目知识库</a>
-   <h2>系统管理</h2>
-   <a data-view="skills" href="#skills">Skills</a>
+   <a data-view="talent" href="#talent">人才中心</a>
    <a data-view="providers" href="#providers">AI Providers</a>
    <a data-view="runtime" href="#runtime">执行节点</a>
-   <a data-view="permissions" href="#permissions">权限管理</a>
+   <h2>当前项目</h2>
+   <a data-view="overview" href="#overview">项目工作台</a>
+    <a data-view="office" href="#office">办公室</a>
+   <a data-view="approvals" data-title="待我处理" href="#approvals"><span>待我处理</span><span id="ownerInboxBadge" class="owner-inbox-count" hidden></span></a>
+   <a data-view="work-chat" href="#work-chat" hidden>工作聊天</a>
+   <a data-view="tasks" href="#tasks">任务管理</a>
+   <a data-view="people" href="#people">项目团队</a>
+   <a data-view="knowledge" href="#knowledge">项目知识库</a>
+   <a data-view="behavior" href="#behavior">行为日志</a>
+   <a data-view="leader" href="#leader">Leader 沟通</a>
+   <h2>项目设置与诊断</h2>
+   <a data-view="skills" href="#skills">Skills</a>
+
+   <a data-view="execution" href="#execution">项目调度</a>
+   <a data-view="permissions" href="#permissions">项目权限</a>
    <a data-view="settings" href="#settings">系统设置与诊断</a>
   </nav>
-  <small class="env">●　Alpha · 隔离环境</small>
+  <a id="leaderShortcut" href="#leader" hidden>↗ 与 Leader 私聊</a><small class="env">●　Alpha · 项目控制台</small>
  </aside>
  <button id="shade" hidden aria-label="关闭导航"></button>
  <div class="workspace">
   <header>
    <button id="menu" aria-label="菜单" aria-controls="sidebar" aria-expanded="false">☰</button>
-   <label for="project">当前项目</label><select id="project" aria-label="当前项目"><option value="">加载中…</option></select>
+   <div id="projectScopeBar" class="project-scope-bar" hidden><label for="project">当前项目</label><div class="team-project-picker-field"><span id="projectPickerIcon"></span><select id="project" aria-label="当前项目"><option value="">加载中…</option></select></div></div>
+   <span id="activeProjectName" class="workspace-project-name" hidden></span>
    <button id="theme" aria-label="切换主题"></button>
   </header>
   <main>
-   <div class="pagehead"><h1 id="viewTitle">Dashboard</h1>
+   <div class="pagehead"><h1 id="viewTitle">全局概览</h1>
     <div class="actions"><small id="dashboardUpdated"></small><button id="refreshDashboard">刷新</button><button hidden id="refresh">刷新项目</button></div>
    </div>
    <p id="status" role="status">正在加载项目…</p>
@@ -54,93 +59,194 @@
    <section data-panel="dashboard">
     <div id="dashboardMetrics"></div>
     <div id="dashboardAttention" hidden></div>
-    <div class="projects-head"><h2>项目概览</h2><div class="actions"><input type="search" id="search" placeholder="搜索项目" aria-label="搜索项目"><button id="newStandaloneProject" type="button" hidden>＋ 新建项目</button></div></div>
+    <div class="projects-head"><h2 id="projectListHeading" data-module-icon="projects"><span id="projectListHeadingText">项目概览</span></h2><div class="actions"><input type="search" id="search" placeholder="搜索项目" aria-label="搜索项目"><button id="newStandaloneProject" type="button" hidden>＋ 新建项目</button></div></div>
     <div id="dashboardProjects"></div>
     <dialog id="standaloneProjectDialog" aria-labelledby="standaloneTitle">
      <div class="projects-head"><h2 id="standaloneTitle">新建项目</h2><button id="closeStandaloneProject" type="button">关闭</button></div>
-     <p>默认按项目标识新建本地 Git，也可以关联已有目录；不会创建 GitHub 远端、绑定员工、发送消息或开启派工。</p>
+     <p>新项目不继承其他项目的员工、会话、任务或审批。</p>
      <form id="standaloneProjectForm">
-      <label>项目名称<input id="setupProjectLabel" maxlength="80" required></label>
-      <label>所属工作区<select id="setupParentProject"></select></label>
-      <label>本地 Git<select id="setupCheckoutMode"><option value="create">新建本地 Git</option><option value="existing">关联已有工作目录</option></select></label>
-      <label id="setupExistingCheckoutLabel" hidden>已有工作目录<select id="setupRepository"></select></label>
+      <label>项目名称（最多 80 字符）<input id="setupProjectLabel" maxlength="80" required></label>
+      <label>项目标识（自动生成，可修改）<input id="setupProjectKey" aria-describedby="setupKeyHint" maxlength="64" pattern="[a-z][a-z0-9\-]{1,63}" required></label>
+      <p id="setupKeyHint" class="muted">用于区分项目和命名默认目录，仅限小写字母、数字和短横线。</p>
+      <label>项目短标识（2–8 位，自动建议）<input id="setupProjectShortCode" maxlength="8" minlength="2" pattern="[A-Z][A-Z0-9]{1,7}" autocapitalize="characters" aria-describedby="setupProjectCodePreview" required></label>
+      <p id="setupProjectCodePreview" class="muted"></p>
+      <label>工作目录<select id="setupCheckoutMode"><option value="create">新建本地 Git</option><option value="existing">关联已有工作目录</option></select></label>
+      <div id="setupExistingCheckoutLabel" hidden><input type="hidden" id="setupRepository"><button id="chooseSetupCheckout" type="button" aria-haspopup="dialog">选择工作目录</button></div>
       <p id="setupGitPreview" class="muted"></p>
       <label>ChatGPT Project<select id="setupChatMode"><option value="none">暂不关联</option><option value="existing">关联已有 Project</option><option value="create">自动新建并关联</option></select></label>
-      <label id="setupExistingChatLabel" hidden>已有 ChatGPT Project<select id="setupChatProject"></select></label>
+      <div id="setupExistingChatLabel" hidden><input type="hidden" id="setupChatProject"><button id="chooseSetupChat" type="button" aria-haspopup="dialog">选择 ChatGPT Project</button></div>
       <p id="setupChatPreview" class="muted"></p>
-      <label>项目标识（字母、数字和短横线）<input id="setupProjectKey" maxlength="64" pattern="[a-z][a-z0-9\-]{1,63}" required></label>
+      <fieldset class="project-setup-review"><legend>创建后</legend><ul><li>代码使用上面确认的本地工作目录，不自动创建 GitHub 远端。</li><li>员工、聊天、任务、审批、行为记录及项目知识按项目查阅。</li><li>不自动招聘、迁移旧聊天、发送消息或开启派工。</li></ul></fieldset>
       <p id="setupProjectStatus" role="status"></p>
-      <div class="actions"><button id="reloadProjectSetup" type="button">刷新选项</button><button type="submit" id="createStandaloneProject" disabled>创建项目</button></div>
+      <div class="actions"><button id="reloadProjectSetup" type="button">刷新选项</button><label>项目初始团队<select id="setupTeamStart"><option value="lead">先添加 Leader</option><option value="template">选团队模板</option><option value="later">暂不组队</option></select></label><button type="submit" id="createStandaloneProject" disabled>创建项目</button></div>
      </form>
     </dialog>
    </section>
-   <section data-panel="talent" hidden><div class="projects-head"><h2>人力资源中心</h2><button id="newTalent">＋ 新建职业</button></div><div class="team-tabs" role="group" aria-label="人才分类"><button id="talentRoleTab" aria-pressed="true">职业人才库</button><button id="talentTeamTab" aria-pressed="false">团队模板</button></div><div id="talentRolePanel"><p>职业模板可被多个项目使用，招聘后员工归属当前项目。</p><p id="talentStatus" role="status"></p><div id="talentCards" class="talent-grid"></div></div><div id="talentTeamPanel" hidden><p>可复用的团队人员构成及默认汇报关系。</p><p id="teamTemplateStatus" role="status"></p><div id="teamTemplateCards" class="talent-grid"></div></div></section>
+   <section data-panel="talent" hidden><div class="projects-head"><h2 data-module-icon="talent" data-icon-tone="info">人力资源中心</h2><button id="newTalent">＋ 新建职业</button></div><div class="team-tabs" role="group" aria-label="人才分类"><button id="talentRoleTab" aria-pressed="true">职业人才库</button><button id="talentTeamTab" aria-pressed="false">团队模板</button></div><div id="talentRolePanel"><p class="muted">模板可复用，员工归属各自项目。</p><p id="talentStatus" role="status"></p><div id="talentCards" class="talent-grid"></div></div><div id="talentTeamPanel" hidden><p id="teamTemplateStatus" role="status"></p><div id="teamTemplateCards" class="talent-grid"></div></div></section>
    <section data-panel="work-chat" class="work-chat" hidden>
-    <aside><h2>工作聊天</h2><div id="workChatPeople"></div><div id="planRoomContacts" aria-label="分工讨论群"></div><p class="legacy-leader-link"><a href="#leader">Leader 办公室与方案 →</a></p></aside>
-    <section class="work-chat-thread" id="workDirectThread"><h2 id="workChatTitle">选择一位员工</h2>
-     <div id="workChatMessages" role="log" aria-live="polite"></div><div id="workChatCards"></div>
-     <form id="workChatForm"><label>消息 <textarea id="workChatDraft" maxlength="4000" rows="2" placeholder="写消息…"></textarea></label>
-      <button id="workChatSend" type="submit" disabled>发送</button></form>
-     <p id="workChatStatus" role="status"></p>
+    <aside><h2 data-module-icon="people" data-icon-tone="info">联系人</h2><label class="chat-search">搜索联系人<input type="search" id="workChatSearch" placeholder="搜姓名或岗位"></label><div id="workChatPeople"></div><div id="planRoomContacts" aria-label="分工讨论群"></div></aside>
+    <section class="work-chat-thread" id="workDirectThread"><div class="chat-thread-heading"><button id="workChatBack" type="button">‹ 联系人</button><h2 id="workChatTitle">选择一位员工</h2><button hidden id="workChatEmployee" type="button" aria-haspopup="dialog" aria-controls="employeeDetail"></button></div>
+     <div id="workChatScroll" class="im-scroll" tabindex="0" aria-label="私聊消息"><section id="workChatRecovery" aria-label="Lead 会话故障与交接" hidden></section><div id="workChatMessages" role="log" aria-live="polite"></div><div id="workChatCards"></div></div>
+     <footer class="im-composer"><p id="workChatStatus" role="status"></p>
+     <p id="workChatInputStatus" class="muted" role="status"></p>
+     <div class="chat-dictation-actions"><button id="workChatVoiceInstall" type="button" hidden>下载中文听写包</button><button id="workChatMicCheck" type="button" hidden>检查麦克风</button></div>
+     <form id="workChatForm">
+      <div id="workChatDraftFiles" class="composer-attachments" aria-label="草稿附件" hidden></div>
+      <label><span class="im-field-label">消息</span><textarea id="workChatDraft" maxlength="4000" rows="2" placeholder="写消息…"></textarea></label>
+      <div class="chat-input-tools">
+       <button id="workChatAttachToggle" type="button" class="composer-icon-button" aria-label="添加附件" title="添加附件" aria-expanded="false" aria-controls="workChatAttachOptions">+</button>
+       <div id="workChatAttachOptions" class="composer-attach-popover" hidden>
+        <button type="button" data-attachment-kind="image">图片</button><button type="button" data-attachment-kind="document">文件</button>
+        <button id="workChatFile" type="button" aria-haspopup="dialog" aria-controls="workChatFileDialog">粘贴 Drive 链接</button>
+        <p class="muted">未接通直传的会话统一使用 Google Drive。</p>
+       <input id="workChatLocalFile" type="file" multiple hidden>
+       </div>
+       <button id="workChatVoice" type="button" class="composer-icon-button" title="听写" aria-label="听写" aria-pressed="false">听写</button>
+       <button id="workChatSend" type="submit" class="composer-icon-button" aria-label="发送" title="发送" disabled>发送</button>
+      </div>
+     </form>
+     </footer>
     </section>
     <section class="work-chat-thread" id="planRoomThread" hidden>
-     <h2 id="planRoomTitle"></h2>
-     <p id="planRoomMembers"></p>
-     <div id="planRoomInvitations"></div>
-     <div id="planRoomTimeline" role="log" aria-live="polite" tabindex="0"></div>
-     <form id="planRoomForm"><label>群消息 <textarea id="planRoomDraft" maxlength="4000" rows="2" placeholder="在分工群里留言…"></textarea></label>
-      <button id="planRoomSend" type="submit" disabled>发到群里</button></form>
-     <p id="planRoomStatus" role="status"></p>
+     <div class="chat-thread-heading"><button id="planRoomBack" type="button">‹ 联系人</button><h2 id="planRoomTitle"></h2></div>
+     <details class="im-room-members"><summary id="planRoomMemberSummary">群成员</summary><p id="planRoomMembers"></p></details>
+     <div id="planRoomTimeline" class="im-scroll" role="log" aria-live="polite" tabindex="0"><div id="planRoomInvitations"></div></div>
+     <footer class="im-composer"><p id="planRoomStatus" role="status"></p>
+     <form id="planRoomForm"><label><span class="im-field-label">群消息</span><textarea id="planRoomDraft" maxlength="4000" rows="2" placeholder="在分工群里留言…"></textarea></label>
+      <button id="planRoomSend" type="submit" disabled>发送</button></form>
+     </footer>
     </section>
    </section>
    <section data-panel="approvals" hidden>
     <div id="approvalPending"></div>
-    <details class="owner-inbox-history"><summary>历史记录</summary><div id="approvalHistory"></div></details>
+    <details class="owner-inbox-history"><summary data-module-icon="history" data-icon-tone="neutral">历史记录</summary><div id="approvalHistory"></div></details>
    </section>
-   <dialog id="approvalDetails"><div class="projects-head"><h2 id="approvalTitle">查看审批</h2><button id="closeApproval" type="button">关闭</button></div><div id="approvalBody"></div></dialog>
-   <section data-panel="leader" hidden><div id="leaderIdentity"></div><section class="lobby-panel"><div class="lobby-panel-title"><h3>Lead 异常收件箱</h3><button id="refreshEnrollmentIncidents" type="button">核对入职状态</button></div><p id="enrollmentIncidentSyncStatus" class="lobby-hint" role="status"></p><div id="leadEnrollmentInbox"></div></section><div class="leader-thread"><p>这里仅用于你与项目负责人的需求、决策和汇报，不属于团队公开动态。</p><div id="productRequests"></div></div><label>产品需求或工作指令<textarea id="leaderDraft" placeholder="输入产品需求…" maxlength="4000"></textarea></label><button id="submitProductRequest">提交需求</button><p id="requestDeliveryStatus" role="status"></p></section>
-   <section data-panel="overview" hidden class="project-lobby">
-    <section class="lobby-panel" id="projectWorkspaceBox" hidden>
-     <div class="lobby-panel-title"><h3 id="projectWorkspaceTitle">工作目录</h3><button type="button" id="newWorkspaceDevelopment" hidden>＋ 新建开发项目</button></div>
-     <div id="projectWorkspaceGit"></div><div id="projectWorkspaceChildren"></div>
+   <dialog id="approvalDetails" aria-labelledby="approvalTitle"><div class="projects-head"><h2 id="approvalTitle">查看审批</h2><button id="closeApproval" type="button">关闭</button></div><p id="approvalSource" class="approval-source"></p><div id="approvalBody"></div></dialog>
+   <section data-panel="leader" hidden><div id="leaderIdentity"></div><section class="lobby-panel"><div class="lobby-panel-title"><h3 data-module-icon="alert" data-icon-tone="warning">Lead 异常收件箱</h3><button id="refreshEnrollmentIncidents" type="button">核对入职状态</button></div><p id="enrollmentIncidentSyncStatus" class="lobby-hint" role="status"></p><div id="leadEnrollmentInbox"></div></section><div class="leader-thread"><p>这里仅用于你与项目负责人的需求、决策和汇报，不属于团队公开动态。</p><div id="productRequests"></div></div><label>产品需求或工作指令<textarea id="leaderDraft" placeholder="输入产品需求…" maxlength="4000"></textarea></label><button id="submitProductRequest">提交需求</button><p id="requestDeliveryStatus" role="status"></p></section>
+   
+    <section id="projectOfficeMode" data-panel="office" class="team-office office-workspace" aria-label="项目办公室" hidden>
+     <div class="office-stage">
+      <canvas tabindex="0" aria-label="2D 项目办公室。点击角色打开聊天；键盘可使用员工索引。">请使用员工索引。</canvas>
+     </div>
+<div class="office-ambient-controls" aria-label="办公室声音"><button type="button" id="officeWeatherSound" title="开启雨声和雷声" aria-label="开启雨声和雷声" aria-pressed="false" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13h14a3 3 0 0 0 0-6h-1a5 5 0 0 0-9-1 4 4 0 0 0-4 7Zm3 3-2 4m7-4-2 4m7-4-2 4"/></svg></button><button type="button" id="officeStereoButton" title="休息区音响" aria-label="休息区音响" aria-haspopup="dialog" aria-controls="officeStereoDialog"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><circle cx="12" cy="15" r="3"/><path d="M12 7h.01"/></svg></button></div><div class="office-zoom" id="officeZoom" hidden><button type="button" data-office-center aria-label="重置办公室视角">⌖</button></div>
+<h2 class="office-scene-title">项目办公室</h2><p id="officeRenderNotice" role="status" hidden></p><div class="office-tool-dock" role="group" aria-label="办公室工具"><button type="button" id="officeSummaryButton" aria-label="办公室概况" title="办公室概况" aria-haspopup="dialog" aria-controls="officeSummaryDialog"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 21h18M5 21V7l7-4 7 4v14m-10 0v-4h6v4M9 9h.01M15 9h.01M9 13h.01M15 13h.01"/></svg></button><button type="button" id="officeDirectoryButton" aria-label="员工索引" title="员工索引" aria-haspopup="dialog" aria-controls="officeDirectoryDialog"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="7" width="13" height="11" rx="3"/><path d="M9.5 7V4M7 12h.01M12 12h.01M8 15h3m7-6h1a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-1"/></svg></button><button type="button" id="officeTasksButton" aria-label="任务板" title="任务板" aria-haspopup="dialog" aria-controls="officeTaskDialog"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m7 9 1 1 2-2m2 2h5m-10 5 1 1 2-2m2 2h5"/></svg></button><button type="button" id="officeApprovalButton" aria-label="待审批" title="待审批" aria-haspopup="dialog" aria-controls="officeApprovalDialog"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16l2 7v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4l2-7zm-2 7h6l2 2h4l2-2h6M9 7l2-4h2l2 4"/></svg><span class="office-tool-badge" id="officeApprovalCount" aria-hidden="true">0</span></button></div>
+<dialog class="office-dock-dialog" id="officeSummaryDialog" aria-labelledby="officeSummaryDialogTitle"><h2 id="officeSummaryDialogTitle">办公室概况</h2><form method="dialog"><button type="submit">关闭</button></form><p data-office-summary></p></dialog>
+<dialog class="office-dock-dialog" id="officeDirectoryDialog" aria-labelledby="officeDirectoryDialogTitle"><h2 id="officeDirectoryDialogTitle">员工索引</h2><form method="dialog"><button type="submit">关闭</button></form><div class="office-directory-list" data-office-directory></div><div data-office-page hidden><button type="button" data-office-prev>上一组</button><span data-office-position></span><button type="button" data-office-next>下一组</button></div></dialog>
+     <aside id="officeChatDrawer" class="office-chat-drawer" aria-label="办公室私聊" hidden>
+      <div class="office-drawer-head"><span>办公室私聊</span><button id="officeChatClose" type="button" aria-label="关闭办公室私聊">关闭</button></div>
+      <div id="officeChatMount" class="work-chat"></div>
+     </aside>
     </section>
-<div class="lobby-heading"><div><h2 id="currentName"></h2><p id="summary"></p><p id="schedulerState"></p></div><a href="#leader">与 Lead 沟通 →</a></div>
+<dialog id="officeStereoDialog" class="office-dock-dialog" aria-labelledby="officeStereoTitle"><h2 id="officeStereoTitle">休息区音响</h2><form method="dialog"><button type="submit">关闭</button></form><p class="muted">本地歌曲只保留在当前页面。移除只影响播放列表，不删原文件。</p><div data-office-stereo-content></div></dialog>
+    <dialog id="officeTaskDialog" aria-labelledby="officeTaskTitle"><div class="projects-head"><button type="button" data-office-task-back hidden>返回</button><h2 id="officeTaskTitle" data-office-task-title>项目任务</h2><form method="dialog"><button>关闭</button></form></div><div data-office-task-content></div></dialog><dialog id="officeApprovalDialog" aria-labelledby="officeApprovalTitle"><div class="projects-head"><h2 id="officeApprovalTitle">待我审批</h2><form method="dialog"><button>关闭</button></form></div><div id="officeApprovalPending"></div><details><summary>审批历史</summary><div id="officeApprovalHistory"></div></details></dialog>
+<section data-panel="overview" hidden class="project-lobby">
+
+<div class="lobby-heading"><div><h2 id="currentName"></h2><a id="schedulerState" class="lobby-scheduler-link" href="#execution"></a></div></div>
+    <div id="workbenchPending" class="project-action-notice" hidden><p id="workbenchPendingText"></p><a href="#approvals">查看待办 →</a></div>
     <div id="ownerInbox" class="owner-inbox" aria-label="待我处理"></div>
     <div id="leadPlanningNext" class="owner-inbox" aria-label="Lead 分工下一步" hidden></div>
-    <section id="overviewDelivery" class="lobby-panel" hidden></section>
+    <section id="overviewChatRecovery" class="lobby-panel" aria-label="会话故障与交接" hidden></section><section id="overviewDelivery" class="lobby-panel" hidden></section>
+    <div id="overviewListMode" class="office-overview-details">
     <div id="overviewMetrics" class="team-task-metrics"></div>
     <div class="lobby-grid">
-     <section class="lobby-panel"><div class="lobby-panel-title"><h3>大家在做什么</h3><a href="#people">项目团队 →</a></div><div id="overviewPeople"></div></section>
-     <section class="lobby-panel"><div class="lobby-panel-title"><h3>当前任务</h3><a href="#tasks">任务看板 →</a></div><div id="overviewActive"></div></section>
-     <section class="lobby-panel"><h3>团队沟通</h3><p class="lobby-hint">仅展示项目内的员工通信，不含 Leader 办公室内容。</p><div id="teamMessageRows"></div><div id="messageWaits"></div></section>
-     <section class="lobby-panel"><h3>最近完成</h3><div id="overviewDone"></div><h3 class="lobby-secondary">需要关注</h3><div id="overviewAttention"></div></section>
+     <div class="lobby-column">
+      <section class="lobby-panel"><div class="lobby-panel-title"><h3 data-module-icon="active" data-icon-tone="success">正在进行</h3><a href="#tasks">全部任务 →</a></div><div id="overviewPeople"></div><div id="overviewActive"></div></section>
+      <section class="lobby-panel"><div class="lobby-panel-title"><h3 data-module-icon="completed" data-icon-tone="accent">最近完成</h3><a href="#tasks">任务管理 →</a></div><div id="overviewDone"></div></section>
+     </div>
+     <div class="lobby-column">
+      <section class="lobby-panel"><div class="lobby-panel-title"><h3 data-module-icon="work-chat" data-icon-tone="info">团队沟通</h3><a href="#work-chat">工作聊天 →</a></div><div id="teamMessageRows"></div><div id="messageWaits"></div></section>
+      <section class="lobby-panel"><div class="lobby-panel-title"><h3 data-module-icon="history" data-icon-tone="neutral">最近行为</h3><a href="#behavior">行为日志 →</a></div><div id="recentBehavior"></div></section>
+     </div>
     </div>
-    <section class="lobby-panel"><div class="lobby-panel-title"><h3>阶段进度</h3><a href="#tasks">任务看板 →</a></div><div id="overviewPlanProgress"></div></section>
-    <section class="lobby-panel"><h3>入职待处理</h3><p class="lobby-hint">先由 Lead 跟进；需要你批准或登录时再交给你。</p><div id="enrollmentIssues"></div></section>
-    <section class="lobby-panel"><div class="lobby-panel-title"><h3>最近行为</h3><a href="#behavior">查看全部 →</a></div><div id="recentBehavior"></div></section>
+    <section class="lobby-panel" id="projectWorkspaceBox" hidden>
+     <div class="lobby-panel-title"><h3 id="projectWorkspaceTitle" data-module-icon="projects">项目资源</h3></div>
+     <div id="projectWorkspaceGit"></div>
+    </section>
+    <details class="lobby-panel lobby-secondary"><summary data-module-icon="alert" data-icon-tone="warning">阶段进度与异常</summary>
+     <h3>阶段进度</h3><div id="overviewPlanProgress"></div>
+     <h3>阻塞与待核对</h3><div id="overviewAttention"></div>
+     <h3>入职待处理</h3><div id="enrollmentIssues"></div>
+    </details>
+    </div>
    </section>
    <section data-panel="behavior" hidden>
-    <div class="projects-head"><h2>行为日志</h2><div class="actions"><label>分类 <select id="behaviorFilter"><option value="">全部</option><option value="leader">Leader 与审批</option><option value="onboarding">入职与会话</option><option value="directory">身份与团队查询</option><option value="communication">沟通</option><option value="tools">工具调用</option></select></label><button id="behaviorRefresh" type="button">刷新</button></div></div>
-    <p class="lobby-hint">这里只显示已接入的操作与结果，不包含命令、对话正文或凭据。</p>
+    <div class="projects-head"><h2 data-module-icon="history" data-icon-tone="neutral">行为日志</h2><div class="actions"><label>分类 <select id="behaviorFilter"><option value="">全部</option><option value="leader">Leader 与审批</option><option value="onboarding">入职与会话</option><option value="directory">身份与团队查询</option><option value="communication">沟通</option><option value="tools">工具调用</option></select></label><button id="behaviorRefresh" type="button">刷新</button></div></div>
+    <p class="lobby-hint">只记录操作与结果，不显示命令、聊天正文或凭据。</p>
     <div id="behaviorRows"></div><button id="behaviorMore" type="button" hidden>加载更早</button>
    </section>
-   <section data-panel="runtime" hidden><div class="actions"><button id="start">启动调度</button><button id="stop">停止调度</button><button id="tick">执行一次调度</button></div></section>
+   <section data-panel="runtime" hidden><h2 data-module-icon="runtime" data-icon-tone="accent">执行环境概况</h2><p class="muted">下方是项目调度状态；暂不显示节点是否在线。</p><div id="runtimeProjects"></div></section>
+   <section data-panel="execution" hidden><h2 data-module-icon="settings" data-icon-tone="accent">当前项目调度</h2><p id="projectExecutionStatus" role="status"></p><p class="muted">只派发已批准且满足依赖的任务。</p><p id="projectExecutionReadOnly" hidden>当前没有可执行的调度操作。</p>
+    <details id="schedulerControls" hidden><summary>高级调度控制</summary><p>启动或执行一轮，可能立即派发当前项目的就绪任务。</p><div class="actions"><button id="start" type="button" hidden>启动自动调度</button><button id="stop" type="button" hidden>停止自动调度</button><button id="tick" type="button" hidden>执行一轮</button></div></details>
+   </section>
    <p id="notice" hidden></p>
-   <section hidden data-panel="skills"><h2>Skills 管理</h2><div id="skillInventory"></div><label>Skill ID <input id="skillId" maxlength="128"></label><label>版本 <input id="skillVersion" maxlength="128"></label><label>内容 <textarea id="skillContent"></textarea></label><button id="registerSkill">注册版本</button><button id="approveSkill">审批启用</button></section>
-   <section hidden data-panel="permissions"><h2>能力授权</h2><div id="grantInventory"></div><label>授权范围 <select id="grantKind"><option value="project">项目</option><option value="task">任务</option><option value="session">员工会话</option></select></label><label>目标 <select id="grantSubject"></select></label><label>允许能力（每行一个，留空撤销）<textarea id="grantCapabilities"></textarea></label><button id="saveGrant">确认授权变更</button></section>
-   <section hidden data-panel="people"><div class="projects-head"><h2>项目员工</h2><button id="openHire">＋ 招聘员工</button></div><div id="members"></div><dialog id="hireDetails"><div class="projects-head"><h2>招聘员工</h2><button id="closeHire">关闭</button></div><p>选择职业与招聘数量，员工归属于当前项目。</p><div id="hireCards" class="talent-grid"></div><p id="hireStatus" role="status" aria-live="polite"></p><div class="hire-footer"><p id="hireTotal"></p><div class="actions"><button id="discardHire" hidden>放弃剩余计划</button><button id="hireBatch">确认招聘</button></div></div></dialog><details><summary>高级：绑定员工会话</summary><h3>绑定员工会话</h3><label>员工 <select id="bindMemberId"></select></label><label>已授权会话标识 <input id="bindSessionKey" type="password" autocomplete="off" maxlength="256"></label><button id="bindMember">验证并绑定</button></details></section>
-   <section hidden data-panel="providers"><div class="projects-head"><h2>ChatDock Provider</h2><button id="checkChatDock">检查连接</button></div><p id="chatDockStatus" role="status">尚未检查连接。</p><p>使用服务端 Provider Token，当前仅支持只读运行状态检查，不自动创建或发送会话。</p></section><section hidden data-panel="providers"><h2>员工入职与响应</h2><p id="responseMode"></p><h3>运行环境配置检查（非实际验收）</h3><div id="readiness"></div><div id="onboarding"></div><div id="responseLanes"></div></section>
-   <section hidden data-panel="people"><h2>组织关系</h2><div id="organization"></div></section>
-   <section hidden data-panel="people"><details><summary>项目岗位配置</summary><h2>项目与岗位</h2><p id="projectType"></p><label>项目类型 <input id="type" value="development"></label><button id="registerType">注册类型</button><label>岗位标识 <input id="roleKey"></label><label>显示名称 <input id="roleLabel"></label><button id="registerRole">注册岗位</button><div id="roles"></div><label>选择项目岗位 <select id="role"></select></label><label>岗位职责 <textarea id="responsibilities"></textarea></label><label>Skills（每行一个）<textarea id="skills"></textarea></label><label>所需能力（每行一个）<textarea id="capabilities"></textarea></label><button id="saveProfile">保存所选岗位配置</button></details></section>
-   <section hidden data-panel="people"><h2>招聘审批</h2><div id="staffingRequests"></div><label>待审批申请 <select id="staffingId"></select></label><div class="actions"><button id="approveStaffing">批准招聘</button><button id="rejectStaffing">拒绝招聘</button></div></section>
-   <section hidden data-panel="tasks"><div class="projects-head"><h2>任务看板</h2><a href="#leader">与 Leader 沟通需求 →</a></div><p id="taskIntakeStatus"></p><div id="taskPlanReviews"></div><div id="taskMetrics" class="team-task-metrics"></div><div class="task-filters"><input id="taskSearch" type="search" placeholder="搜索任务" aria-label="搜索任务"><select id="taskState" aria-label="任务状态"><option value="">全部状态</option><option value="ready">待处理</option><option value="assigned">已分配</option><option value="running">进行中</option><option value="review">待验收</option><option value="completed">已完成</option><option value="blocked">阻塞</option><option value="cancelled">已取消</option></select></div><div id="tasks"></div></section>
-   <section hidden data-panel="knowledge"><div class="projects-head"><h2>项目知识库</h2></div><p>本项目的约定、技术决策和 AI 从执行中总结的做法。项目知识不会改变员工技能或权限。</p><div id="knowledgeCards" class="knowledge-grid"></div></section>
-   <section hidden data-panel="settings"><h2>待核对异常</h2><div id="recovery"></div></section>
-   <section hidden data-panel="runtime"><h2>工作区</h2><div id="workspaces"></div></section>
+   <section hidden data-panel="skills"><h2 data-module-icon="skills">项目技能库</h2><div id="skillInventory"></div>
+    <details id="skillRegisterEditor" hidden><summary>登记 Markdown 版本</summary>
+     <label>Skill ID <input id="skillId" maxlength="128"></label><label>版本 <input id="skillVersion" maxlength="128"></label>
+     <label>从 .md 读取草稿 <input id="skillMarkdownFile" type="file" accept=".md,text/markdown"></label>
+     <label>Markdown 正文 <textarea id="skillContent" spellcheck="false"></textarea></label>
+     <p id="skillDraftStatus" role="status"></p><button id="registerSkill" type="button">登记版本</button>
+    </details>
+   </section>
+   <section hidden data-panel="permissions"><h2 data-module-icon="permissions" data-icon-tone="neutral">工具权限</h2><p>使用工具须同时符合岗位、项目、任务和当前会话授权。</p><div id="grantInventory"></div><p id="grantReadOnly" class="muted" hidden>当前项目只允许查看授权。</p><details id="grantEditor" hidden><summary>修改工具授权</summary><p>选择范围和目标，再确认变更。会话权限只对该员工的当前绑定版本有效。</p><label>范围 <select id="grantKind"><option value="project">项目规则</option><option value="task">单个任务</option><option value="session">员工当前会话</option></select></label><label>目标 <select id="grantSubject"></select></label><fieldset id="grantOptions"><legend>本层允许的工具</legend></fieldset><p id="grantEditHint" class="muted"></p><button id="saveGrant" type="button">确认授权变更</button></details></section>
+   <section hidden data-panel="people"><div class="projects-head"><h2 data-module-icon="people" data-icon-tone="info">项目员工</h2><button id="openHire">＋ 招聘员工</button></div><p id="teamEnrollmentActionStatus" role="status"></p><p id="teamEnrollmentPollStatus" class="muted" role="status"></p><div id="members"></div><dialog id="hireDetails"><div class="projects-head"><h2>招聘员工</h2><button id="closeHire">关闭</button></div><p>选择职业与招聘数量，员工归属于当前项目。</p><div id="hireCards" class="talent-grid"></div><p id="hireStatus" role="status" aria-live="polite"></p><div class="hire-footer"><p id="hireTotal"></p><div class="actions"><button id="discardHire" hidden>放弃剩余计划</button><button id="hireBatch">确认招聘</button></div></div></dialog><div hidden><button id="bindMember" type="button"></button><select id="bindMemberId"></select><input id="bindSessionKey"></div></section>
+   <section hidden data-panel="providers" class="provider-settings">
+    <div class="projects-head"><div><h2 data-module-icon="providers" data-icon-tone="accent">模型连接</h2></div></div>
+    <article class="lobby-panel">
+     <div class="projects-head"><div><h3>ChatDock Provider</h3><small>适配器：ChatDock · 浏览器会话</small></div><button id="checkChatDock" type="button">重新检查</button></div>
+     <p id="chatDockStatus" role="status" data-tone="neutral">状态未检查</p><small id="chatDockChecked">尚未检查</small>
+     <dl id="chatDockConfiguration" class="settings-facts"></dl>
+     <details id="chatDockRunDiagnostics">
+      <summary data-module-icon="active" data-icon-tone="info">ChatDock 运行诊断 · 最近 15 分钟</summary>
+      <p id="chatDockRunSummary" role="status">尚未读取运行诊断。</p>
+      <div id="chatDockRunOperations"></div>
+      <p class="muted">仅记录 Lab 授权会话的状态和耗时。耗时不等于模型推理时长。</p>
+     </details>
+     <p class="muted">连接状态不代表任务实际使用的模型。</p>
+    </article>
+   </section>
+   <section hidden data-panel="settings"><details id="teamDiagnostics"><summary>团队运行详情</summary><h3>本项目入职确认</h3><div id="onboarding"></div><h3>响应状态</h3><p id="responseMode"></p><div id="responseLanes"></div><h3>项目运行配置（不代表验收）</h3><div id="readiness"></div></details></section>
+<section hidden data-panel="people" class="team-organization-panel" aria-labelledby="teamOrganizationTitle"><div class="projects-head"><h2 id="teamOrganizationTitle" data-module-icon="organization" data-icon-tone="info">组织关系</h2></div><div id="organization"></div></section>
+<section hidden data-panel="permissions" id="advancedRoleDefaults"><details><summary>高级：岗位默认设置</summary><p class="muted">此处修改的是项目岗位模板，不会直接给员工授予工具权限。岗位技能请在员工详情查看或调整。</p><div class="role-defaults-form"><label>岗位 <select id="role"></select></label><label>默认职责 <textarea id="responsibilities"></textarea></label><label>所需能力（每行一个）<textarea id="capabilities"></textarea></label></div><button id="saveProfile" type="button">保存岗位默认设置</button></details></section>
+
+   <section hidden data-panel="tasks">
+    <div class="team-tabs" role="group" aria-label="任务管理视图">
+     <button id="taskExecutionTab" type="button" aria-pressed="true">执行任务</button>
+     <button id="taskPlanningTab" type="button" aria-pressed="false">需求与计划</button>
+    </div>
+    <div id="taskExecutionPanel">
+     <div id="taskMetrics" class="team-task-metrics" role="group" aria-label="按状态筛选"></div>
+     <div class="task-filters"><input id="taskSearch" type="search" placeholder="搜任务名" aria-label="搜索任务"><select id="taskState" aria-label="任务状态"><option value="">全部状态</option><option value="held">等待开工</option><option value="ready">待处理</option><option value="assigned">已分配</option><option value="running">进行中</option><option value="review">待验收</option><option value="completed">已完成</option><option value="blocked">阻塞</option><option value="cancelled">已取消</option></select></div>
+     <p id="taskResultCount" role="status"></p><p id="validationArchiveSummary" class="muted" hidden></p><div id="tasks"></div>
+    </div>
+    <div id="taskPlanningPanel" hidden><p id="taskIntakeStatus"></p><details class="lobby-panel" id="openclawExecutionWatch" open><summary>OpenClaw 执行状态</summary><p data-watch-summary role="status"></p><div data-watch-rows></div></details><div id="taskPlanReviews"></div></div>
+   </section>
+   <section hidden data-panel="knowledge">
+    <div class="projects-head"><h2 data-module-icon="knowledge" data-icon-tone="accent">项目文档</h2></div>
+    <p class="muted">仅显示本项目已提交的 Markdown 文档。</p>
+    <p id="knowledgeStatus" role="status"></p><div id="knowledgeCards"></div>
+    <dialog id="projectDocumentDialog" aria-labelledby="projectDocumentTitle">
+     <div class="projects-head"><h2 id="projectDocumentTitle">项目文档</h2><button type="button" id="closeProjectDocument">关闭</button></div>
+     <p id="projectDocumentSource" class="muted"></p><pre id="projectDocumentText"></pre>
+    </dialog>
+   </section>
+   <section hidden data-panel="settings"><h2 data-module-icon="alert" data-icon-tone="warning">待核对异常</h2><div id="recovery"></div></section>
+   <section hidden data-panel="execution"><h2 data-module-icon="projects" data-icon-tone="neutral">执行工作目录</h2><div id="workspaces"></div></section>
   <dialog id="talentDetail"><div class="projects-head"><h2 id="talentDetailTitle">职业详情</h2><button id="closeTalent">关闭</button></div><div id="talentDetailBody"></div><div id="talentEditor" hidden><label>职业标识 <input id="talentRole" maxlength="64" placeholder="例如：system_monitor"></label><label>职业名称 <input id="talentLabel" maxlength="100"></label><label>英文名称 <input id="talentEnglish" maxlength="100"></label><label>职责 <textarea id="talentResponsibilities" maxlength="4000"></textarea></label><label>Skills（每行一个标识）<textarea id="talentSkills"></textarea></label><label>所需能力（仅声明，不自动授权）<textarea id="talentCapabilities"></textarea></label><button id="saveTalent">保存职业</button></div><p id="talentEditStatus" role="status"></p></dialog>
-  <dialog id="employeeDetail"><h2 id="employeeDetailTitle"></h2><div id="employeeDetailBody"></div><button id="closeEmployeeDetail">关闭</button></dialog>
+  <dialog id="workChatFileDialog" aria-labelledby="workChatFileTitle">
+   <h2 id="workChatFileTitle">添加 Google Drive 附件</h2>
+   <p>先把文件放到项目的 Drive 文件夹，再粘贴链接。AI Team 只发送链接，不上传文件或更改权限。</p>
+   <p><a href="https://drive.google.com/drive/my-drive" target="_blank" rel="noopener noreferrer">打开 Google Drive</a></p>
+   <label>文件链接 <input id="workChatFileLink" type="url" maxlength="1500" autocomplete="off" placeholder="https://drive.google.com/…"></label>
+   <p id="workChatFileIssue" role="status"></p><div class="actions"><button type="button" id="cancelWorkChatFile">取消</button><button type="button" id="insertWorkChatFile">加入草稿</button></div>
+  </dialog>
+  <dialog id="employeeDetail" aria-labelledby="employeeDetailTitle"><h2 id="employeeDetailTitle"></h2><div id="employeeDetailBody"></div><button id="closeEmployeeDetail">关闭</button></dialog>
   </main>
  </div>
+ <nav id="mobileTeamNav" aria-label="项目快捷导航">
+  <a href="#overview">工作台</a><a href="#approvals">待办<span id="mobileInboxBadge" class="owner-inbox-count" hidden></span></a>
+  <a href="#work-chat">聊天</a><button id="mobileMore" type="button" aria-controls="sidebar" aria-expanded="false">更多</button>
+ </nav>
 </body>
 </html>
+
 

@@ -1,5 +1,7 @@
+import {parseOwnerDmAttachments} from './team-owner-dm-attachments.mjs';
+
 // ChatDock discovery is read-only unless an isolated write scope is supplied.
-export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fetchImpl=globalThis.fetch,timeoutMs=10000,qaWriteScope,enrollmentWriteScopes,planReviewWriteScopes,employeeDialogueWriteScopes,initialTaskWriteScopes}={}){
+export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fetchImpl=globalThis.fetch,timeoutMs=10000,qaWriteScope,enrollmentWriteScopes,planReviewWriteScopes,employeeDialogueWriteScopes,initialTaskWriteScopes,ownerWorkChatWriteScopes,ownerDmAttachmentWriteScopes}={}){
  const base=new URL(baseUrl);
  if(base.protocol!=='http:'||!['127.0.0.1','[::1]'].includes(base.hostname)||base.username||base.password||base.pathname!=='/'||base.search||base.hash)throw Error('chatdock_loopback_required');
  if(typeof token!=='string'||!token.trim()||/[\r\n]/.test(token))throw Error('chatdock_provider_token_required');
@@ -59,6 +61,25 @@ export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fet
    initialTaskPairs.add(key);
   }
  }
+ const ownerChatPairs=new Set();
+ if(ownerWorkChatWriteScopes!==undefined){
+  if(qa||!Array.isArray(ownerWorkChatWriteScopes)||!ownerWorkChatWriteScopes.length||ownerWorkChatWriteScopes.length>20)throw Error('invalid_owner_chat_scope');
+  for(const entry of ownerWorkChatWriteScopes){
+   const pair=entry?.accountId+'|'+entry?.projectId;
+   if(!uuid(entry?.accountId)||!/^g-p-[a-f0-9]{32}$/.test(entry.projectId??'')||ownerChatPairs.has(pair))throw Error('invalid_owner_chat_scope');
+   ownerChatPairs.add(pair);
+  }
+ }
+ const attachmentTargets=new Set();
+ if(ownerDmAttachmentWriteScopes!==undefined){
+  if(qa||!Array.isArray(ownerDmAttachmentWriteScopes)||!ownerDmAttachmentWriteScopes.length||ownerDmAttachmentWriteScopes.length>20)
+   throw Error('invalid_owner_dm_attachment_scope');
+  for(const {accountId,projectId,conversationId} of ownerDmAttachmentWriteScopes){
+   const pair=accountId+'|'+projectId,target=pair+'|'+conversationId;
+   if(!ownerChatPairs.has(pair)||!uuid(conversationId)||attachmentTargets.has(target))throw Error('invalid_owner_dm_attachment_scope');
+   attachmentTargets.add(target);
+  }
+ }
  async function read(path,query={},body){
   const url=new URL('/v1/provider/'+path,base);
   for(const [key,value] of Object.entries(query)){if(typeof value!=='string'||!value||value.length>1024)throw Error('chatdock_invalid_query');url.searchParams.set(key,value);}
@@ -112,7 +133,21 @@ export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fet
    return read('conversations/'+segment(conversationId)+'/messages',{accountId},
     {projectId,requestId,text,modelMode:'instant',modelFamily:'gpt-6.2-sol'});
   }}:{}),
+  ...(ownerChatPairs.size?{postOwnerWorkChat:({accountId,projectId,conversationId,requestId,text})=>{
+   if(!ownerChatPairs.has(accountId+'|'+projectId)||!uuid(conversationId)||!uuid(requestId)||
+    typeof text!=='string'||!text.trim()||text.length>22000)throw Error('owner_chat_scope_mismatch');
+   return read('conversations/'+segment(conversationId)+'/messages',{accountId},{projectId,requestId,text,modelMode:'instant',modelFamily:'gpt-6.2-sol'});
+  }}:{}),
+  ...(attachmentTargets.size?{postOwnerWorkChatAttachments:({accountId,projectId,conversationId,requestId,text,attachments})=>{
+   if(!attachmentTargets.has(accountId+'|'+projectId+'|'+conversationId)||!uuid(requestId)||
+    typeof text!=='string'||!text.trim()||text.length>22000)throw Error('owner_dm_attachment_scope_mismatch');
+   const {wire}=parseOwnerDmAttachments(attachments);
+   return read('conversations/'+segment(conversationId)+'/messages',{accountId},
+    {projectId,requestId,text,attachments:wire,modelMode:'instant',modelFamily:'gpt-6.2-sol'});
+  }}:{}),
   runtime:()=>read('runtime'),
+  diagnosticSummary:accountId=>read('diagnostic-summary',{accountId}),
+  writeFenceStatus:(accountId,projectId,id)=>read('conversations/'+segment(id)+'/write-fence',{accountId,projectId}),
   conversation:(accountId,id)=>read('conversations/'+segment(id),{accountId}),
   activeJob:(accountId,id)=>read('conversations/'+segment(id)+'/active-job',{accountId}),
   job:(accountId,id)=>read('jobs/'+segment(id),{accountId}),

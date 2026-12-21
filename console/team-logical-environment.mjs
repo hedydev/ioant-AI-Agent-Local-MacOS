@@ -7,6 +7,7 @@ export function openTeamLogicalEnvironment(file){
  const matches=(s,r)=>!!r&&r.task_id===s.taskId&&r.member_id===s.memberId&&r.generation===s.generation;
  const valid=s=>s&&[s.projectKey,s.dispatchId,s.taskId,s.memberId].every(v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(v))&&Number.isSafeInteger(s.generation)&&s.generation>=1;
  return {
+  hasLiveEmployeeEnvironment:(projectKey,memberId,generation)=>!!db.prepare("SELECT 1 FROM logical_environments WHERE project_key=? AND member_id=? AND generation=? AND state<>'frozen' LIMIT 1").get(projectKey,memberId,generation),
   acquire(s){
    if(!valid(s))throw Error('invalid_environment_scope');
    db.prepare("INSERT OR IGNORE INTO logical_environments VALUES(?,?,?,?,?,'active')").run(s.projectKey,s.dispatchId,s.taskId,s.memberId,s.generation);

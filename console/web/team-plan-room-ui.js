@@ -1,7 +1,7 @@
 import {renderLeadFinalization} from './team-lead-finalization-ui.js';
 import {renderPlanInvitationActions} from './team-plan-invitation-ui.js';
 import {renderWorkChatMessageBody} from './team-work-chat-files.js';
-import {displayRequestTitle} from './team-owner-inbox.js';
+import {displayRequestTitle,renderThreadMessage,roomParticipantsForAvatar} from './team-owner-inbox.js';
 const labels={accept:'已接受',split:'建议拆分',blocked:'有阻塞',unavailable:'暂无档期'};
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{
@@ -11,7 +11,7 @@ const el=(tag,text,cls)=>{
  return node;
 };
 
-export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel}){
+export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel,avatar}){
  const contacts=$('planRoomContacts'),panel=$('planRoomThread'),directPanel=$('workDirectThread'),
   log=$('planRoomTimeline'),form=$('planRoomForm'),box=$('planRoomDraft'),send=$('planRoomSend'),status=$('planRoomStatus'),invitePanel=$('planRoomInvitations');
  let current=null, timer, cycle=0, signature='', roster='', pending=null, inFlight=false, visible=null;
@@ -31,12 +31,21 @@ export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel}
    if(!directEnabled()&&!current&&rooms.length)current=key(rooms[0]);
    mode();
    const card=rooms.find(g=>key(g)===current);
-   const nextRoster=JSON.stringify([current,rooms]);
+   const people=new Map(rooms.map(room=>[key(room),roomParticipantsForAvatar(room,getBoard())]));
+   const nextRoster=JSON.stringify([current,rooms,[...people]]);
    if(roster!==nextRoster){
     roster=nextRoster;contacts.replaceChildren();
-    if(rooms.length)contacts.append(el('h3','分工群'));
+    if(rooms.length)contacts.append(el('h3','群聊'));
     for(const room of rooms){
-     const button=el('button',displayRequestTitle(room.title),'im-contact');
+     const button=el('button',undefined,'im-contact im-group-contact');
+     const title=el('span',displayRequestTitle(room.title));
+     const icon=el('span',undefined,'im-group-avatars');icon.setAttribute('aria-hidden','true');
+     const roster=people.get(key(room))??[];
+     if(avatar&&roster.length){
+      for(const m of roster.slice(0,3))icon.append(avatar(m.role));
+      if(roster.length>3)icon.append(el('small','+'+(roster.length-3)));
+     }else icon.append(el('span','群','im-group-avatar'));
+     button.append(icon,title);
      button.title=room.title;
      button.type='button';button.setAttribute('aria-pressed',String(current===key(room)));
      button.onclick=()=>select(key(room));contacts.append(button);
@@ -52,6 +61,7 @@ export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel}
    visible=room;form.hidden=room.state!=='discussion';
    $('planRoomTitle').textContent=displayRequestTitle(card.title)+' · 第 '+room.version+' 版';
    $('planRoomTitle').title=card.title;
+   const memberSummary=$('planRoomMemberSummary');if(memberSummary)memberSummary.textContent='群成员 · '+(room.participants.length+1)+' 人';
    $('planRoomMembers').textContent=['项目负责人',...room.participants.map(m=>m.name+'（'+roleLabel(m.role)+'）')].join('、');
    send.disabled=inFlight||form.hidden;
    const text=JSON.stringify(room);
@@ -67,22 +77,27 @@ export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel}
     const names=new Map((b?.members??[]).map(m=>[m.id,m.name]));
     const records=room.messages.map(m=>({...m,kind:'chat'}));
     records.sort((a,b)=>a.at-b.at);
-    if(room.feedback.length){
-     const details=el('details',undefined,'plan-feedback-history');
+    const feedback=room.feedback.length?el('details',undefined,'plan-feedback-history im-system-card'):null;
+    if(feedback){
+     const details=feedback;
      details.append(el('summary','分工反馈 · '+room.feedback.length+' 项'));
      const list=el('ul');
      for(const f of room.feedback)list.append(el('li',(names.get(f.memberId)??'历史成员')+' · '+(f.title??f.nodeId)+'：'+(labels[f.decision]??f.decision)));
-     details.append(list);log.append(details);
+     details.append(list);
     }
     for(const r of records){
-     const bubble=el('article',undefined,'work-chat-bubble '+(r.sender?.role==='owner'?'owner':'employee'));
-     const who=r.sender?.name??names.get(r.memberId)??'历史成员';
-     const time=el('small',new Date(r.at).toLocaleString());
-     bubble.append(el('strong',who+(r.sender?.role&&r.sender.role!=='owner'?' · '+roleLabel(r.sender.role):'')));
-     renderWorkChatMessageBody(bubble,r.body,el);
-     bubble.append(time);log.append(bubble);
+     const who=r.sender?.name??names.get(r.memberId)??'历史成员',role=r.sender?.role;
+     renderThreadMessage(log,{
+      who:who+(role&&role!=='owner'?' · '+roleLabel(role):''),body:r.body,kind:role==='owner'?'owner':'employee',at:r.at,role
+     },{node:el,renderBody:renderWorkChatMessageBody,avatar});
+
     }
-    if(!records.length)log.append(el('p','分工讨论已开始。成员可留言，或回填本人任务的决定。'));
+    if(!records.length)log.append(el('p','分工讨论已开始。','im-system-note'));
+    if(feedback)log.append(feedback);
+    if(invitePanel && (invitePanel.childElementCount??invitePanel.children.length)){
+     const tools=el('details',undefined,'im-system-card');
+     tools.append(el('summary','查看本群的分工邀请和决定'),invitePanel);log.append(tools);
+    }
     if(atBottom||!previous)log.scrollTop=log.scrollHeight;
    }
   }catch(e){
