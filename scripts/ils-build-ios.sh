@@ -17,6 +17,7 @@ if [[ "$mode" == --adhoc ]]; then
  export APPLE_DEVELOPMENT_TEAM="$ILS_APPLE_TEAM_ID"
 fi
 export CARGO_TARGET_DIR="$out/cargo-target" CI=1
+export PATH="$(dirname "$(rustup which cargo)"):$PATH"
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
 for x in xcodegen pod idevice_id; do command -v "$x" >/dev/null || { echo "required iOS build tool missing: $x" >&2; exit 2; }; done
 stage="$out/build-source"
@@ -38,11 +39,29 @@ cargo tauri ios init --ci --skip-targets-install --config "$cfg"
 generated="$(find src-tauri/gen/apple -type d -name 'AppIcon.appiconset' -print -quit)"
 [[ -n "$generated" && -f "$generated/Contents.json" ]] || { echo "generated AppIcon set is missing" >&2; exit 1; }
 python3 -c 'import json,pathlib,shutil,sys; out=pathlib.Path(sys.argv[1]); src=pathlib.Path("src-tauri/icons/ios"); names={x["filename"] for x in json.loads((out/"Contents.json").read_text())["images"] if "filename" in x}; assert names; [shutil.copyfile(src/n,out/n) for n in names]' "$generated"
+if [[ "$mode" == --adhoc ]]; then
+ export IOS_MOBILE_PROVISION="$(/usr/bin/python3 -c '
+import base64,datetime,pathlib,plistlib,subprocess,sys
+home=pathlib.Path.home(); target=sys.argv[1]+".com.ioant.openclaw.aiteam.mobile"
+profiles=[]
+for p in (home/"Library/Developer/Xcode/UserData/Provisioning Profiles").glob("*.mobileprovision"):
+ d=subprocess.run(["/usr/bin/security","cms","-D","-i",str(p)],capture_output=True)
+ if d.returncode:continue
+ j=plistlib.loads(d.stdout); ent=j.get("Entitlements",{})
+ if j.get("Name")=="Black Relay - Owner iPhone Ad Hoc" and ent.get("application-identifier")==target and not ent.get("get-task-allow") and len(j.get("ProvisionedDevices",[]))==1 and j["ExpirationDate"]>datetime.datetime.utcnow():
+  profiles.append(p)
+ if len(profiles)>1:raise SystemExit("multiple matching Black Relay signing profiles; resolve explicitly")
+if len(profiles)!=1:raise SystemExit("no matching installed Black Relay Ad Hoc profile")
+print(base64.b64encode(profiles[0].read_bytes()).decode())
+' "$ILS_APPLE_TEAM_ID")"
+ [[ -n "$IOS_MOBILE_PROVISION" ]]
+ /usr/bin/python3 -c 'from pathlib import Path; paths=list(Path("src-tauri/gen/apple").glob("*.xcodeproj/project.pbxproj")); assert len(paths)==1; p=paths[0]; s=p.read_text(); a="CODE_SIGN_IDENTITY = \"iPhone Developer\";"; assert s.count(a)==2; p.write_text(s.replace(a,"CODE_SIGN_IDENTITY = \"Apple Distribution\";"))'
+fi
 printf 'ILS_EVENT {"stage":"preflight","state":"succeeded"}\n'
 phase=build
 printf 'ILS_EVENT {"stage":"build","state":"started","message":"编译 Black Relay iOS"}\n'
 if [[ "$mode" == --adhoc ]]; then
- cargo tauri ios build --ci --target aarch64 --export-method release-testing --build-number "$build" --config "$cfg"
+ cargo tauri ios build --ci --target aarch64 --export-method release-testing --config "$cfg"
  source="$(find "$stage" "$CARGO_TARGET_DIR" -type f -name '*.ipa' -print -quit | head -1)"
  [[ -s "$source" ]]
  artifact="$out/Black-Relay-$version-$build-adhoc.ipa"; cp "$source" "$artifact"
@@ -54,7 +73,7 @@ if [[ "$mode" == --adhoc ]]; then
  /usr/bin/codesign --verify --deep --strict "$app"
  lane=ios-adhoc; distribution=release-testing; sdk=iphoneos
 else
- cargo tauri ios build --ci --no-sign --archive-only --target aarch64-sim --build-number "$build" --config "$cfg"
+ cargo tauri ios build --ci --no-sign --archive-only --target aarch64-sim --config "$cfg"
  app="$(find "$stage" "$CARGO_TARGET_DIR" -type d -name '*.app' -print -quit | head -1)"
  [[ -d "$app" ]]
  artifact="$out/Black-Relay-$version-$build-iOS-Simulator-arm64.zip"; ditto -c -k --keepParent "$app" "$artifact"
