@@ -1,6 +1,6 @@
 > Local Web Console (2026-10-30): run `bash scripts/tunnel-console-service.sh start`, then open http://127.0.0.1:18489. Status, communications, saved task reports and scoped Tunnel controls are visible. See [startup, logs and rollout evidence](docs/TUNNEL_CONSOLE_20261030.md). The Web process runs independently of chat; Tunnel startup still requires a privately entered Runtime Key.
 
-The AI Team product in this repository is **Black Relay**. See [Black Relay builds, deployment boundaries and pending work](docs/AI_TEAM_DESKTOP_RELEASE.md). The OpenClaw Agent and ChatDock provider are separate components.
+The AI Team product in this repository is **Black Relay**. See [Black Relay builds, deployment boundaries and pending work](docs/AI_TEAM_DESKTOP_RELEASE.md). The OpenClaw Agent and ChatDock provider are separate components. For development and handoffs, start with the [project’s Hero Skills index](docs/HERO_SKILLS.md).
 
 # Ioant AI Agent — Local macOS
 
