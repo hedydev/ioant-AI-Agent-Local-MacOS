@@ -18,3 +18,7 @@ TEAM_SCREENSHOT_PROVIDER_BRIDGE=/path/to/verified/chatdock/session-manager/src/p
 TEAM_TEST_CHROME=/path/to/chromium \
 node --test --test-concurrency=4 test/team-*.test.mjs
 ```
+
+### 隔离提交与回执回归（2026-12-21）
+
+新增 `test/team-provider-submit-receipt-fixture.test.mjs`，在 Mac 独立通过。组合现有节点核验、ChatDock 客户端、持久租约和回执校验；注入假 HTTP 响应，不连接外部或真实 Provider。模拟服务接收一次 POST 后丢回执，重开 SQLite 后仍不补发；原节点离线、回错会话以及登记换节点都不能解除旧占用。只有从原节点读到匹配的完整回执，才允许为下一次独立任务预约。该测试没有改正式派发，也未验证第二台真实设备。
