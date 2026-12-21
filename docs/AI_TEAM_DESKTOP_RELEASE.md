@@ -38,3 +38,5 @@ Black Relay 是产品名；既有 OpenClaw AI Team 技术标识、服务及数�
 - 本发版分支的服务器侧图标改动与历史部署脚本的内容同步；网页重启前先验证、保留回滚路径。
 
 用 `python3 scripts/black-relay-private-ota.py` 从已验签结果生成私有安装页、manifest 和 IPA。在 Tailnet 的专用只读路径下提供这三个文件。不调用 ILS 的公网 OTA 同步入口，不使用 Funnel。先验证 HTTPS、下载 SHA-256 和 manifest 指向的版本，再做实体 iPhone 的安装与启动验收。
+
+macOS 的沙盒版 Tailscale 不支持直接 Serve 文件目录。私有 OTA 因此使用 `scripts/black-relay-ota-server.py` 绑定 loopback，Tailscale 只代理独立安装路径。服务器核对代理的用户身份，仅服务安装页、manifest 和签名后的 IPA；正式 AI Team 的根路由保持不变。当前 ILS 后端对合格 IPA 会自动同步公开网关，所以私有 iOS 构建只先导出，不走 ILS 的自动发布动作。Mac 内测仍走独立 ILS 项目。旧版 ILS 不支持原地改项目显示名；保留原项目 ID/记录，构建 Profile 使用 Black Relay。
