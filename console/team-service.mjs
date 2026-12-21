@@ -1,3 +1,5 @@
+import {createLabProviderWorkChatRoute} from "./team-lab-provider-workchat-route.mjs";
+import {openProviderNodeLeases} from "./team-provider-node-leases.mjs";
 import {openProviderNodeSelection} from "./team-provider-node-selection.mjs";
 import {createSignedChatSwitch} from './team-signed-chat-switch.mjs';
 import {assessChatSwitchReadiness,replacementTargetGeneration} from './team-chat-switch-readiness.mjs';
@@ -270,7 +272,15 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    start:r=>r.step==='implement'&&nativeImplementation?nativeImplementation.start(r):deliveryAdapter.start(r,stores),
    inspect:r=>r.step==='implement'&&nativeImplementation?nativeImplementation.inspect(r):deliveryAdapter.inspect(r,stores)
   }):null;
-  const ownerWorkChat=adapters.ownerWorkChat?createOwnerWorkChat({...adapters.ownerWorkChat,
+  const pilotChat=adapters.nodeChatPilot;
+  const pilotRoute=pilotChat&&nodeSelection&&typeof nodeDirectory?.workChatTransport==='function'&&!adapters.ownerWorkChat?
+   createLabProviderWorkChatRoute({selection:nodeSelection,directory:nodeDirectory,leases:open(openProviderNodeLeases,'provider-node-pilot-chat-leases')}):null;
+  const ownerWorkChat=pilotRoute?createOwnerWorkChat({selectedNodeRoute:pilotRoute,
+    scopes:[{projectKey:'ai-team-lab',accountId:pilotChat.registryAccountId,projectId:pilotChat.projectId}],
+    store:open(openOwnerWorkChat,'owner-work-chat-node-pilot'),members,chatRegistry,execution,
+    allowBoundChat:(p,m)=>p==='ai-team-lab'&&pilotChat.conversationIds.includes(m.session_key),
+    allowed:async p=>!closed&&await canUseNodeSelection(p)
+   }):adapters.ownerWorkChat?createOwnerWorkChat({...adapters.ownerWorkChat,
    store:open(openOwnerWorkChat,'owner-work-chat'),members,chatRegistry,execution,
    allowAttachments:adapters.ownerWorkChat.allowAttachments,
    allowBoundChat:(p,m)=>!members.signedStage(p,m.id,m.generation-2)||
@@ -1129,7 +1139,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
      m.id,await ownerWorkChat.availability(projectKey,m.id,m.generation)]))):{};
     ensure();
     const ownerDmAttachmentReady={};
-    if(ownerWorkChat&&adapters.ownerWorkChat.allowAttachments&&typeof adapters.ownerWorkChat.client?.postOwnerWorkChatAttachments==='function'&&policy.allowOwnerWorkChat===true){
+    if(ownerWorkChat&&adapters.ownerWorkChat?.allowAttachments&&typeof adapters.ownerWorkChat.client?.postOwnerWorkChatAttachments==='function'&&policy.allowOwnerWorkChat===true){
      const provider=await adapters.ownerWorkChat.client.runtime().catch(()=>null);
      for(const m of currentMembers)if(ownerWorkChatReady[m.id]===true&&await ownerWorkChat.attachmentAvailability(projectKey,m.id,m.generation,provider))
       ownerDmAttachmentReady[m.id]={enabled:true,generation:m.generation};

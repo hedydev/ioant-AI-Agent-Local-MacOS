@@ -54,10 +54,10 @@ export function openOwnerWorkChat(file){
   },close(){db.close();}
  };
 }
-export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,execution,allowed,resolveScope=()=>null,allowBoundChat=()=>true,allowAttachments=async()=>false,ownerName='项目负责人'}){
+export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,execution,allowed,resolveScope=()=>null,allowBoundChat=()=>true,allowAttachments=async()=>false,selectedNodeRoute=null,ownerName='项目负责人'}){
  const inflight=new Set();
  const map=new Map(scopes.map(s=>[s.projectKey,Object.freeze({...s})]));
- if(typeof client?.postOwnerWorkChat!=='function'||typeof allowed!=='function'||typeof resolveScope!=='function'||map.size!==scopes.length||
+ if((!selectedNodeRoute&&typeof client?.postOwnerWorkChat!=='function')||typeof allowed!=='function'||typeof resolveScope!=='function'||map.size!==scopes.length||
   scopes.some(s=>!key(s.projectKey)||!uuid(s.accountId)||!projectId(s.projectId))||
   new Set(scopes.map(s=>s.accountId+'|'+s.projectId)).size!==scopes.length)throw Error('owner_chat_provider_scope_required');
  const scopeFor=p=>map.get(p)??resolveScope(p);
@@ -71,12 +71,12 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
    chatRegistry.listProjects().find(r=>r.project_key===p)?.provider_project_id!==sc.projectId)throw Error('owner_chat_binding_unverified');
   return {...sc,memberId:m,generation:g,conversationId:id,memberName:person.name,role:person.role};
  };
- const route=(s,r)=>({accountId:s.accountId,projectId:s.projectId,conversationId:s.conversationId,requestId:r.request});
+ const route=(s,r,delivery)=>({accountId:delivery?.accountId??s.accountId,projectId:s.projectId,conversationId:s.conversationId,requestId:r.request});
  const authorize=async(p,action)=>{if(!scopeFor(p)||await allowed(p,action)!==true)throw Error('owner_chat_scope_denied');};
  const current=async(s,action)=>{await authorize(s.projectKey,action);if(pin(s.projectKey,s.memberId,s.generation).conversationId!==s.conversationId)throw Error('owner_chat_binding_changed');};
  const laneKey=id=>'owner-chat:'+id;
- const complete=(s,r,l,data)=>{
-  const evidence=inspectProviderJob(data,route(s,r)),reply=data?.job?.assistantText;
+ const complete=(s,r,l,data,delivery)=>{
+  const evidence=inspectProviderJob(data,route(s,r,delivery)),reply=data?.job?.assistantText;
   const manifest=manifestOf(r);
   if(manifest.length&&(evidence.completed&&!exactOwnerDmAttachmentReceipt(data.job,manifest)||
     ['uncertain','stopped','error'].includes(data?.job?.status)&&data.job.requestId===r.request&&data.job.accountId===s.accountId&&
@@ -86,6 +86,7 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
    return rowView(store.set(s.projectKey,r.id,r.state,'uncertain'));
   }
   if(!evidence.completed||typeof reply!=='string'||!reply.trim()||reply.length>16000||reply.includes('\0'))return rowView(r);
+  if(delivery)selectedNodeRoute.settle(r.request,data.job);
   const live=execution.get(s.projectKey,l.id);
   if(['running','uncertain'].includes(live?.state))execution.transition(s.projectKey,l.id,{generation:s.generation,expectedState:live.state,state:'settled',verified:true});
   else if(live?.state!=='settled')return rowView(r);
@@ -95,7 +96,7 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
    await authorize(p,'send');
    if(!uuid(messageId)||typeof body!=='string'||!body.trim()||body.length>4000||body.includes('\0'))throw Error('owner_chat_invalid_message');
    const s=pin(p,memberId,expectedGeneration);
-   if(fileBatch&&(typeof client.postOwnerWorkChatAttachments!=='function'||await allowAttachments(s)!==true))
+   if(fileBatch&&(selectedNodeRoute||typeof client.postOwnerWorkChatAttachments!=='function'||await allowAttachments(s)!==true))
     throw Error('owner_chat_attachments_disabled');
    const text='这是项目内与负责人之间的普通聊天，不派工、不审批、不授予工具权限。请用文字回复。\n'+
     formatWorkChatMessage({from:{name:ownerName,role:'owner'},to:{name:s.memberName,role:s.role},body});
@@ -103,19 +104,25 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
    if(!created)return rowView(row);
    const inFlightKey=p+':'+messageId;inflight.add(inFlightKey);
    try{
-   let lane;
+   let lane, delivery, transport=client;
    try{
-    const provider=await client.runtime();
+    if(selectedNodeRoute){delivery=await selectedNodeRoute.prepare(s,row.request);transport=delivery.client;}
+    const provider=await transport.runtime();
     const runtime=inspectProviderRuntime(provider);
     if(fileBatch&&provider?.capabilities?.ownerDmAttachmentsV1!==true)throw Error('owner_chat_attachments_disabled');
     if(!runtime.compatible||!runtime.ready||!runtime.persistentRequestIds||!runtime.verifiedCompletion||
-     !runtime.jobReconciliation||!runtime.instantSelectionSupported||!(await verifyChatDockMembership(client,s)).verified)throw Error('owner_chat_provider_not_ready');
+     !runtime.jobReconciliation||!runtime.instantSelectionSupported||!(await verifyChatDockMembership(transport,{...s,accountId:delivery?.accountId??s.accountId})).verified)throw Error('owner_chat_provider_not_ready');
     lane=execution.reserve({projectKey:p,memberId,generation:s.generation,kind:'instruction',workKey:laneKey(messageId)});
-    const activity=await client.activeJob(s.accountId,s.conversationId), observed=inspectProviderActivity(activity);
+    const activity=await transport.activeJob(delivery?.accountId??s.accountId,s.conversationId), observed=inspectProviderActivity(activity);
      const verifyInIsolatedTab=fileBatch&&provider?.capabilities?.ownerScopedLocalFilesV1===true&&observed==='unknown'&&!activity.job&&!activity.uncertainJob&&activity.sendAdmission?.state==='eligible'&&activity.sendAdmission.browserCheckOnSubmit===true;
+
+     if(delivery&&(activity?.job!==null||activity.uncertainJob||activity.sendAdmission?.state!=='eligible'||
+      activity.runtime?.matchesConversation!==true||activity.runtime?.conversationId!==s.conversationId||activity.runtime?.active!==false))
+      throw Error('pilot_node_active_state_unverified');
      if(lane.state!=='reserved'||(observed!=='idle'&&!verifyInIsolatedTab))throw Error('owner_chat_member_busy');
     await current(s,'send');
     if(fileBatch&&await allowAttachments(s)!==true)throw Error('owner_chat_attachments_disabled');
+    delivery?.start();
    }catch{
     if(lane?.state==='reserved')execution.transition(p,lane.id,{generation:s.generation,expectedState:'reserved',state:'cancelled',verified:true});
     return rowView(store.set(p,messageId,'queued','not_sent'));
@@ -123,14 +130,16 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
    execution.transition(p,lane.id,{generation:s.generation,expectedState:'reserved',state:'running',verified:true});
    const sent=store.set(p,messageId,'queued','sending');
    try{
-    const payload={...route(s,sent),text};
-    const response=await (fileBatch?client.postOwnerWorkChatAttachments({...payload,attachments:fileBatch.wire},{revalidate:async()=>{await current(s,'send');return await allowAttachments(s)===true;}}):client.postOwnerWorkChat(payload)),j=response?.job;
-    if(!j||j.accountId!==s.accountId||j.projectId!==s.projectId||j.conversationId!==s.conversationId||j.requestId!==sent.request||!uuid(j.id))throw Error('owner_chat_ack_unverified');
+    const payload={...route(s,sent,delivery),text};
+    const response=await (fileBatch?client.postOwnerWorkChatAttachments({...payload,attachments:fileBatch.wire},{revalidate:async()=>{await current(s,'send');return await allowAttachments(s)===true;}}):transport.postOwnerWorkChat(payload)),j=response?.job;
+    if(!j||j.accountId!==payload.accountId||j.projectId!==s.projectId||j.conversationId!==s.conversationId||j.requestId!==sent.request||!uuid(j.id))throw Error('owner_chat_ack_unverified');
     await current(s,'send');
     if(fileBatch&&await allowAttachments(s)!==true)throw Error('owner_chat_attachments_disabled');
+    if(delivery&&['uncertain','error','stopped'].includes(j.status))throw Error('pilot_node_submission_unverified');
     const ack=store.set(p,messageId,'sending','sending',null,j.submitted===true?timestamp(j.submittedAt):null);
-    return complete(s,ack,lane,response);
+    return complete(s,ack,lane,response,delivery);
    }catch{
+    try{delivery?.markUncertain();}catch{/* Keep the immutable lease blocked. */}
     if(execution.get(p,lane.id)?.state==='running')execution.transition(p,lane.id,{generation:s.generation,expectedState:'running',state:'uncertain'});
     return rowView(store.set(p,messageId,'sending','uncertain'));
    }
@@ -140,11 +149,11 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
   health(p,m,g){
    try{return store.latestHealth(pin(p,m,g));}catch{return {latest:null,lastConfirmedAt:null};}
   },
-  async availability(p,m,g){try{await authorize(p,'list');pin(p,m,g);return true;}catch{return false;}},
+  async availability(p,m,g){try{await authorize(p,'list');const s=pin(p,m,g);return !selectedNodeRoute||selectedNodeRoute.available(s);}catch{return false;}},
   async attachmentAvailability(p,m,g,provider){
    try{
     await authorize(p,'send');const s=pin(p,m,g);
-    return typeof client.postOwnerWorkChatAttachments==='function'&&provider?.capabilities?.ownerDmAttachmentsV1===true&&
+    return !selectedNodeRoute&&typeof client.postOwnerWorkChatAttachments==='function'&&provider?.capabilities?.ownerDmAttachmentsV1===true&&
      await allowAttachments(s)===true;
    }catch{return false;}
   },
@@ -176,10 +185,12 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
    if(!['sending','uncertain'].includes(r.state))return rowView(r);
    if(!lane||lane.kind!=='instruction'||!['running','uncertain','settled'].includes(lane.state))return rowView(r);
    // Provider receipt is keyed by immutable request; reconciling never invokes POST.
+   const pinned=selectedNodeRoute?.original(s,r.request);
+   if(selectedNodeRoute&&!pinned)return rowView(r);
    let result;
-   try{result=await client.jobByRequest(s.accountId,r.request);}catch(e){if(e.message==='chatdock_http_404')return rowView(r);throw e;}
+   try{result=await (pinned?.client??client).jobByRequest(pinned?.accountId??s.accountId,r.request);}catch(e){if(selectedNodeRoute||e.message==='chatdock_http_404')return rowView(r);throw e;}
    await current(s,'reconcile');
-   return complete(s,r,lane,result);
+   return complete(s,r,lane,result,pinned);
   }
  };
 }

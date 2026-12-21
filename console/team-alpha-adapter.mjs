@@ -24,7 +24,16 @@ export async function createTeamConfiguration(){
  if(!Array.isArray(raw.projects))throw Error('invalid_project_catalog');
  const projects=new Map(raw.projects.map(p=>[p.projectKey,p]));
  const managedProjects=new Map();
- const providerNodeDirectory=loadProviderNodeDirectory(process.env.OPENCLAW_CHATDOCK_NODE_CATALOG);
+ const rawNodePilot=process.env.OPENCLAW_TEAM_LAB_NODE_CHAT_SCOPE;
+ const nodeChatPilot=rawNodePilot&&process.env.OPENCLAW_TEAM_LAB_NODE_SELECTION==='1'?JSON.parse(rawNodePilot):null;
+ const id=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
+ if(rawNodePilot&&(!nodeChatPilot||process.env.OPENCLAW_ENABLE_OWNER_WORK_CHAT==='1'||
+    projects.size!==1||!projects.has('ai-team-lab')||!process.env.OPENCLAW_CHATDOCK_NODE_CATALOG||
+    !id(nodeChatPilot.registryAccountId)||!/^g-p-[a-f0-9]{32}$/.test(nodeChatPilot.projectId??'')||
+    !Array.isArray(nodeChatPilot.conversationIds)||!nodeChatPilot.conversationIds.length||
+    nodeChatPilot.conversationIds.length>8||!nodeChatPilot.conversationIds.every(id)))throw Error('invalid_lab_node_chat_scope');
+ const providerNodeDirectory=loadProviderNodeDirectory(process.env.OPENCLAW_CHATDOCK_NODE_CATALOG,
+  {pilotWriteConversations:nodeChatPilot?.conversationIds??[]});
  const allowed=p=>projects.has(p)||managedProjects.has(p);
  const pilot=raw.employeeScreenshotPilot;
  const reviewEnabled=pilot?.enableReview===true;
@@ -58,7 +67,7 @@ export async function createTeamConfiguration(){
  if(ownerEnabled&&(!token||!ownerScopes.length))throw Error('chatdock_owner_proposal_config_required');
  const ownerAllowed=p=>ownerScopes.some(s=>s.projectKey===p);
  const ownerChatScopes=process.env.OPENCLAW_ENABLE_OWNER_WORK_CHAT==='1'?ownerScopes.filter(s=>s.projectKey==='ai-team-lab'):[];
- const ownerChatAllowed=p=>ownerChatScopes.some(s=>s.projectKey===p);
+ const ownerChatAllowed=p=>nodeChatPilot&&p==='ai-team-lab'||ownerChatScopes.some(s=>s.projectKey===p);
  const ownerChatActions=new Set(['listOwnerWorkChat','sendOwnerWorkChat','reconcileOwnerWorkChat','promoteOwnerWorkChatToRequest']);
  const reviewAndOwner=new Map(reviewScopes.map(s=>[s.projectKey,s]));
  for(const scope of ownerScopes){
@@ -120,7 +129,7 @@ export async function createTeamConfiguration(){
   authorizeProjectSetup:async principal=>!!setup&&principal?.kind==='local-console',
   authorizeTalent:async principal=>principal?.kind==='local-console',
   authorizeOperator:async(principal,{projectKey,action})=>principal?.kind==='local-console'&&allowed(projectKey)&&(!ownerChatActions.has(action)||ownerChatAllowed(projectKey)||!!managedOwnerScope(projectKey)&&action!=='sendOwnerWorkChatAttachments')&&(!managedProjects.has(projectKey)||managedReadActions.has(action)||screenshotReviewAllowed(projectKey)&&screenshotOperatorActions.has(action)||managedStaffing(projectKey)&&(managedStaffingActions.has(action)||enrollmentActions.has(action)||ownerChatActions.has(action)))&&(!enrollmentActions.has(action)||!!scopeFor(projectKey))&&(!['sendPlanInvitation','reconcilePlanInvitation','sendLeadPlanDraft','reconcileLeadPlanDraft','sendLeadPlanFinalization','reconcileLeadPlanFinalization'].includes(action)||reviewAllowed(projectKey))&&!['start','tick','bindMember','reconcile','reconcileResponse','reconcileMessageResponse'].includes(action),
-  adapters:{providerNodeDirectory,providerNodeSelectionEnabled:process.env.OPENCLAW_TEAM_LAB_NODE_SELECTION==="1",openclawExecutionWatch,employeeBindingHealth:createEmployeeBindingHealth({client:chatdock,scopeFor}),...(handoffVerifier?{verifyEmployeeAccessRevoked:handoffVerifier}:{}),validationArchive:createValidationArchive(process.env.OPENCLAW_TEAM_VALIDATION_ARCHIVE),ownerWorkChat:(ownerChatScopes.length||process.env.OPENCLAW_ENABLE_MANAGED_PROJECT_STAFFING==='1'&&!!chatdock)?{client:managedRoutes.attachOwnerClient(ownerPoster?{...chatdock,postOwnerWorkChatAttachments:ownerPoster}:chatdock),scopes:ownerChatScopes,resolveScope:managedOwnerScope,...(ownerPoster?{allowAttachments:async s=>screenshotReviewAllowed(s.projectKey)}:{})}:null,inspectProjectDocumentsTarget:repositories?async p=>{
+  adapters:{providerNodeDirectory,nodeChatPilot,providerNodeSelectionEnabled:process.env.OPENCLAW_TEAM_LAB_NODE_SELECTION==="1",openclawExecutionWatch,employeeBindingHealth:createEmployeeBindingHealth({client:chatdock,scopeFor}),...(handoffVerifier?{verifyEmployeeAccessRevoked:handoffVerifier}:{}),validationArchive:createValidationArchive(process.env.OPENCLAW_TEAM_VALIDATION_ARCHIVE),ownerWorkChat:(ownerChatScopes.length||process.env.OPENCLAW_ENABLE_MANAGED_PROJECT_STAFFING==='1'&&!!chatdock)?{client:managedRoutes.attachOwnerClient(ownerPoster?{...chatdock,postOwnerWorkChatAttachments:ownerPoster}:chatdock),scopes:ownerChatScopes,resolveScope:managedOwnerScope,...(ownerPoster?{allowAttachments:async s=>screenshotReviewAllowed(s.projectKey)}:{})}:null,inspectProjectDocumentsTarget:repositories?async p=>{
    if(!checkouts.some(t=>t.projectKey===p))return null;
    try{return await repositories.inspect(p);}catch{return {verified:false};}
   }:null,projectSetup:setup?{...setup,alProjects,workspaceLabel:p=>projects.get(p)?.label,register:r=>managedProjects.set(r.projectKey,r)}:null,...enrollment,...dialogue,preparePhaseBranch:repositories?createTeamPhaseBranch({targets:repositories}):null,initialTaskDelivery,planReviewTransport,creationClient:chatdock,listChatDockProfiles:async()=>{if(!chatdock)return [];const result=await chatdock.accounts();return (result.accounts??[]).filter(a=>a.authorized===true&&a.state==='ready'&&a.id===a.profileId).map(a=>({id:a.id,name:a.name}));},inspectEmployeeChat:async scope=>{if(!chatdock)return {verified:false,reason:'provider_not_configured',activity:'unknown'};try{const result=await verifyChatDockMembership(chatdock,scope);return {...result,activity:result.verified?inspectProviderActivity(await chatdock.activeJob(scope.accountId,scope.conversationId)):'unknown'};}catch{return {verified:false,reason:'provider_read_failed',activity:'unknown'};}},chatdockStatus:async projectKey=>{

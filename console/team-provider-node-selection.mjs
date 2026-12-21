@@ -31,6 +31,11 @@ export function openProviderNodeSelection(file,{directory,members,registry,activ
  }
  return {
   labelSnapshot,
+  pin(p,id,g){
+   const s=current(p,id,g), row=read.get(p,id);
+   if(!row||row.generation!==g||row.project_id!==s.projectId||row.chat_id!==s.chatId)return null;
+   return {nodeId:row.node_id,revision:row.revision,projectId:s.projectId,conversationId:s.chatId};
+  },
   async rename(nodeId,label,canWrite){
    if(!key(nodeId)||typeof label!=='string'||!label.trim()||label.trim().length>80||/[\p{Cc}\p{Cf}]/u.test(label))throw Error('invalid_provider_node_label');
    const state=await directory.snapshot();

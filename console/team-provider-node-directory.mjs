@@ -39,9 +39,11 @@ export function validateNodeCatalog(data){
  return {nodes,bindings};
 }
 
-export function createProviderNodeDirectory({catalog,readToken,fetchImpl,now=Date.now}){
+export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWriteConversations=[],now=Date.now}){
  const {nodes,bindings}=validateNodeCatalog(catalog);
  const clients=new Map(),tokens=new Set();
+ const writeTargets=new Set(pilotWriteConversations);
+ if(!Array.isArray(pilotWriteConversations)||writeTargets.size!==pilotWriteConversations.length||writeTargets.size>8||![...writeTargets].every(uuid))throw Error('invalid_pilot_write_conversations');
  for(const n of nodes.values()){
   const token=readToken(n.tokenFile);
   if(typeof token!=='string'||tokens.has(token))throw Error('provider_node_credentials_not_distinct');
@@ -135,5 +137,19 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,now=Dat
   const proof=await readProjectChatMembership(clients.get(nodeId),{accountId:n.accountId,projectId,chatIds:[chatId]},4);
   return proof.known===true&&proof.found.has(chatId);
  }
- return Object.freeze({snapshot,projectBindings,resolveVerifiedBinding,verifyCandidate});
+ function workChatTransport(nodeId,projectId,conversationId,write=false){
+  const n=nodes.get(nodeId);
+  if(!n||!project(projectId)||!writeTargets.has(conversationId))return null;
+  const c=createChatDockClient({baseUrl:'http://127.0.0.1:'+n.port,token:readToken(n.tokenFile),fetchImpl,timeoutMs:20000,
+   ...(write?{ownerWorkChatWriteScopes:[{accountId:n.accountId,projectId}]}:{})});
+  return {accountId:n.accountId,profileId:n.profileId,client:{
+   runtime:c.runtime,accounts:c.accounts,projects:c.projects,projectConversations:c.projectConversations,activeJob:c.activeJob,jobByRequest:c.jobByRequest,
+   ...(write?{postOwnerWorkChat:request=>{
+    if(request.accountId!==n.accountId||request.projectId!==projectId||request.conversationId!==conversationId)
+     throw Error('pilot_work_chat_scope_mismatch');
+    return c.postOwnerWorkChat(request);
+   }}:{})
+  }};
+ }
+ return Object.freeze({snapshot,projectBindings,resolveVerifiedBinding,verifyCandidate,workChatTransport});
 }
