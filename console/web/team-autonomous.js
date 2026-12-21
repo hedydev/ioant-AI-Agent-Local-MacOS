@@ -269,7 +269,7 @@ async function updateEmployeeBindingHealth(b){
  const result=await read;if(!still())return;
  for(const m of selected){
   const item=result?.projectKey===projectKey?result.members?.find(r=>r.memberId===m.id&&r.generation===m.generation):null;
-  paintEmployeeBindingHealth(document,m.id,m.generation,['verified','missing','unverified'].includes(item?.state)?item.state:'unverified');
+  paintEmployeeBindingHealth(document,m.id,m.generation,['verified','missing','unverified'].includes(item?.state)?item.state:'unverified',item?.sessionTitle);
  }
 }
 function renderEmployeeChat(body,m){
@@ -277,7 +277,9 @@ function renderEmployeeChat(body,m){
  section.classList.add('employee-chat-detail');
  section.append(node('h3','AI 会话'),status);
  if(m.chatBinding?.state==='bound'){const health=node('div',undefined,'employee-chat-health');health.setAttribute('role','status');
-  health.append(liveBindingNode(m,'badge'),liveBindingNode(m,'detail'));section.append(health);}
+  const title=node('p','正在核验会话名称…','employee-binding-health-note');
+  title.dataset.liveEmployeeTitle='true';title.dataset.memberId=m.id;title.dataset.generation=String(m.generation);
+  health.append(liveBindingNode(m,'badge'),liveBindingNode(m,'detail'),title);section.append(health);}
 
  const mapping=node('details'),summary=node('summary','项目 ChatGPT 关联配置'),projectUrl=node('input'),prefix=node('input'),configure=node('button','保存项目关联'),mappingStatus=node('p');
  projectUrl.type='url';projectUrl.placeholder='https://chatgpt.com/g/g-p-…';projectUrl.setAttribute('aria-label','ChatGPT Project 链接');
@@ -338,7 +340,7 @@ function renderEmployeeChat(body,m){
    else{mapping.open=true;mappingStatus.textContent='请先关联项目，再登记员工会话。';}
    const row=rows.find(c=>c.memberId===m.id&&c.generation===(m.state==='unbound'?m.generation+1:m.generation));
    const onboarded=board?.onboarding?.some(r=>r.memberId===m.id&&r.generation===m.generation&&r.ready===true);
-   status.textContent=m.chatBinding?.state==='bound'?(m.chatBinding.title||'已登记')+' · '+(onboarded?'入职记录已确认':'入职待确认'):row?row.desiredTitle+' · '+(row.state==='pending_verification'?(row.verifiedAt?'曾通过会话核查 · 尚未入职':'待身份验证'):row.state):'尚未登记会话';
+   status.textContent=m.chatBinding?.state==='bound'?'已登记 · '+(onboarded?'入职记录已确认':'入职待确认'):row?'计划名称：'+row.desiredTitle+' · '+(row.state==='pending_verification'?(row.verifiedAt?'曾通过会话核查 · 尚未入职':'待身份验证'):row.state):'尚未登记会话';
    enrolled=row??null;verification.hidden=!row||m.state!=='unbound';if(!verification.hidden)await refreshProfiles.onclick();
    save.disabled=!configured||!!row||m.state!=='unbound';url.disabled=!configured||!!row;
   }catch(e){if(current())status.textContent='查询失败：'+e.message;}
