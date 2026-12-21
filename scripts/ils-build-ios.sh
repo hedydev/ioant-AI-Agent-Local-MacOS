@@ -17,6 +17,8 @@ if [[ "$mode" == --adhoc ]]; then
  export APPLE_DEVELOPMENT_TEAM="$ILS_APPLE_TEAM_ID"
 fi
 export CARGO_TARGET_DIR="$out/cargo-target" CI=1
+export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+for x in xcodegen pod idevice_id; do command -v "$x" >/dev/null || { echo "required iOS build tool missing: $x" >&2; exit 2; }; done
 stage="$out/build-source"
 mkdir -p "$out"; mkdir "$stage"
 cmp "$root/console/web/ai-team-robot.svg" "$root/desktop/ai-team/launcher/robot.svg"
@@ -34,9 +36,8 @@ cfg="$out/tauri-release-ios.json"
 printf '{"version":"%s","identifier":"com.ioant.openclaw.aiteam.mobile","bundle":{"iOS":{"bundleVersion":"%s","minimumSystemVersion":"16.0"}}}\n' "$version" "$build" > "$cfg"
 cargo tauri ios init --ci --skip-targets-install --config "$cfg"
 generated="$(find src-tauri/gen/apple -type d -name 'AppIcon.appiconset' -print -quit)"
-brand="$(find src-tauri/icons/ios -type d -name 'AppIcon.appiconset' -print -quit)"
-[[ -f "$generated/Contents.json" && -f "$brand/Contents.json" ]]
-/usr/bin/ditto "$brand" "$generated"
+[[ -n "$generated" && -f "$generated/Contents.json" ]] || { echo "generated AppIcon set is missing" >&2; exit 1; }
+python3 -c 'import json,pathlib,shutil,sys; out=pathlib.Path(sys.argv[1]); src=pathlib.Path("src-tauri/icons/ios"); names={x["filename"] for x in json.loads((out/"Contents.json").read_text())["images"] if "filename" in x}; assert names; [shutil.copyfile(src/n,out/n) for n in names]' "$generated"
 printf 'ILS_EVENT {"stage":"preflight","state":"succeeded"}\n'
 phase=build
 printf 'ILS_EVENT {"stage":"build","state":"started","message":"编译 Black Relay iOS"}\n'
