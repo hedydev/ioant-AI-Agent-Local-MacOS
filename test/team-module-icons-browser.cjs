@@ -89,7 +89,7 @@ const server=http.createServer(async(req,res)=>{
    assert.deepEqual(errors,[]);
    await page.close();
   }
-  assert.ok(actions.every(a=>/^(dashboard|board|talentCatalog|teamTemplates|projectSetupOptions|listProjectDocuments|listOwnerWorkChat|listPlanRooms|getChatProject|listEmployeeChats|listBehavior|providerConnectionStatus)$/.test(a)),JSON.stringify([...new Set(actions)]));
+  assert.ok(actions.every(a=>/^(dashboard|board|talentCatalog|teamTemplates|projectSetupOptions|listProjectDocuments|listOwnerWorkChat|listPlanRooms|getChatProject|listEmployeeChats|listBehavior|providerConnectionStatus|openclawExecutionStatus)$/.test(a)),JSON.stringify([...new Set(actions)]));
   console.log('PASS: 17 routes, desktop/mobile, dark palette, task filter, bound/local identity updates, no icon in the chat thread or writes');
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close();});
