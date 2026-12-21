@@ -199,3 +199,5 @@ progress::-webkit-progress-value{background:var(--accent)}
 .employee-enrollment-status .pill{justify-self:start}
 .employee-enrollment-status p,.employee-enrollment-status small{margin:0;overflow-wrap:anywhere}
 .employee-enrollment-status code{overflow-wrap:anywhere;font-size:.78em}
+
+.team-brand-icon{display:block;width:34px;height:34px;flex:none}

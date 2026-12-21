@@ -1,6 +1,6 @@
-# OpenClaw AI Team 桌面版与 ILS
+# Black Relay · AI Team 客户端与 ILS
 
-产品、构建记录及安装包与 ChatDock 分开。独立 ILS 项目标识 `openclaw-ai-team`，Bundle ID `com.ioant.openclaw.aiteam`。首个构建目标为 Apple Silicon macOS 内测 DMG，客户端用 Rust/Tauri 2 完整构建，不依赖 Tauri 开发服务器。
+Black Relay 是产品名；既有 OpenClaw AI Team 技术标识、服务及数据保持不变。产品、构建记录及安装包与 ChatDock 分开。独立 ILS 项目标识 `openclaw-ai-team`，Bundle ID `com.ioant.openclaw.aiteam`。首个构建目标为 Apple Silicon macOS 内测 DMG，客户端用 Rust/Tauri 2 完整构建，不依赖 Tauri 开发服务器。
 
 ## 源码与运行边界
 
@@ -21,10 +21,12 @@
 
 | 事项 | 当前边界与下一步 |
 |---|---|
-| 桌面端 | 先做可打包的 macOS 客户端；应用启动、已运行服务/未启动两种路径要分别验收。iOS 原生客户端、安装后启动服务、签名公证未交付。 |
+| 桌面端 | 先做可打包的 macOS 客户端；应用启动、已运行服务/未启动两种路径要分别验收。iOS 真机与 Ad Hoc OTA 仍需交付，继续使用独立 Bundle ID 与已登记设备；连接已有的 Tailscale HTTPS。安装后启动服务和 macOS 公证未交付。 |
 | 独立 Provider 节点 | 尚未实现。需要稳定节点身份、健康发现、按账号/Project/会话/代次校验和独占调度，先只读再派发。不把凭证放进全局目录。 |
 | Session Manager 安装包 | 与桌面客户端分开；待确认其他 Mac 的安装、配置、升级和健康检查。 |
 | ChatDock Dot | 独立产品任务。Mac/iOS 曾有外部打开入口，未证明真正内嵌同一 Dot、选项、形象与状态。 |
 | 员工会话 | 丢失检测与登记状态已上线；全流程自动改名、受控重新绑定/交接需各自回归，不能因一时查不到会话就重建。 |
 | 附件与 QA | 图片和文件按现有授权范围；截图转发先限试点，视频暂不支持。真实用户真机与跨项目验收不能用 fixture 代替。 |
 | 任务状态与恢复 | 现有查询是观察，不自动重放、恢复或解锁。受控恢复仍需逐任务明确证据。 |
+
+桌面端与 Web 侧栏使用同款深紫、冰蓝机器人。公开代码源图：`console/web/ai-team-robot.svg`。正式网页发布与 ILS 打包分别验收。

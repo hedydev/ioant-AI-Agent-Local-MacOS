@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
   "id": "openclaw-ai-team",
-  "name": "OpenClaw AI Team",
+  "name": "Black Relay",
   "branch": "release/ai-team-desktop",
   "profiles": [
     {
       "id": "macos-test",
-      "name": "OpenClaw AI Team · macOS 内测",
+      "name": "Black Relay · macOS 内测",
       "platform": "macos",
       "architecture": "arm64",
       "channel": "dev",
