@@ -40,7 +40,7 @@ generated="$(find src-tauri/gen/apple -type d -name 'AppIcon.appiconset' -print 
 [[ -n "$generated" && -f "$generated/Contents.json" ]] || { echo "generated AppIcon set is missing" >&2; exit 1; }
 python3 -c 'import json,pathlib,shutil,sys; out=pathlib.Path(sys.argv[1]); src=pathlib.Path("src-tauri/icons/ios"); names={x["filename"] for x in json.loads((out/"Contents.json").read_text())["images"] if "filename" in x}; assert names; [shutil.copyfile(src/n,out/n) for n in names]' "$generated"
 if [[ "$mode" == --adhoc ]]; then
- export IOS_MOBILE_PROVISION="$(/usr/bin/python3 -c '
+ profile_path="$(/usr/bin/python3 -c '
 import base64,datetime,pathlib,plistlib,subprocess,sys
 home=pathlib.Path.home(); target=sys.argv[1]+".com.ioant.openclaw.aiteam.mobile"
 profiles=[]
@@ -52,10 +52,27 @@ for p in (home/"Library/Developer/Xcode/UserData/Provisioning Profiles").glob("*
   profiles.append(p)
  if len(profiles)>1:raise SystemExit("multiple matching Black Relay signing profiles; resolve explicitly")
 if len(profiles)!=1:raise SystemExit("no matching installed Black Relay Ad Hoc profile")
-print(base64.b64encode(profiles[0].read_bytes()).decode())
+print(profiles[0])
 ' "$ILS_APPLE_TEAM_ID")"
- [[ -n "$IOS_MOBILE_PROVISION" ]]
- /usr/bin/python3 -c 'from pathlib import Path; paths=list(Path("src-tauri/gen/apple").glob("*.xcodeproj/project.pbxproj")); assert len(paths)==1; p=paths[0]; s=p.read_text(); a="CODE_SIGN_IDENTITY = \"iPhone Developer\";"; assert s.count(a)==2; p.write_text(s.replace(a,"CODE_SIGN_IDENTITY = \"Apple Distribution\";"))'
+ [[ -f "$profile_path" ]]
+ profile_uuid_plist="$out/build-provision.plist"
+ /usr/bin/security cms -D -i "$profile_path" > "$profile_uuid_plist"
+ export BLACK_RELAY_PROFILE_UUID="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$profile_uuid_plist")"
+ /bin/rm "$profile_uuid_plist"
+ [[ "$BLACK_RELAY_PROFILE_UUID" =~ ^[a-fA-F0-9-]{36}$ ]]
+ /usr/bin/python3 -c '
+from pathlib import Path
+import os,plistlib
+paths=list(Path("src-tauri/gen/apple").glob("*.xcodeproj/project.pbxproj")); assert len(paths)==1
+p=paths[0]; s=p.read_text(); a="CODE_SIGN_IDENTITY = "+chr(34)+"iPhone Developer"+chr(34)+";"
+assert s.count(a)==2
+q=chr(34); profile="Black Relay - Owner iPhone Ad Hoc"; uuid=os.environ["BLACK_RELAY_PROFILE_UUID"]
+lines=[f"CODE_SIGN_IDENTITY = {q}Apple Distribution{q};","CODE_SIGN_STYLE = Manual;",f"PROVISIONING_PROFILE_SPECIFIER = {q}{profile}{q};",f"PROVISIONING_PROFILE = {q}{uuid}{q};"]
+p.write_text(s.replace(a, "\n".join(lines)))
+with (p.parent.parent/"ExportOptions.plist").open("wb") as f:
+ plistlib.dump(dict(method="release-testing",signingStyle="manual",signingCertificate="Apple Distribution",teamID=os.environ["APPLE_DEVELOPMENT_TEAM"],provisioningProfiles={"com.ioant.openclaw.aiteam.mobile":profile},manageAppVersionAndBuildNumber=False),f)
+'
+
 fi
 printf 'ILS_EVENT {"stage":"preflight","state":"succeeded"}\n'
 phase=build
@@ -69,6 +86,7 @@ if [[ "$mode" == --adhoc ]]; then
  app="$(find "$out/verify-ipa/Payload" -maxdepth 1 -name '*.app' -type d -print -quit)"
  [[ -f "$app/embedded.mobileprovision" ]]
  security cms -D -i "$app/embedded.mobileprovision" > "$out/profile.plist"
+ [[ "$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$out/profile.plist")" == "$BLACK_RELAY_PROFILE_UUID" ]]
  /usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices:0' "$out/profile.plist" >/dev/null
  /usr/bin/codesign --verify --deep --strict "$app"
  lane=ios-adhoc; distribution=release-testing; sdk=iphoneos
