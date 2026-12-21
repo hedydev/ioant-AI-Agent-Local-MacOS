@@ -47,8 +47,12 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,now=Dat
   if(typeof token!=='string'||tokens.has(token))throw Error('provider_node_credentials_not_distinct');
   tokens.add(token);
   // No write scopes are supplied. Retain only the four read capabilities this module uses.
-  const c=createChatDockClient({baseUrl:'http://127.0.0.1:'+n.port,token,fetchImpl,timeoutMs:2500});
-  clients.set(n.id,Object.freeze({runtime:c.runtime,accounts:c.accounts,projects:c.projects,projectConversations:c.projectConversations,activeJob:c.activeJob}));
+  const transport={baseUrl:'http://127.0.0.1:'+n.port,token,fetchImpl};
+  const fast=createChatDockClient({...transport,timeoutMs:2500});
+  // Real Provider project discovery can take longer than liveness checks
+  // because it may have to scan the project sidebar of the signed-in profile.
+  const scan=createChatDockClient({...transport,timeoutMs:15000});
+  clients.set(n.id,Object.freeze({runtime:fast.runtime,accounts:fast.accounts,projects:scan.projects,projectConversations:scan.projectConversations,activeJob:fast.activeJob}));
  }
  let healthPromise=null,latest=null;
  async function snapshot(){
