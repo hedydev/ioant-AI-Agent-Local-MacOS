@@ -277,7 +277,15 @@ function renderEmployeeChat(body,m){
  section.classList.add('employee-chat-detail');
  section.append(node('h3','AI 会话'),status);
  if(m.chatBinding?.state==='bound'){const health=node('div',undefined,'employee-chat-health');health.setAttribute('role','status');
-  health.append(liveBindingNode(m,'badge'),liveBindingNode(m,'detail'));section.append(health);}
+  health.append(liveBindingNode(m,'badge'),liveBindingNode(m,'detail'));section.append(health);
+  const status=node('p',undefined,'muted');status.hidden=true;section.append(status);
+  void api('readProviderNodeBindingHealth').then(result=>{
+   if(!status.isConnected||result.projectKey!==projectKey||boardProject!==projectKey||$('#employeeDetail').dataset.memberId!==m.id)return;
+   const x=result.bindings?.find(r=>r.memberId===m.id&&r.generation===m.generation);if(!x)return;
+   const labels={verified:'绑定已核对',missing:'未找到对应会话',binding_mismatch:'与当前员工绑定不一致',unverified:'暂无法核对'};
+   status.textContent='节点 '+x.nodeId+' · '+(labels[x.state]??'状态未知')+'（只读）';status.hidden=false;
+  }).catch(()=>{});
+ }
 
  const mapping=node('details'),summary=node('summary','项目 ChatGPT 关联配置'),projectUrl=node('input'),prefix=node('input'),configure=node('button','保存项目关联'),mappingStatus=node('p');
  projectUrl.type='url';projectUrl.placeholder='https://chatgpt.com/g/g-p-…';projectUrl.setAttribute('aria-label','ChatGPT Project 链接');

@@ -745,7 +745,13 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async readEmployeeBindingHealth(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
     if(!adapters.employeeBindingHealth)return {projectKey,checkedAt:Date.now(),members:[]};
     const result=await adapters.employeeBindingHealth(projectKey,stores);ensure();return result;},
-   async chatdockStatus(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const status=await adapters.chatdockStatus?.(projectKey);return {diagnostics:teamProviderDiagnosticView(status?.diagnostics),configured:status?.configured===true,reachable:status?.reachable===true,compatible:status?.compatible===true,accountsChecked:status?.accountsChecked===true,ready:status?.ready===true,verifiedCompletion:status?.verifiedCompletion===true,persistentRequestIds:status?.persistentRequestIds===true,instantSelectionSupported:status?.instantSelectionSupported===true};},
+   async readProviderNodeBindingHealth(projectKey){
+    ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
+    const directory=adapters.providerNodeDirectory;
+    const result=directory?await directory.projectBindings(projectKey,stores):{projectKey,readOnly:true,checkedAt:Date.now(),bindings:[]};
+    ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return result;
+   },
+   async chatdockStatus(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const [status,providerNodes]=await Promise.all([adapters.chatdockStatus?.(projectKey),adapters.providerNodeDirectory?.snapshot()]);ensure();return {providerNodes:providerNodes??{state:'unconfigured',readOnly:true,nodes:[]},diagnostics:teamProviderDiagnosticView(status?.diagnostics),configured:status?.configured===true,reachable:status?.reachable===true,compatible:status?.compatible===true,accountsChecked:status?.accountsChecked===true,ready:status?.ready===true,verifiedCompletion:status?.verifiedCompletion===true,persistentRequestIds:status?.persistentRequestIds===true,instantSelectionSupported:status?.instantSelectionSupported===true};},
    async provisionStandaloneChatProject(p){return runStandaloneChatProvision(p);},
    async standaloneChatProjectOptions(p){
     ensure();

@@ -1,0 +1,18 @@
+# 多电脑 ChatDock Provider / 第一阶段：只读核验
+
+Black Relay 中央管理节点清单，但这一阶段只读。看见节点在线不等于可以派发；不迁移会话、不重放旧请求、不自动选择另一台电脑。现有单机 Provider 和 ChatDock App 不改。
+
+## 接入边界
+
+1. 每台机器继续自行运行 ChatDock 与它的登录会话。中心端用各自独立的私有传输，将该设备的 Provider 转发到中心端的独立 loopback 端口。只读检查器不会连接任意网络地址，也不建立隧道。正式接入应使用已验证的 SSH/Tailnet 私有链路，禁止公网监听。
+2. 在中心端创建仅运行账户可读的配置及每节点独立凭据文件（文件权限 0600）。配置文件中存绝对凭据路径，不写明文令牌、不把配置放入 Git。用 `OPENCLAW_CHATDOCK_NODE_CATALOG` 指向它，配置无效只停用多节点检查。
+3. 首次用现有真实绑定抄录 `projectKey/memberId/generation/providerProjectId/conversationId/accountId/profileId`，再指定节点 ID。不是只按名字、Project 标题或 URL 匹配。Provider v1.1 当前配置要求账号 ID 与 profile ID 一致，不人为伪造两个概念。
+4. 在「AI Providers → Provider 节点」看联通与授权；项目级 `readProviderNodeBindingHealth` 只有授权后的项目才能查询，不返回 provider account、Chat ID 或凭据。节点在线但绑定错误、被更换、不可验证时，不会尝试别的节点。
+
+配置形状（仅示例，使用真实管理员已核实的数据；不要把示例启用到生产）：
+
+```json
+{"schemaVersion":1,"nodes":[{"id":"lab-mac","label":"Lab Mac","port":38490,"accountId":"11111111-1111-4111-8111-111111111111","profileId":"11111111-1111-4111-8111-111111111111","tokenFile":"/absolute/local/path/node.token"}],"bindings":[{"projectKey":"team-lab","memberId":"lab-member","generation":1,"providerProjectId":"g-p-22222222222222222222222222222222","conversationId":"33333333-3333-4333-8333-333333333333","nodeId":"lab-mac","accountId":"11111111-1111-4111-8111-111111111111","profileId":"11111111-1111-4111-8111-111111111111"}]}
+```
+
+下一阶段：两台真实电脑只读验收，验证节点链路身份和隔离故障；随后实现能保留请求 ID 的租约/回执、重启恢复和手动切换。正式启用前不自动派发或故障转移，也不把发消息能力交给节点健康页。Session Manager 独立打包在此之后。

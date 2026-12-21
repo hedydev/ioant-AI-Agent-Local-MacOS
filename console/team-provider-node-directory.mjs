@@ -1,0 +1,108 @@
+import {createChatDockClient} from './team-chatdock-client.mjs';
+import {inspectProviderRuntime} from './team-chatdock-verification.mjs';
+import {readProjectChatMembership} from './team-employee-binding-health.mjs';
+
+const key=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(v);
+const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+const project=v=>typeof v==='string'&&/^g-p-[a-f0-9]{32}$/.test(v);
+const isObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const only=(obj,...fields)=>isObject(obj)&&Object.keys(obj).every(k=>fields.includes(k));
+const validGeneration=v=>Number.isSafeInteger(v)&&v>0;
+
+export function validateNodeCatalog(data){
+ if(!only(data,'schemaVersion','nodes','bindings')||data.schemaVersion!==1||
+  !Array.isArray(data.nodes)||data.nodes.length>8||!Array.isArray(data.bindings)||data.bindings.length>320)
+  throw Error('invalid_provider_node_catalog');
+ const nodes=new Map(),ports=new Set(),tokenFiles=new Set();
+ for(const n of data.nodes){
+  if(!only(n,'id','label','port','accountId','profileId','tokenFile')||!key(n.id)||
+   typeof n.label!=='string'||!n.label.trim()||n.label.length>80||/[\x00-\x1f\x7f]/.test(n.label)||
+   !Number.isInteger(n.port)||n.port<1024||n.port>65535||!uuid(n.accountId)||n.profileId!==n.accountId||
+   typeof n.tokenFile!=='string'||!n.tokenFile.startsWith('/')||n.tokenFile.length>1024||
+   nodes.has(n.id)||ports.has(n.port)||tokenFiles.has(n.tokenFile))throw Error('invalid_provider_node');
+  nodes.set(n.id,Object.freeze({...n,label:n.label.trim()}));ports.add(n.port);tokenFiles.add(n.tokenFile);
+ }
+ const seenMembers=new Set(),seenConversations=new Set(),bindings=new Map();
+ for(const b of data.bindings){
+  const node=nodes.get(b?.nodeId);
+  if(!only(b,'projectKey','memberId','generation','providerProjectId','conversationId','nodeId','accountId','profileId')||
+   !key(b.projectKey)||!key(b.memberId)||!validGeneration(b.generation)||!project(b.providerProjectId)||!uuid(b.conversationId)||
+   !node||node.accountId!==b.accountId||node.profileId!==b.profileId)throw Error('invalid_provider_node_binding');
+  const member=b.projectKey+'|'+b.memberId;
+  if(seenMembers.has(member)||seenConversations.has(b.conversationId))throw Error('conflicting_provider_node_binding');
+  seenMembers.add(member);seenConversations.add(b.conversationId);
+  if(!bindings.has(b.projectKey))bindings.set(b.projectKey,[]);
+  const list=bindings.get(b.projectKey);
+  if(list.length>=40)throw Error('provider_node_project_binding_limit');
+  list.push(Object.freeze({...b}));
+ }
+ return {nodes,bindings};
+}
+
+export function createProviderNodeDirectory({catalog,readToken,fetchImpl,now=Date.now}){
+ const {nodes,bindings}=validateNodeCatalog(catalog);
+ const clients=new Map(),tokens=new Set();
+ for(const n of nodes.values()){
+  const token=readToken(n.tokenFile);
+  if(typeof token!=='string'||tokens.has(token))throw Error('provider_node_credentials_not_distinct');
+  tokens.add(token);
+  // No write scopes are supplied. Retain only the four read capabilities this module uses.
+  const c=createChatDockClient({baseUrl:'http://127.0.0.1:'+n.port,token,fetchImpl,timeoutMs:2500});
+  clients.set(n.id,Object.freeze({runtime:c.runtime,accounts:c.accounts,projects:c.projects,projectConversations:c.projectConversations}));
+ }
+ let healthPromise=null,latest=null;
+ async function snapshot(){
+  if(latest&&now()-latest.checkedAt<4000)return latest;
+  if(healthPromise)return healthPromise;
+  healthPromise=Promise.all([...nodes.values()].map(async n=>{
+   const profile={id:n.id,label:n.label};const client=clients.get(n.id);
+   try{
+    const runtime=inspectProviderRuntime(await client.runtime());
+    if(!runtime.compatible)return {...profile,state:'incompatible'};
+    if(!runtime.ready)return {...profile,state:'not_ready'};
+    const {accounts}=await client.accounts();
+    if(!Array.isArray(accounts))return {...profile,state:'unknown'};
+    const exact=accounts.filter(a=>a?.id===n.accountId&&a.profileId===n.profileId);
+    return {...profile,state:exact.length===1&&exact[0].authorized===true&&exact[0].state==='ready'?'verified':'account_unverified'};
+   }catch{return {...profile,state:'unreachable'};}
+  })).then(rows=>latest={state:nodes.size?'observing':'unconfigured',readOnly:true,checkedAt:now(),nodes:rows}).finally(()=>{healthPromise=null;});
+  return healthPromise;
+ }
+ const inFlight=new Map();
+ async function readProject(projectKey,stores){
+  const mapping=()=>stores.chatRegistry.listProjects().find(r=>r.project_key===projectKey)?.provider_project_id;
+  function currentMatches(b){
+   try{
+    const m=stores.members.get(projectKey,b.memberId),r=stores.chatRegistry.get(projectKey,b.conversationId),v=stores.chatRegistry.verification(projectKey,b.conversationId);
+    return mapping()===b.providerProjectId&&m?.state!=='retired'&&m?.generation===b.generation&&m.session_key===b.conversationId&&
+      r?.member_id===b.memberId&&r?.generation===b.generation&&r?.chat_id===b.conversationId&&v?.generation===b.generation&&v?.account_id===b.accountId;
+   }catch{return false;}
+  }
+  const all=bindings.get(projectKey)??[], groups=new Map(),evidence=new Map();
+  const eligible=new Set(all.filter(currentMatches));
+  for(const b of eligible){
+   if(!groups.has(b.nodeId))groups.set(b.nodeId,[]);
+   groups.get(b.nodeId).push(b);
+  }
+  const state=(await snapshot()).nodes;
+  await Promise.all([...groups].map(async ([nodeId,items])=>{
+   if(state.find(n=>n.id===nodeId)?.state!=='verified')return;
+   const group=items[0];
+   evidence.set(nodeId,await readProjectChatMembership(clients.get(nodeId),{
+    accountId:group.accountId,projectId:group.providerProjectId,chatIds:items.map(b=>b.conversationId)
+   },4));
+  }));
+  const result=all.map(b=>{
+   const proof=evidence.get(b.nodeId);
+   return {memberId:b.memberId,generation:b.generation,nodeId:b.nodeId,state:!currentMatches(b)?'binding_mismatch':
+    !eligible.has(b)?'unverified':proof?.found.has(b.conversationId)?'verified':proof?.known?'missing':'unverified'};
+  });
+  return {projectKey,readOnly:true,checkedAt:now(),bindings:result};
+ }
+ function projectBindings(projectKey,stores){
+  let p=inFlight.get(projectKey);
+  if(!p){p=readProject(projectKey,stores).finally(()=>inFlight.delete(projectKey));inFlight.set(projectKey,p);}
+  return p;
+ }
+ return Object.freeze({snapshot,projectBindings});
+}
