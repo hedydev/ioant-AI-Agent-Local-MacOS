@@ -19,6 +19,9 @@ fi
 export CARGO_TARGET_DIR="${ILS_CARGO_CACHE_DIR:-$out/cargo-target}" CI=1
 [[ "$CARGO_TARGET_DIR" == /* && "$CARGO_TARGET_DIR" != "$root"* ]]
 export PATH="$(dirname "$(rustup which cargo)"):$PATH"
+host="$(rustc -vV | sed -n 's/^host: //p')"
+[[ -x "$(rustc --print sysroot)/lib/rustlib/$host/bin/llvm-objcopy" ]] ||
+ { echo 'rustup llvm-tools is required by Tauri Swift linkage on Xcode 27' >&2; exit 2; }
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
 for x in xcodegen pod idevice_id; do command -v "$x" >/dev/null || { echo "required iOS build tool missing: $x" >&2; exit 2; }; done
 stage="$out/build-source"
