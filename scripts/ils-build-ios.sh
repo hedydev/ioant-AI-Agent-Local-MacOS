@@ -67,6 +67,7 @@ done
 execname="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
 [[ "$(/usr/bin/lipo -archs "$app/$execname")" == arm64 ]]
 digest="$(/usr/bin/shasum -a 256 "$artifact" | awk '{print $1}')"
-/usr/bin/python3 -c 'import json,sys; p,a,v,b,h,c,l,d=sys.argv[1:]; f=open(p,"x"); json.dump(dict(schema_version=1,lane=l,status="succeeded",platform="ios",artifact=a,version=v,build=b,architecture="arm64",bundle_id="com.ioant.openclaw.aiteam.mobile",distribution=d,sha256=h,source_commit=c),f,indent=2); f.write("\n")' "$out/ils-result.json" "$artifact" "$version" "$build" "$digest" "$sha" "$lane" "$distribution"
+/usr/bin/python3 -c 'import json,sys; p,a,v,b,h,c,l,d=sys.argv[1:]; f=open(p,"x"); json.dump(dict(schema_version=1,lane=l,status="succeeded",platform="ios",artifact=a,version=v,build=b,architecture="arm64",bundle_id="com.ioant.openclaw.aiteam.mobile",distribution=d,sha256=h),f,indent=2); f.write("\n")' "$out/ils-result.json" "$artifact" "$version" "$build" "$digest" "$sha" "$lane" "$distribution"
 printf 'ILS_EVENT {"stage":"build","state":"succeeded"}\nILS_EVENT {"stage":"complete","state":"succeeded","message":"Black Relay iOS 产物已校验"}\n'
+printf '{"source_commit":"%s"}\n' "$sha" > "$out/source-receipt.json"
 trap - EXIT

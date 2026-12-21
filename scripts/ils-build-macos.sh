@@ -51,6 +51,7 @@ ln -s /Applications "$stage/Applications"
 /usr/bin/hdiutil create -volname "Black Relay" -srcfolder "$stage" -format UDZO "$artifact" >/dev/null
 /usr/bin/hdiutil verify "$artifact" >/dev/null
 digest="$(/usr/bin/shasum -a 256 "$artifact" | awk '{print $1}')"
-/usr/bin/python3 -c 'import json,sys; p,a,v,b,h,c=sys.argv[1:]; f=open(p,"x"); json.dump(dict(schema_version=1,lane="macos-test",status="succeeded",platform="macos",artifact=a,version=v,build=b,architecture="arm64",bundle_id="com.ioant.openclaw.aiteam",distribution="internal-test",sha256=h,source_commit=c),f,indent=2); f.write("\n")' "$result" "$artifact" "$version" "$build" "$digest" "$sha"
+/usr/bin/python3 -c 'import json,sys; p,a,v,b,h,c=sys.argv[1:]; f=open(p,"x"); json.dump(dict(schema_version=1,lane="macos-test",status="succeeded",platform="macos",artifact=a,version=v,build=b,architecture="arm64",bundle_id="com.ioant.openclaw.aiteam",distribution="internal-test",sha256=h),f,indent=2); f.write("\n")' "$result" "$artifact" "$version" "$build" "$digest" "$sha"
 printf 'ILS_EVENT {"stage":"package","state":"succeeded"}\nILS_EVENT {"stage":"complete","state":"succeeded","message":"Black Relay 内测 DMG 已通过验证"}\n'
+printf '{"source_commit":"%s"}\n' "$sha" > "$out/source-receipt.json"
 trap - EXIT
