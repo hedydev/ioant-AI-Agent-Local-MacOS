@@ -16,7 +16,8 @@ if [[ "$mode" == --adhoc ]]; then
  [[ "${ILS_APPLE_TEAM_ID:-}" =~ ^[A-Z0-9]{10}$ ]] || { echo 'Black Relay needs an Apple Developer Team and an Ad Hoc profile' >&2; exit 2; }
  export APPLE_DEVELOPMENT_TEAM="$ILS_APPLE_TEAM_ID"
 fi
-export CARGO_TARGET_DIR="$out/cargo-target" CI=1
+export CARGO_TARGET_DIR="${ILS_CARGO_CACHE_DIR:-$out/cargo-target}" CI=1
+[[ "$CARGO_TARGET_DIR" == /* && "$CARGO_TARGET_DIR" != "$root"* ]]
 export PATH="$(dirname "$(rustup which cargo)"):$PATH"
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
 for x in xcodegen pod idevice_id; do command -v "$x" >/dev/null || { echo "required iOS build tool missing: $x" >&2; exit 2; }; done
