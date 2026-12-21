@@ -48,7 +48,7 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,now=Dat
   tokens.add(token);
   // No write scopes are supplied. Retain only the four read capabilities this module uses.
   const c=createChatDockClient({baseUrl:'http://127.0.0.1:'+n.port,token,fetchImpl,timeoutMs:2500});
-  clients.set(n.id,Object.freeze({runtime:c.runtime,accounts:c.accounts,projects:c.projects,projectConversations:c.projectConversations}));
+  clients.set(n.id,Object.freeze({runtime:c.runtime,accounts:c.accounts,projects:c.projects,projectConversations:c.projectConversations,activeJob:c.activeJob}));
  }
  let healthPromise=null,latest=null;
  async function snapshot(){
@@ -108,8 +108,22 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,now=Dat
   if(!key(projectKey)||!key(memberId)||!validGeneration(generation))return null;
   const binding=bindings.get(projectKey)?.find(b=>b.memberId===memberId&&b.generation===generation);
   if(!binding)return null;
+  const idleMember=()=>{
+   try{const m=stores.members.get(projectKey,memberId);return m?.state==='idle'&&m.generation===generation&&m.session_key===binding.conversationId&&m.task_id==null&&m.dispatch_id==null;}
+   catch{return false;}
+  };
+  if(!idleMember())return null;
   const result=await projectBindings(projectKey,stores);
-  return result.bindings.some(b=>b.memberId===memberId&&b.generation===generation&&b.nodeId===binding.nodeId&&b.state==='verified')?binding:null;
+  if(!result.bindings.some(b=>b.memberId===memberId&&b.generation===generation&&b.nodeId===binding.nodeId&&b.state==='verified')||!idleMember())return null;
+  // Membership is not availability. The same pinned Provider must observe
+  // this exact conversation idle, with no in-flight/uncertain send or fence.
+  try{
+   const a=await clients.get(binding.nodeId).activeJob(binding.accountId,binding.conversationId);
+   if(a?.job!==null||a.uncertainJob||a.sendAdmission?.state!=='eligible'||
+    a.runtime?.known!==true||a.runtime.active!==false||a.runtime.state!=='idle'||
+    a.runtime.matchesConversation!==true||a.runtime.conversationId!==binding.conversationId)return null;
+   return idleMember()?binding:null;
+  }catch{return null;}
  }
  return Object.freeze({snapshot,projectBindings,resolveVerifiedBinding});
 }
