@@ -16,6 +16,31 @@
       "build_type": "native",
       "build_command": "bash scripts/ils-build-macos.sh --test",
       "notes": "Apple Silicon 内测；Tauri 客户端连接本机 AI Team 服务。非公证，不含运营数据。"
+    },
+    {
+      "id": "ios-simulator",
+      "name": "Black Relay · iOS 模拟器",
+      "platform": "ios",
+      "architecture": "arm64",
+      "channel": "dev",
+      "variant": "default",
+      "lane": "ios-simulator",
+      "result_contract": "ils-result-v1",
+      "build_type": "native",
+      "build_command": "bash scripts/ils-build-ios.sh --simulator"
+    },
+    {
+      "id": "ios-adhoc",
+      "name": "Black Relay · iOS Ad Hoc",
+      "platform": "ios",
+      "architecture": "arm64",
+      "channel": "dev",
+      "variant": "default",
+      "lane": "ios-adhoc",
+      "result_contract": "ils-result-v1",
+      "build_type": "native",
+      "requires_apple_team": true,
+      "build_command": "bash scripts/ils-build-ios.sh --adhoc"
     }
   ]
 }

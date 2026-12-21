@@ -30,3 +30,9 @@ Black Relay 是产品名；既有 OpenClaw AI Team 技术标识、服务及数�
 | 任务状态与恢复 | 现有查询是观察，不自动重放、恢复或解锁。受控恢复仍需逐任务明确证据。 |
 
 桌面端与 Web 侧栏使用同款深紫、冰蓝机器人。公开代码源图：`console/web/ai-team-robot.svg`。正式网页发布与 ILS 打包分别验收。
+
+## iPhone 和 OTA
+- Bundle ID：`com.ioant.openclaw.aiteam.mobile`，与 ChatDock 无关。用户在 App 输入已有 AI Team 的 Tailscale HTTPS 地址；客户端不写死个人域名或认证信息。
+- ILS 的 `ios-adhoc` 负责已登记 iPhone 的构建。需要这个 Bundle ID 对应的 Apple Team、有效描述文件和设备授权。模拟器产物不能装到真机。
+- 签名 IPA 验证后，OTA 安装还需要可达、受信任的 HTTPS manifest 与 IPA。优先私有分发，未经授权不推公开 OTA 网关，也不提交 TestFlight。
+- 本发版分支的服务器侧图标改动与历史部署脚本的内容同步；网页重启前先验证、保留回滚路径。

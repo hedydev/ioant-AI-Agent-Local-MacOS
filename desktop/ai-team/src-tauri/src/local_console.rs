@@ -19,13 +19,29 @@ pub(crate) fn is_launcher(url: &Url) -> bool {
         && url.password().is_none()
 }
 
-pub(crate) fn allows_navigation(url: &Url) -> bool {
-    is_launcher(url)
-        || (url.scheme() == "http"
-            && url.host_str() == Some("127.0.0.1")
-            && url.port() == Some(PORT)
-            && url.username().is_empty()
-            && url.password().is_none())
+pub(crate) fn same_origin(url: &Url, target: &Url) -> bool {
+    url.scheme() == target.scheme()
+        && url.host_str() == target.host_str()
+        && url.port_or_known_default() == target.port_or_known_default()
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
+pub(crate) fn tailnet_url(input: &str) -> Option<Url> {
+    let mut url = Url::parse(input.trim()).ok()?;
+    let host = url.host_str()?;
+    if url.scheme() != "https"
+        || host.split('.').count() < 4
+        || !host.ends_with(".ts.net")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return None;
+    }
+    url.set_path("/autonomous");
+    url.set_query(None);
+    url.set_fragment(None);
+    Some(url)
 }
 
 pub(crate) fn probe() -> Result<(), String> {
@@ -69,10 +85,18 @@ mod tests {
     use super::*;
     #[test]
     fn restricts_navigation_to_the_embedded_launcher_and_team_port() {
-        assert!(allows_navigation(&console_url()));
-        assert!(allows_navigation(
+        assert!(same_origin(&console_url(), &console_url()));
+        assert!(is_launcher(
             &Url::parse("tauri://localhost/index.html").unwrap()
         ));
+        assert_eq!(
+            tailnet_url("https://mac.example.ts.net:8443/")
+                .unwrap()
+                .path(),
+            "/autonomous"
+        );
+        assert!(tailnet_url("https://mac.example.ts.net.attacker.test/").is_none());
+        assert!(tailnet_url("https://user@mac.example.ts.net/").is_none());
         for target in [
             "https://127.0.0.1:18542/autonomous",
             "http://127.0.0.1:38473",
@@ -81,7 +105,9 @@ mod tests {
             "https://example.com",
             "file:///tmp/test",
         ] {
-            assert!(!allows_navigation(&Url::parse(target).unwrap()));
+            if let Ok(url) = Url::parse(target) {
+                assert!(!same_origin(&url, &console_url()));
+            }
         }
     }
 }
