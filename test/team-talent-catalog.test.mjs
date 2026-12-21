@@ -23,7 +23,7 @@ test('global templates persist; authorized recruitment is project scoped and rep
   const op=r=>execute({kind:'local-console'},r);
   await assert.rejects(()=>execute({kind:'other'},{action:'talentCatalog'}),/operator_access_denied/);
   const template={role:'monitor',label:'系统监控',english:'System Monitor',responsibilities:'监控资源',skills:[],requestedCapabilities:['monitor.read'],expectedRevision:0};
-  assert.equal((await op({action:'talentCatalog'})).templates.length,7);
+  assert.deepEqual((await op({action:'talentCatalog'})).templates.map(x=>x.role).sort(),['designer','developer','devops','lead','product','qa','reviewer','writer']);
   const created=await op({action:'saveTalent',template});assert.equal(created.revision,1);
   await assert.rejects(()=>op({action:'saveTalent',template}),/stale_talent_template/);
   await assert.rejects(()=>op({action:'saveTalent',template:{...template,role:'lead'}}),/invalid_talent_template/);
@@ -57,8 +57,10 @@ test('console assets contain every statically referenced element exactly once',a
  const js=readFileSync(new URL('../console/web/team-autonomous.js',import.meta.url),'utf8');
  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
  assert.equal(ids.length,new Set(ids).size,'duplicate ids');
- for(const [,id] of js.matchAll(/\$\('#([a-zA-Z][\w-]*)'\)/g))assert.ok(ids.includes(id),'missing #'+id);
- assert.match(html,/<section hidden data-panel="people"><details><summary>项目岗位配置<\/summary>[^]*?<select id="role"/);
+ const dynamic=[...js.matchAll(/\bid='([a-zA-Z][\w-]*)'/g)].map(m=>m[1]);
+ for(const [,id] of js.matchAll(/\$\('#([a-zA-Z][\w-]*)'\)/g))assert.equal(ids.filter(x=>x===id).length+dynamic.filter(x=>x===id).length,1,'missing or duplicate #'+id);
+ assert.match(html,/<section hidden data-panel="permissions" id="advancedRoleDefaults">[^]*?<select id="role"/);
+ assert.doesNotMatch(html,/<section hidden data-panel="people"><details><summary>项目岗位配置/);
  assert.doesNotMatch(html,/id="(?:createTask|taskRole)"/);
  assert.match(html,/data-panel="leader"/);
  assert.doesNotMatch(html,/id="createMember"/);

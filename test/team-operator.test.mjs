@@ -12,7 +12,15 @@ test('operator boundary denies unauthorized actions and hides session and path',
  await assert.rejects(execute('owner',{projectKey:'other',action:'tick'}),/operator_access_denied/);
  await assert.rejects(execute('owner',{projectKey:'fixture',action:'tick',authorized:true}),/invalid_operator_action/);
  await assert.rejects(execute('owner',{projectKey:'fixture',action:'close'}),/invalid_operator_action/);
- assert.deepEqual(await execute('owner',{projectKey:'fixture',action:'board'}),{members:[{id:'dev'}],workspaces:[{id:'w'}]});
+ const board=await execute('owner',{projectKey:'fixture',action:'board'});
+ assert.deepEqual(board.workspaces,[{id:'w'}]);
+ assert.deepEqual(board.members.map(m=>m.id),['dev']);
+ assert.equal(board.members[0].chatBinding.state,'unknown');
+ assert.equal(board.members[0].enrollmentStatus.state,'binding_uncertain');
+ assert.equal(board.operatorControls.tick,true);
+ assert.equal(board.projectChatBinding,null);
+ assert.deepEqual(board.employeeScreenshotReviews,[]);
+ assert.doesNotMatch(JSON.stringify(board),/session_key|private/);
  await execute('owner',{projectKey:'fixture',action:'tick'});
  assert.equal(calls.length,1);
  await assert.rejects(execute('owner',{projectKey:'fixture',action:'reconcile',dispatchId:'d',receipt:null}),/invalid_recovery_receipt/);

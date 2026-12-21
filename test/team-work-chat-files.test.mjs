@@ -12,44 +12,46 @@ function node(tag,text){
   remove(){this.parent.children=this.parent.children.filter(child=>child!==this);}};
 }
 
-test('QA handoff renders source links in chat, never fetching their contents or claiming access',()=>{
+test('QA handoff renders source links in chat, never loading frames or claiming access',()=>{
  const bubble=node('article');
- renderWorkChatMessageBody(bubble,'Build 17 evidence:\n'+screenshot+'\n'+report,bubbleNode);
- function bubbleNode(tag,text){return node(tag,text);}
+ renderWorkChatMessageBody(bubble,'Build 17 evidence:\n'+screenshot+'\n'+report,node);
  assert.equal(bubble.children[0].text,'Build 17 evidence:');
  const cards=bubble.children.slice(1);
- assert.deepEqual(cards.map(c=>c.children[0].text),['Drive 文件','Google 文档']);
- assert.deepEqual(cards.map(c=>c.children[2].href),[screenshot,report]);
+ assert.deepEqual(cards.map(c=>c.children[1].children[0].text),['Drive 文件','Google 文档']);
+ assert.deepEqual(cards.map(c=>c.children.at(-1).href),[screenshot,report]);
  for(const c of cards){
-  assert.match(c.children[1].text,/未核验访问/);
-  assert.equal(c.children[2].target,'_blank');
-  assert.equal(c.children[2].rel,'noopener noreferrer');
+  assert.match(c.children[1].children[1].text,/未核验访问/);
+  assert.equal(c.children.at(-1).target,'_blank');
+  assert.equal(c.children.at(-1).rel,'noopener noreferrer');
+  assert.equal(c.children.some(n=>n.tag==='iframe'),false);
  }
 });
 
-test('only the Drive file card previews on click; collapsing removes the external frame',()=>{
- const bubble=node('article');
- renderWorkChatMessageBody(bubble,screenshot+'?resourcekey=0-example'+'\n'+report,node);
- const [file,doc]=bubble.children;
- const trigger=file.children.find(child=>child.tag==='button');
- assert.equal(trigger.type,'button');
- assert.equal(trigger.attributes['aria-expanded'],'false');
- assert.equal(doc.children.some(child=>child.tag==='button'),false);
- assert.equal(file.children.some(child=>child.children.some(n=>n.tag==='iframe')),false);
- trigger.onclick();
- assert.equal(trigger.attributes['aria-expanded'],'true');
- assert.equal(trigger.textContent,'收起预览');
- const preview=file.children.at(-1);
- const frame=preview.children.find(child=>child.tag==='iframe');
- assert.equal(frame.src,screenshot.replace(/\/view$/u,'/preview')+'?resourcekey=0-example');
- assert.equal(frame.attributes.sandbox,'allow-scripts allow-same-origin');
- assert.equal(frame.referrerPolicy,'no-referrer');
- assert.match(file.children[1].text,/未核验访问/);
- assert.match(preview.children[0].text,/检查登录或访问权限/);
- trigger.onclick();
- assert.equal(trigger.attributes['aria-expanded'],'false');
- assert.equal(file.children.includes(preview),false);
- assert.equal(file.children[2].href,screenshot+'?resourcekey=0-example');
+test('Drive file and Docs previews require a click; closing removes the external frame',()=>{
+ const doc={body:node('body'),createElement(tag){
+  const x=node(tag);x.showModal=()=>{x.open=true;};
+  x.addEventListener=(e,fn)=>{if(e==='close')x.onclose=fn;};
+  x.close=()=>{x.open=false;x.onclose?.();};return x;
+ }};
+ const make=(tag,text)=>Object.assign(node(tag,text),{ownerDocument:doc});
+ const bubble=make('article');
+ const file=screenshot+'?resourcekey=0-example';
+ renderWorkChatMessageBody(bubble,file+'\n'+report,make);
+ for(const [card,url,expected] of [[bubble.children[0],file,screenshot.replace(/\/view$/u,'/preview')+'?resourcekey=0-example'],[bubble.children[1],report,report.replace(/\/edit$/u,'/preview')]]){
+  const trigger=card.children.find(child=>child.tag==='button');
+  assert.equal(trigger.type,'button');
+  assert.equal(doc.body.children.length,0);
+  trigger.onclick();
+  const modal=doc.body.children[0],frame=modal.children.find(n=>n.tag==='iframe');
+  assert.equal(modal.open,true);
+  assert.equal(frame.src,expected);
+  assert.match(frame.attributes.sandbox,/allow-scripts allow-same-origin/);
+  assert.doesNotMatch(frame.attributes.sandbox,/allow-top-navigation/);
+  assert.equal(frame.referrerPolicy,'no-referrer');
+  assert.equal(card.children.at(-1).href,url);
+  modal.close();
+  assert.equal(doc.body.children.length,0);
+ }
 });
 
 test('only canonical HTTPS Google file references become cards, with bounded dedupe',()=>{

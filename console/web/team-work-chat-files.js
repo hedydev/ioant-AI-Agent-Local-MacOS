@@ -41,7 +41,7 @@ function driveCard(ref,node){
   action.href=ref.url;action.target='_blank';action.rel='noopener noreferrer';
   card.append(type,meta);
   if(drivePreviewAddress(ref)){
-   const preview=node('button','预览','work-chat-preview-toggle');preview.type='button';preview.onclick=()=>openDrivePreview(ref);card.append(preview);
+   const preview=node('button','预览','work-chat-preview-toggle');preview.type='button';preview.onclick=()=>openDrivePreview(ref,preview.ownerDocument);card.append(preview);
   }
   card.append(action);return card;
 }
