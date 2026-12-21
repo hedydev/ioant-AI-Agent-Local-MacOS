@@ -104,5 +104,12 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,now=Dat
   if(!p){p=readProject(projectKey,stores).finally(()=>inFlight.delete(projectKey));inFlight.set(projectKey,p);}
   return p;
  }
- return Object.freeze({snapshot,projectBindings});
+ async function resolveVerifiedBinding(projectKey,memberId,generation,stores){
+  if(!key(projectKey)||!key(memberId)||!validGeneration(generation))return null;
+  const binding=bindings.get(projectKey)?.find(b=>b.memberId===memberId&&b.generation===generation);
+  if(!binding)return null;
+  const result=await projectBindings(projectKey,stores);
+  return result.bindings.some(b=>b.memberId===memberId&&b.generation===generation&&b.nodeId===binding.nodeId&&b.state==='verified')?binding:null;
+ }
+ return Object.freeze({snapshot,projectBindings,resolveVerifiedBinding});
 }
