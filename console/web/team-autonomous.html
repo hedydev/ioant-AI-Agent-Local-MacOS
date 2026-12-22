@@ -48,9 +48,11 @@
    <button id="menu" aria-label="菜单" aria-controls="sidebar" aria-expanded="false">☰</button>
    <div id="projectScopeBar" class="project-scope-bar" hidden><label for="project">当前项目</label><div class="team-project-picker-field"><span id="projectPickerIcon"></span><select id="project" aria-label="当前项目"><option value="">加载中…</option></select></div></div>
    <span id="activeProjectName" class="workspace-project-name" hidden></span>
+   <nav id="serviceHealthStrip" class="service-health-strip" aria-label="服务健康状态"></nav>
    <button id="theme" aria-label="切换主题"></button>
   </header>
   <main>
+   <a id="serviceHealthNotice" class="service-health-notice" href="#providers" role="status" hidden></a>
    <div class="pagehead"><h1 id="viewTitle">全局概览</h1>
     <div class="actions"><small id="dashboardUpdated"></small><button id="refreshDashboard">刷新</button><button hidden id="refresh">刷新项目</button></div>
    </div>

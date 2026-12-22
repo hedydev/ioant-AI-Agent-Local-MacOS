@@ -9,7 +9,7 @@ const feedbackStates={
  creation_continuing:{tone:'pending',icon:'↻',title:'会话已创建 · 正在办理入职',detail:'系统正在登记原会话，不会再创建。',locked:true},
  creation_verified:{tone:'success',icon:'✓',title:'会话已创建并核验',detail:'现在可以继续入职，等待员工确认。',locked:false},
  replacement_prepared:{tone:'success',icon:'✓',title:'旧绑定已解除',detail:'员工和历史已保留。下一步单独确认新会话。',locked:false},
- onboarded:{tone:'success',icon:'✓',title:'入职已确认',detail:'员工会话已核验，可开始沟通。',locked:false},
+ onboarded:{tone:'success',icon:'✓',title:'已入职 · 回执已确认',detail:'原始入职回执已核验。当前能否沟通，请看实时连接状态。',locked:false},
  error:{tone:'error',icon:'!',title:'操作未能确认',detail:'请先核对原回执，不要另外创建会话。',locked:false},
 };
 export const enrollmentFeedbackLocked=state=>feedbackStates[state]?.locked===true;

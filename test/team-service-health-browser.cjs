@@ -1,0 +1,60 @@
+const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
+const base=path.join(__dirname,'../console/web');
+const id='fixture',memberId='qa';let good=true;const requests=[];
+const members=[{id:memberId,name:'Archived acknowledgment',state:'idle',role:'developer',generation:3,chatBinding:{state:'bound'},enrollmentStatus:{state:'ready'}}];
+const native=http.createServer(async(req,res)=>{
+ const u=new URL(req.url,'http://fixture');
+ if(u.pathname==='/api/team/operator'){
+  let body='';for await(const c of req)body+=c;
+  const q=JSON.parse(body);requests.push(q);let data={};
+  if(q.action==='dashboard')data={projects:[{projectKey:id,label:'QA',members,scheduler:{automatic:false}}]};
+  if(q.action==='board')data={members,tasks:[],operatorControls:{},productRequests:[],roleProfiles:[],onboarding:[{ready:true,memberId,generation:3}],
+   chatCreations:[{state:'complete',memberId,generation:3}],ownerWorkChatReady:{qa:true},ownerDmAttachmentReady:{}};
+  if(q.action==='providerNodeSignals')data={checkedAt:Date.now(),nodes:[{id:'m1',label:'m1 pro',state:good?'verified':'account_unverified',...(!good?{reason:'browser_session_error'}:{})},{id:'i7',label:'mac i7',state:'verified'}]};
+  if(q.action==='readEmployeeBindingHealth')data={projectKey:id,checkedAt:Date.now(),members:[{memberId,generation:3,state:good?'verified':'unverified'}]};
+  if(q.action==='listOwnerWorkChat')data={messages:[]};
+  if(q.action==='talentCatalog'||q.action==='teamTemplates')data={templates:[]};
+  res.writeHead(200,{'content-type':'application/json'});return res.end(JSON.stringify(data));
+ }
+ const file=u.pathname==='/autonomous'?'team-autonomous.html':path.basename(u.pathname),candidate=path.join(base,file);
+ if(!fs.existsSync(candidate))return res.writeHead(404).end();
+ res.writeHead(200,{'content-type':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html; charset=utf-8'});
+ res.end(fs.readFileSync(candidate,'utf8').replace('{{CONSOLE_TOKEN}}','a'.repeat(64)));
+});
+(async()=>{
+ await new Promise(r=>native.listen(0,'127.0.0.1',r));const browser=await chromium.launch({executablePath:process.env.QA_CHROME_EXECUTABLE});
+ try{
+  for(const width of [1200,390]){
+   good=true;const page=await browser.newPage({viewport:{width,height:844}});
+   await page.clock.install();await page.goto('http://127.0.0.1:'+native.address().port+'/autonomous?project=fixture#people');
+   const strip=page.getByRole('navigation',{name:'服务健康状态'}),notice=page.locator('#serviceHealthNotice');
+   const m1=strip.locator('a',{hasText:'m1 pro'});
+   await m1.getByText('正常',{exact:true}).waitFor();
+   assert.equal(await strip.locator('a').first().locator('strong').textContent(),'Black Relay');
+   assert.equal(await notice.isVisible(),false);
+   good=false;await page.clock.fastForward(31000);
+   await m1.getByText('浏览器不可用',{exact:true}).waitFor();
+   await notice.getByText(/m1 pro · 浏览器不可用/).waitFor();
+   await page.clock.fastForward(31000);await notice.waitFor({state:'hidden'});
+   await page.getByRole('button',{name:'员工详情'}).click();
+   const modal=page.locator('#employeeDetail');
+   await modal.getByText('已入职 · 回执已确认',{exact:true}).waitFor();
+   await modal.getByText('已入职 · 当前连接暂无法核验',{exact:true}).waitFor();
+   await modal.locator('time[data-live-employee-checked]').waitFor();
+   assert.equal(await modal.getByText(/可开始沟通/).count(),0);
+   await modal.getByRole('button',{name:'关闭员工详情'}).click();
+   await page.evaluate(()=>location.hash='work-chat');
+   await page.locator('#workChatPeople [data-member-id=qa]').click();
+   const draft=page.locator('#workChatDraft'),send=page.locator('#workChatSend');
+   await draft.fill('保留这条测试草稿');assert.equal(await send.isDisabled(),true);
+   assert.equal(await draft.inputValue(),'保留这条测试草稿');assert.equal(requests.filter(x=>x.action==='sendOwnerWorkChat').length,0);
+   good=true;await page.clock.fastForward(76000);
+   await m1.getByText('正常',{exact:true}).waitFor();await notice.getByText(/m1 pro 已恢复/).waitFor();
+   assert.equal(await draft.inputValue(),'保留这条测试草稿');
+   assert.equal(requests.filter(x=>x.action==='sendOwnerWorkChat').length,0);
+   const box=await strip.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width+1,JSON.stringify({box,width}));
+   await page.close();
+  }
+  console.log('PASS: top chips, deduped transition notice, historical vs live modal, guarded drafts, desktop/mobile');
+ }finally{await browser.close();native.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;native.close();});

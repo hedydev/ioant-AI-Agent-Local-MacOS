@@ -1,5 +1,6 @@
 import {bindOfficeStereo} from './team-office-stereo-ui.js';
 import {employeeBindingStatus,paintEmployeeBindingHealth} from './team-employee-binding-health-ui.js';
+import {bindServiceHealth} from './team-service-health-ui.js';
 import {bindChatRegistry} from './team-chat-registry-ui.js';
 import {confirmTeamAction,installTeamDialogs} from './team-global-dialog.js';
 import {renderScreenshotEvidenceRegistration} from './team-screenshot-registration-ui.js';
@@ -42,6 +43,7 @@ async function api(action,fields={}){
  return teamSession(global?{action,...fields}:{projectKey,action,...fields});
 }
 bindChatRegistry({root:document,request:teamSession});
+bindServiceHealth({root:document,request:teamSession,icon:navIcon});
 const skillReader=createSkillReader({api,selectedProject:()=>boardProject===$('#project').value?boardProject:null});
 const roleSkillsUI=createRoleSkillsUI({api,reader:skillReader,getContext:()=>({project:boardProject=== $('#project').value?boardProject:null,board}),
  onSaved:async()=>{await refresh();const memberId=$('#employeeDetail').dataset.memberId;if(memberId&&$('#employeeDetail').open)renderEmployeeDetail(board,memberId);},
@@ -257,7 +259,7 @@ function employeeAvatar(role){
  }
  avatar.append(svg);return avatar;
 }
-const bindingHealthReads=new Map(),enrollmentFeedbackByProject=new Map();
+const bindingHealthReads=new Map(),liveBindingEvidence=new Map(),enrollmentFeedbackByProject=new Map();
 const enrollmentKey=(p,m)=>JSON.stringify([p,m.id,m.generation]);
 function enrollmentWidget(b,m){
  const el=createAsyncFeedback(document),key=enrollmentKey(boardProject,m);
@@ -281,6 +283,10 @@ function liveBindingNode(m,kind){
  const el=node(kind==='detail'?'p':'span',employeeBindingStatus('checking')[kind==='detail'?'detail':'label'],kind==='detail'?'employee-binding-health-note':'pill');
  el.dataset.liveEmployeeBinding=kind;el.dataset.memberId=m.id;el.dataset.generation=String(m.generation);el.dataset.bindingHealth='checking';return el;
 }
+function memberLiveBinding(m){
+ const row=m&&liveBindingEvidence.get(enrollmentKey(boardProject,m));
+ return row&&Date.now()-row.observedAt<45000?row:null;
+}
 async function updateEmployeeBindingHealth(b){
  const projectKey=boardProject,selected=(b?.members??[]).filter(m=>m.chatBinding?.state==='bound'&&m.state!=='retired');
  const still=()=>board===b&&boardProject===projectKey&&picker.value===projectKey;
@@ -290,9 +296,14 @@ async function updateEmployeeBindingHealth(b){
  const result=await read;if(!still())return;
  for(const m of selected){
   const item=result?.projectKey===projectKey?result.members?.find(r=>r.memberId===m.id&&r.generation===m.generation):null;
-  const state=item?.state==='missing'?'missing':m.enrollmentStatus?.state==='onboarding_running'?'initializing':['verified','unverified'].includes(item?.state)?item.state:'unverified';
-  paintEmployeeBindingHealth(document,m.id,m.generation,state,item?.sessionTitle);
+  const state=item?.state==='missing'?'missing':m.enrollmentStatus?.state==='onboarding_running'?'initializing':item?.state==='verified'?'verified':'unverified';
+  const historical=b.onboarding?.some(x=>x.memberId===m.id&&x.generation===m.generation&&x.ready===true);
+  const checkedAt=Number.isFinite(result?.checkedAt)?Math.min(result.checkedAt,Date.now()):Date.now();
+  liveBindingEvidence.set(enrollmentKey(projectKey,m),{state,checkedAt,observedAt:Date.now()});
+  if(liveBindingEvidence.size>200)liveBindingEvidence.delete(liveBindingEvidence.keys().next().value);
+  paintEmployeeBindingHealth(document,m.id,m.generation,historical&&state==='unverified'?'onboarded_unverified':state,item?.sessionTitle,checkedAt);
  }
+ if(formalChatAvailable()&&workChatVisible()&&!planRoomUI.selected())refreshFormalChat(false);
 }
 function renderEmployeeChat(body,m){
  const projectKey=boardProject,section=node('section'),status=node('p','正在查询会话…'),url=node('input'),save=node('button','登记已有会话');
@@ -311,7 +322,14 @@ function renderEmployeeChat(body,m){
  if(m.chatBinding?.state==='bound'){const health=node('div',undefined,'employee-chat-health');health.setAttribute('role','status');
 const title=node('p','正在核验会话名称…','employee-binding-health-note');
   title.dataset.liveEmployeeTitle='true';title.dataset.memberId=m.id;title.dataset.generation=String(m.generation);
-    health.append(liveBindingNode(m,'badge'),liveBindingNode(m,'detail'),title);section.append(health);
+    const checked=node('time',undefined,'employee-binding-health-note'),recheck=node('button','核对实时连接');
+    checked.hidden=true;checked.dataset.liveEmployeeChecked='';checked.dataset.memberId=m.id;checked.dataset.generation=String(m.generation);
+    recheck.type='button';recheck.onclick=async()=>{
+     if(!current()||recheck.disabled)return;
+     recheck.disabled=true;recheck.textContent='正在核对…';
+     try{await updateEmployeeBindingHealth(board);}finally{recheck.disabled=false;recheck.textContent='核对实时连接';}
+    };
+    health.append(liveBindingNode(m,'badge'),liveBindingNode(m,'detail'),title,checked,recheck);section.append(health);
    if(board?.lostEmployeeChatReplacementEnabled&&m.state==='idle'&&!m.task_id){
     const replacement=node('div',undefined,'employee-chat-replacement'),begin=node('button','重新绑定'),confirm=node('button','确认解除失联绑定'),cancel=node('button','取消'),message=node('p'),providerChoice=node('label'),useDefault=node('input'),pickLabel=node('label','新会话 Provider 节点'),nodePicker=node('select');
     let priorNode='',nodeOptions=null;
@@ -1108,8 +1126,9 @@ function refreshFormalChat(read=true){
  const direct=directContact(),directState=direct&&directChatState?.key===directKey(direct)?directChatState:null;
  const enabled=isLead&&board.ownerLeadProposalEnabled===true&&selected.state!=='unbound';
  const availability=employeeAvailability(board,selected);
- const inProgress=directState?.rows?.some(row=>['queued','sending','uncertain'].includes(row.state));
- const canCompose=Boolean(direct)&&!!directState&&!directState.error&&!chatSending&&!availability.busy&&!inProgress||!direct&&enabled;
+ const inProgress=directState?.rows?.some(row=>['queued','sending','uncertain'].includes(row.state)),live=memberLiveBinding(direct);
+ if(direct&&!live&&read&&!bindingHealthReads.has(boardProject))void updateEmployeeBindingHealth(board);
+ const canCompose=Boolean(direct)&&live?.state==='verified'&&!!directState&&!directState.error&&!chatSending&&!availability.busy&&!inProgress||!direct&&enabled;
  $('#workChatForm').hidden=!direct&&!enabled;
  const nativeFiles=chatInput.localFiles(),nativeReady=nativeAttachmentReady(board,direct)&&nativeAttachmentEligible(nativeFiles);
  const fileIntent=direct?ownerSendIntents.get(directKey(direct)):null;
@@ -1153,6 +1172,7 @@ function refreshFormalChat(read=true){
   workScroll.scrollTop=follow?workScroll.scrollHeight:scroll;
  }
  if(fileIntent?.files&&!chatSending)$('#workChatStatus').textContent='附件发送结果待核对；草稿已保留，不会重发。';
+ else if(direct&&live?.state!=='verified'&&!chatSending)$('#workChatStatus').textContent=live?'实时连接暂无法核验；消息和附件草稿会保留。':'正在核对员工的实时连接，草稿会保留。';
  else if(nativeFiles.length&&!nativeReady)$('#workChatStatus').textContent='此会话直传未就绪，或文件不符合最多两份、每份 1 MB 的 PNG、JPEG、PDF、TXT 限制。附件仍在本机。';
  else if(nativeFiles.length)$('#workChatStatus').textContent=chatSending?'正在验证并送出本地附件…':'将通过 ChatDock 连正文一同发送。';
  else if(direct)$('#workChatStatus').textContent=directState?.error?'私聊读取失败，请刷新项目。':chatSending?'正在提交…':
@@ -1173,6 +1193,7 @@ $('#workChatForm').onsubmit=async e=>{
   const member=directContact();
   if(member){
    const snapshot=directKey(member);
+   if(memberLiveBinding(member)?.state!=='verified'){refreshFormalChat();return;}
    if(files.length){
     if(planRoomUI.selected()||!nativeAttachmentReady(board,member)||!nativeAttachmentEligible(files)||employeeAvailability(board,member).busy||ownerSendIntents.has(snapshot))return;
     const intent={body,rawBody,files,id:crypto.randomUUID()};
@@ -1181,7 +1202,7 @@ $('#workChatForm').onsubmit=async e=>{
     try{
      const attachments=await encodeNativeAttachments(files),now=directContact();
      if(!now||directKey(now)!==snapshot||!workChatVisible()||planRoomUI.selected()||
-      !nativeAttachmentReady(board,now)||employeeAvailability(board,now).busy||rawBody!==chatInput.body()||
+      !nativeAttachmentReady(board,now)||memberLiveBinding(now)?.state!=='verified'||employeeAvailability(board,now).busy||rawBody!==chatInput.body()||
       !sameDraftFiles(files,chatInput.localFiles()))return;
      ownerSendIntents.set(snapshot,intent);attempted=true;
      const receipt=await api('sendOwnerWorkChatAttachments',{memberId:member.id,expectedGeneration:member.generation,messageId:intent.id,body,attachments});

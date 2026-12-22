@@ -72,7 +72,9 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWr
     const {accounts}=await client.accounts();
     if(!Array.isArray(accounts))return {...profile,state:'unknown'};
     const exact=accounts.filter(a=>a?.id===n.accountId&&a.profileId===n.profileId);
-    return {...profile,state:exact.length===1&&exact[0].authorized===true&&exact[0].state==='ready'?'verified':'account_unverified'};
+    const a=exact.length===1?exact[0]:null;
+    return a?.authorized===true&&a?.state==='ready'?{...profile,state:'verified'}:
+      {...profile,state:'account_unverified',reason:!a?'profile_mismatch':a.state==='error'?'browser_session_error':'profile_not_ready'};
    }catch{return {...profile,state:'unreachable'};}
   })).then(rows=>latest={state:nodes.size?'observing':'unconfigured',readOnly:true,checkedAt:now(),nodes:rows}).finally(()=>{healthPromise=null;});
   return healthPromise;

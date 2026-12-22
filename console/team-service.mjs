@@ -861,6 +861,12 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     const result=directory?await directory.projectBindings(projectKey,stores):{projectKey,readOnly:true,checkedAt:Date.now(),bindings:[]};
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return result;
    },
+   async readProviderNodeSignals(projectKey){
+    ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');
+    const snapshot=await nodeDirectory?.snapshot();
+    ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');
+    return nodeSelection&&snapshot?nodeSelection.labelSnapshot(snapshot):snapshot??{state:'unconfigured',checkedAt:Date.now(),nodes:[]};
+   },
    async chatdockStatus(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const [status,providerNodes]=await Promise.all([adapters.chatdockStatus?.(projectKey),adapters.providerNodeDirectory?.snapshot()]);ensure();const nodes=providerNodes??{state:'unconfigured',readOnly:true,nodes:[]};const named=await canUseNodeSelection(projectKey)?nodeSelection.labelSnapshot(nodes):nodes;ensure();return {providerNodes:named,diagnostics:teamProviderDiagnosticView(status?.diagnostics),configured:status?.configured===true,reachable:status?.reachable===true,compatible:status?.compatible===true,accountsChecked:status?.accountsChecked===true,ready:status?.ready===true,verifiedCompletion:status?.verifiedCompletion===true,persistentRequestIds:status?.persistentRequestIds===true,instantSelectionSupported:status?.instantSelectionSupported===true};},
    async provisionStandaloneChatProject(p){return runStandaloneChatProvision(p);},
    async standaloneChatProjectOptions(p){

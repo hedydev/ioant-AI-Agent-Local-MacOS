@@ -28,6 +28,12 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
       await authorize(principal,{projectKey:'ai-team-lab',action})!==true)throw Error('provider_node_scope_denied');
    return service.renamePilotProviderNode('ai-team-lab',{nodeId:request.nodeId,label:request.label});
   }
+  if(action==='providerNodeSignals'){
+   if(principal?.kind!=='local-console'||Object.keys(request).some(k=>k!=='action'))throw Error('operator_access_denied');
+   for(const project of await service.listProjects())
+    if(await authorize(principal,{projectKey:project.projectKey,action:'chatdockStatus'})===true)return service.readProviderNodeSignals(project.projectKey);
+   throw Error('operator_access_denied');
+  }
   if(action==='providerConnectionStatus'){
    if(Object.keys(request).some(k=>k!=='action'))throw Error('invalid_operator_action');
    const projects=await service.listProjects();

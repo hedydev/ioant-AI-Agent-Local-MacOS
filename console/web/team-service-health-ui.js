@@ -1,0 +1,74 @@
+const known={
+ verified:['正常','success'],
+ not_ready:['未就绪','warning'],
+ unreachable:['未连接','danger'],
+ incompatible:['接口不兼容','danger'],
+ account_unverified:['账号待核验','warning'],
+ configuration_error:['配置错误','danger'],
+ unconfigured:['未配置','neutral'],
+ unknown:['未检查','neutral']
+};
+const reasons={browser_session_error:['浏览器不可用','danger'],profile_mismatch:['账号不匹配','danger'],profile_not_ready:['账号未就绪','warning']};
+
+export function providerHealthRows(data,{stale=false}={}){
+ const checkedAt=Number.isSafeInteger(data?.checkedAt)?data.checkedAt:null;
+ const raw=Array.isArray(data?.nodes)&&data.nodes.length?data.nodes:[{id:'providers',label:'AI Providers',state:data?.state}];
+ return [{id:'black-relay',label:'Black Relay',state:data&&!stale?'verified':'unknown'},...raw].map(n=>{
+  const [status,tone]=stale?known.unknown:(reasons[n.reason]??known[n.state]??known.unknown);
+  return {id:n.id??n.label,name:typeof n.label==='string'?n.label:'AI Providers',status,tone,checkedAt};
+ });
+}
+export function bindServiceHealth({root,request,icon,now=Date.now,intervalMs=30000}){
+ const strip=root.querySelector('#serviceHealthStrip'),notice=root.querySelector('#serviceHealthNotice');if(!strip)return;
+ let last=null,checked=Number.NEGATIVE_INFINITY,running=false,lastSignature='',noticeTimer=null;
+ const observedTone=new Map();
+ function notifyTransition(rows){
+  const messages=[];
+  for(const row of rows){
+   const old=observedTone.get(row.id);
+   if(['success','danger'].includes(row.tone))observedTone.set(row.id,row.tone);
+   if(old==='success'&&row.tone==='danger')messages.push(row.name+' · '+row.status);
+   if(old==='danger'&&row.tone==='success')messages.push(row.name+' 已恢复');
+  }
+  if(!notice||!messages.length)return;
+  const doc=strip.ownerDocument,label=doc.createElement('span');
+  label.textContent=messages.join('；')+'，查看服务状态';
+  notice.replaceChildren(...[icon?.('roles'),label].filter(Boolean));notice.hidden=false;
+  clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{notice.hidden=true;},12000);
+ }
+ function render(data,stale=false){
+  const rows=providerHealthRows(data,{stale});
+  const signature=JSON.stringify(rows);
+  if(signature===lastSignature)return;
+  lastSignature=signature;
+  if(!stale)notifyTransition(rows);
+  const doc=strip.ownerDocument;
+  const chips=rows.map(row=>{
+   const link=doc.createElement('a'),name=doc.createElement('strong'),status=doc.createElement('span');
+   link.href='#providers';link.className='service-health-chip';link.dataset.tone=row.tone;
+   name.textContent=row.name;status.className='service-health-state';status.textContent=row.status;
+   const timestamp=row.checkedAt?new Date(row.checkedAt).toLocaleTimeString():null;
+   link.title=row.name+' · '+row.status+(timestamp?' · 最近核对 '+timestamp:'')+' · 打开 AI Providers 查看详情';
+   link.setAttribute('aria-label',link.title);const symbol=icon?.('providers');if(symbol)link.append(symbol);
+   link.append(name,status);return link;
+  });
+  if(rows[0]?.checkedAt){
+   const checked=new Date(rows[0].checkedAt),time=doc.createElement('time');
+   time.className='service-health-checked';time.dateTime=checked.toISOString();
+   time.textContent=(stale?'上次 ':'')+checked.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});chips.push(time);
+  }
+  strip.replaceChildren(...chips);
+ }
+ async function refresh(){
+  if(root.hidden||running||now()-checked<intervalMs)return;
+  running=true;checked=now();
+  try{const response=await request({action:'providerNodeSignals'});if(!Array.isArray(response?.nodes))throw Error('invalid_status');last=response;render(last);}
+  catch{render(last,true);}
+  finally{running=false;}
+ }
+ render(null);void refresh();
+ const timer=setInterval(()=>void refresh(),intervalMs);
+ const onShow=()=>{if(!root.hidden)void refresh();};
+ root.addEventListener('visibilitychange',onShow);
+ return ()=>{clearInterval(timer);clearTimeout(noticeTimer);root.removeEventListener('visibilitychange',onShow);};
+}

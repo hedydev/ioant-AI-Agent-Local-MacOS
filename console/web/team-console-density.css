@@ -447,7 +447,7 @@ summary.team-module-title>.team-module-icon{margin-inline:.3rem .35rem}
 .employee-project-binding-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
 .employee-project-url{display:block;color:var(--accent);overflow-wrap:anywhere;word-break:break-word;max-width:100%;white-space:normal;font-weight:500}
 .pill[data-binding-health=missing]{color:var(--bad,#d85861);border-color:currentColor}
-.pill[data-binding-health=unverified]{color:var(--warn,#bb7b20);border-color:currentColor}
+.pill[data-binding-health=unverified],.pill[data-binding-health=onboarded_unverified]{color:var(--warn,#bb7b20);border-color:currentColor}
 [data-live-employee-link][hidden]{display:none!important}
 @media(max-width:520px){.employee-detail-facts{grid-template-columns:minmax(0,1fr);gap:4px}.employee-detail-facts dd+dt{margin-top:6px}}
 
@@ -508,3 +508,23 @@ summary.team-module-title>.team-module-icon{margin-inline:.3rem .35rem}
 .chat-registry-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
 .chat-registry-row ul{display:grid;gap:6px;margin:8px 0;padding-left:16px}
 .chat-registry-row time{font-size:.8rem;color:var(--muted)}
+
+.service-health-strip{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.service-health-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;border:1px solid var(--line);border-radius:999px;padding:3px 7px;line-height:1.25;font-size:.75rem;background:var(--panel)}
+.service-health-chip svg{width:13px;height:13px;flex:none}
+.service-health-chip strong,.service-health-state{overflow-wrap:anywhere}
+.service-health-chip span{border:0;padding:0;font-weight:580}
+.service-health-chip[data-tone="success"] .service-health-state{color:var(--success,#17804b)}
+.service-health-chip[data-tone="warning"] .service-health-state{color:var(--warning,#9c6307)}
+.service-health-chip[data-tone="danger"] .service-health-state{color:var(--danger,#ca2552)}
+@media(max-width:680px){.service-health-strip{order:10;flex:1 0 100%;gap:4px}.service-health-chip{font-size:.69rem}}
+
+.service-health-checked{color:var(--muted);font-size:.69rem;white-space:nowrap}
+.service-health-notice{width:max-content;max-width:100%;margin:0 0 8px;display:flex;align-items:center;gap:6px;border:1px solid var(--line);padding:5px 9px;border-radius:9px;font-size:.8rem;background:var(--panel)}
+.service-health-notice[hidden]{display:none}
+.service-health-notice svg{width:15px;height:15px;flex:none}
+
+@media(max-width:780px){
+ .autonomous .workspace>header,.autonomous[data-console-view=work-chat] .workspace>header{height:auto;min-height:44px;flex-wrap:wrap;row-gap:4px}
+ .service-health-strip{order:10;flex:1 0 100%;gap:4px;max-width:100%}
+}

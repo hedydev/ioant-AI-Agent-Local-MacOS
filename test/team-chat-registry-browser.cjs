@@ -44,7 +44,7 @@ const server=http.createServer(async(req,res)=>{
    assert.equal(await page.locator('#chatRegistryList time').count(),2);assert.deepEqual(errors,[]);
    await page.close();
   }
-  assert.ok(actions.every(x=>['dashboard','board','talentCatalog','teamTemplates','providerConnectionStatus','listChatRegistry','readEmployeeChatRegistry'].includes(x.action)));
+  assert.ok(actions.every(x=>['dashboard','board','talentCatalog','teamTemplates','providerConnectionStatus','providerNodeSignals','listChatRegistry','readEmployeeChatRegistry'].includes(x.action)));
   console.log('PASS: protected two-node registry UX, on-demand observation only, desktop/mobile');
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close();});

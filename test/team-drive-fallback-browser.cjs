@@ -1,6 +1,6 @@
 const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const stored=[],posts=[];
-const members=[{id:'dev',role:'developer',state:'idle',name:'Dev A',generation:1}];
+const members=[{id:'dev',role:'developer',state:'idle',name:'Dev A',generation:1,chatBinding:{state:'bound'}}];
 const project={projectKey:'fixture',label:'Drive QA',members};
 const publicRef='https://drive.google.com/file/d/fixture_drive_ref123/view';
 const base=path.join(__dirname,'../console/web');
@@ -15,6 +15,7 @@ const fixture=http.createServer(async(req,res)=>{
   if(q.action==='sendOwnerWorkChat'){
    posts.push(q);data={id:q.messageId,body:q.body,state:'complete',createdAt:Date.now()};stored.push(data);
   }
+  if(q.action==='readEmployeeBindingHealth')data={projectKey:'fixture',checkedAt:Date.now(),members:[{memberId:'dev',generation:1,state:'verified'}]};
   if(q.action==='listOwnerWorkChat')data={memberId:q.memberId,generation:q.expectedGeneration,messages:stored};
   res.writeHead(200,{'content-type':'application/json'});return res.end(JSON.stringify(data));
  }
@@ -26,7 +27,7 @@ const fixture=http.createServer(async(req,res)=>{
 (async()=>{
  await new Promise(r=>fixture.listen(0,'127.0.0.1',r));
  const binary=process.env.ICON_QA_CHROMIUM_MODULE?(await import(process.env.ICON_QA_CHROMIUM_MODULE)).default:null;
- const browser=await chromium.launch(binary?{executablePath:await binary.executablePath(),args:binary.args}:{});
+ const browser=await chromium.launch(binary?{executablePath:await binary.executablePath(),args:binary.args}:process.env.QA_CHROME_EXECUTABLE?{executablePath:process.env.QA_CHROME_EXECUTABLE}:{});
  try{
   for(const width of [1180,390]){
    const page=await browser.newPage({viewport:{width,height:820}});page.setDefaultTimeout(7000);
