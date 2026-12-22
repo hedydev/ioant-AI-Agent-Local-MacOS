@@ -1,3 +1,4 @@
+import {projectBrowserBindingRows} from './team-browser-binding-display.mjs';
 import {boundEmployeeModelEvidence} from './team-chatdock-verification.mjs';
 import {createLabProviderWorkChatRoute} from "./team-lab-provider-workchat-route.mjs";
 import {openProviderNodeLeases} from "./team-provider-node-leases.mjs";
@@ -857,6 +858,22 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async renamePilotProviderNode(p,{nodeId,label}){
     ensure();if(!await canUseNodeSelection(p))throw Error('provider_node_scope_denied');
     ensure();return nodeSelection.rename(nodeId,label,async()=>{ensure();return canUseNodeSelection(p);});
+   },
+   async browserBindingDisplayRows(labels=new Map()){
+    ensure();const projects=[];
+    for(const p of projectTypes.listProjects()){
+     if((await adapters.policy(p.projectKey))?.authorized!==true)continue;
+     projects.push({projectKey:p.projectKey,label:chatRegistry.userProject(p.projectKey)?.label??labels.get(p.projectKey)??p.projectKey});
+    }
+    const health=await nodeDirectory?.snapshot?.();ensure();
+    const named=nodeSelection&&health?nodeSelection.labelSnapshot(health):health;
+    // Recheck project authorization after the asynchronous health observation.
+    const authorized=[];
+    for(const p of projects)if((await adapters.policy(p.projectKey))?.authorized===true)authorized.push(p);
+    ensure();
+    return projectBrowserBindingRows({projects:authorized,members:p=>members.list(p),scope:chatRegistryScope,
+     health:named,nodeLabel:id=>named?.nodes?.find(n=>n.id===id)?.label??nodeDirectory?.nodeLabel?.(id),
+     busy:(p,id)=>!!execution.active(p,id)});
    },
    async listRegisteredEmployeeChats(projectKey){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();

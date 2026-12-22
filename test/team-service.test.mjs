@@ -200,7 +200,7 @@ test('replacement create, restart recovery and strict onboarding use only persis
   resolveSessionEvidence:fail,employeeOnboardingTransport:{send:fail,inspect:fail},
   policy:async k=>({authorized:k===p,paused:true,requireOnboarding:true,allowEmployeeChatCreation:true,allowEmployeeInitialization:true,allowLostEmployeeChatReplacement:true,employeeChatAccountId:primary}),
   providerNodeSelectionEnabled:true,operatorNodeWorkChat:true,
-  providerNodeDirectory:{verifyCandidate:async()=>true, enrollmentTransport:(node,pid,pin)=>!offline&&node==='i7'&&pid===projectId&&(!pin||pin.accountId===accountId&&pin.profileId===accountId)?{scope,client}:null},
+  providerNodeDirectory:{verifyCandidate:async()=>true, snapshot:async()=>({nodes:[{id:'m1',label:'M1 Pro',state:'verified'},{id:'i7',label:'mac i7',state:offline?'unreachable':'verified'}]}),defaultNodeForAccount:a=>a===primary?'m1':a===accountId?'i7':null, enrollmentTransport:(node,pid,pin)=>!offline&&node==='i7'&&pid===projectId&&(!pin||pin.accountId===accountId&&pin.profileId===accountId)?{scope,client}:null},
   resolveSession:fail,resolveRepository:fail,resolveBase:fail,acquireLeases:fail,verifyLeases:fail,buildContext:fail,health:async()=>[],verifyTaskEvidence:fail,withSettlementLock:fail,verifyAcceptance:fail,revokeTaskAccess:fail}};
  try{
   service=openTeamService(options);await service.registerProjectType(p,'development');await service.registerChatProject(p,{alias:p,providerProjectId:projectId,projectName:'Fixture'});
@@ -208,10 +208,12 @@ test('replacement create, restart recovery and strict onboarding use only persis
   service.stores.chatRegistry.registerChat({projectKey:p,memberId,memberLabel:'developer',generation:1,url:'https://chatgpt.com/g/'+projectId+'/c/'+old,createdAt:Date.now()});
   service.stores.chatRegistry.recordVerification(p,old,{accountId:primary,generation:1,verifiedAt:Date.now()});
   service.stores.members.bind(p,memberId,{sessionKey:old,expectedGeneration:0});
+  const displayBefore=await service.browserBindingDisplayRows();assert.equal(displayBefore.length,1);assert.equal(displayBefore[0].conversationId,old);assert.equal(displayBefore[0].node,'M1 Pro');
   const args={memberId,expectedGeneration:1,confirm:true};
   await assert.rejects(service.prepareLostEmployeeChatReplacement(p,args),/choose_provider_required/);
   await assert.rejects(service.prepareLostEmployeeChatReplacement(p,{...args,replacementNodeId:'offline'}),/pinned_enrollment_node_unavailable/);
   const pending=await service.prepareLostEmployeeChatReplacement(p,{...args,replacementNodeId:'i7'});assert.equal(pending.nodeId,'i7');assert.equal(creation,undefined);
+  assert.deepEqual(await service.browserBindingDisplayRows(),[]);
   const started=await service.createEmployeeChat(p,{memberId,expectedGeneration:2});assert.equal(started.requestId,creation);assert.notEqual(started.state,'complete');
   await service.close();service=openTeamService(options);assert.deepEqual({...service.stores.members.enrollmentNode(p,memberId,3)},scope);
   offline=true;await assert.rejects(service.reconcileEmployeeChatCreation(p,creation),/pinned_enrollment_node_unavailable/);
@@ -219,5 +221,6 @@ test('replacement create, restart recovery and strict onboarding use only persis
   assert.equal((await service.advanceEmployeeChatEnrollment(p,creation)).ready,true);
   assert.ok(ack&&ack!==creation);assert.equal(service.stores.members.get(p,memberId).session_key,fresh);assert.equal(service.stores.chatRegistry.verification(p,fresh).account_id,accountId);
   assert.equal(service.stores.chatRegistry.verification(p,old).account_id,primary);
+  const displayAfter=await service.browserBindingDisplayRows();assert.equal(displayAfter.length,1);assert.equal(displayAfter[0].conversationId,fresh);assert.equal(displayAfter[0].node,'mac i7');assert.equal(displayAfter[0].generation,3);assert.equal(displayAfter[0].employee,'Synthetic developer');
  }finally{await service?.close();rmSync(root,{recursive:true,force:true});}
 });

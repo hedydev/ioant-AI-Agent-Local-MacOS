@@ -1,0 +1,58 @@
+import {randomUUID} from 'node:crypto';
+import {writeFile,rename,unlink,lstat} from 'node:fs/promises';
+import {dirname,isAbsolute} from 'node:path';
+
+const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+const providerProject=v=>typeof v==='string'&&/^g-p-[a-f0-9]{32}$/.test(v);
+const label=v=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,100):'';
+const memberStates=new Set(['idle','working','paused','blocked','handoff_pending','replacement_pending','unbound','retired','error','offline']);
+const nodeStates=new Set(['verified','not_ready','account_unverified','unreachable','incompatible','unknown','unconfigured']);
+const known=(v,options)=>options.has(v)?v:'unknown';
+
+// A minimal owner-local view. The page never receives a provider account ID,
+// chat body, URL, task data, key, token or authority to change a binding.
+export function projectBrowserBindingRows({projects,members,scope,health,nodeLabel,busy}){
+ const rows=[],seen=new Set();
+ for(const p of projects){
+  for(const m of members(p.projectKey)){
+   if(!m.session_key||['retired','replacement_pending','unbound'].includes(m.state))continue;
+   let s;try{s=scope(p.projectKey,m.id,m.generation);}catch{continue;}
+   if(!s||s.projectKey!==p.projectKey||s.memberId!==m.id||s.generation!==m.generation||
+    s.conversationId!==m.session_key||!uuid(s.conversationId)||!providerProject(s.projectId)||
+    !Number.isSafeInteger(s.generation)||s.generation<1)continue;
+   const route=s.projectId+'|'+s.conversationId;
+   if(seen.has(route))throw Error('ambiguous_browser_binding');
+   seen.add(route);
+   const n=health?.nodes?.find(n=>n.id===s.writerNodeId);
+   const node=label(s.writerNodeId?nodeLabel(s.writerNodeId):'');
+   const employee=label(m.name),project=label(p.label||p.projectKey),role=label(m.role);
+   if(!employee||!project||!role)continue;
+   rows.push({projectId:s.projectId,conversationId:s.conversationId,project,employee,role,
+    generation:s.generation,node:node||'默认路由（节点未核验）',nodeState:known(n?.state,nodeStates),
+    employeeState:known(m.state,memberStates),communicating:busy(p.projectKey,m.id)===true,
+    route:s.route==='selected'?'selected':'default'});
+   if(rows.length>320)throw Error('browser_binding_limit');
+  }
+ }
+ return rows;
+}
+
+export function startBrowserBindingPublisher({file,profiles,readRows,intervalMs=10000,now=Date.now,onError=()=>{}}){
+ if(!isAbsolute(file)||!Array.isArray(profiles)||profiles.length<1||profiles.length>16||
+  profiles.some(p=>!uuid(p))||new Set(profiles).size!==profiles.length)throw Error('invalid_browser_binding_configuration');
+ let active=null,closed=false;
+ async function publish(){
+  const parent=await lstat(dirname(file));
+  if(!parent.isDirectory()||(parent.mode&0o022)!==0)throw Error('unsafe_browser_binding_directory');
+  const rows=await readRows();if(closed)return;
+  const snapshot={schemaVersion:1,observedAt:now(),allowedBridgeProfiles:profiles,rows};
+  const bytes=JSON.stringify(snapshot)+'\n';
+  if(Buffer.byteLength(bytes)>512*1024)throw Error('browser_binding_snapshot_too_large');
+  const temp=file+'.'+randomUUID()+'.tmp';
+  try{await writeFile(temp,bytes,{flag:'wx',mode:0o600});await rename(temp,file);}
+  finally{await unlink(temp).catch(()=>{});}
+ }
+ function tick(){if(closed||active)return active;active=publish().catch(()=>onError('browser_binding_snapshot_unavailable')).finally(()=>{active=null;});return active;}
+ const timer=setInterval(tick,intervalMs);timer.unref?.();void tick();
+ return {tick,async close(){closed=true;clearInterval(timer);await active;await unlink(file).catch(()=>{});}};
+}

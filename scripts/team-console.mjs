@@ -1,3 +1,4 @@
+import {startBrowserBindingPublisher} from '../console/team-browser-binding-display.mjs';
 import {createConsoleServer} from '../console/http-server.mjs';
 import {openTeamService} from '../console/team-service.mjs';
 import {createTeamOperator} from '../console/team-operator.mjs';
@@ -5,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {openTeamTalentCatalog} from '../console/team-talent-catalog.mjs';
 import {isAbsolute,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-let teamService,teamOperator,talentCatalog;
+let teamService,teamOperator,talentCatalog,bindingPublisher;
 const port=Number(process.env.OPENCLAW_TEAM_CONSOLE_PORT??18521);
 if(!Number.isSafeInteger(port)||port<1024||port>65535)throw Error('invalid_team_console_port');
 const adapterPath=process.env.OPENCLAW_TEAM_ADAPTER_MODULE;
@@ -20,6 +21,13 @@ if(adapterPath){
  if(typeof config.authorizeTalent==='function')talentCatalog=openTeamTalentCatalog(join(config.dataRoot,'talent-catalog.sqlite'));
  const execute=createTeamOperator({service:teamService,authorize:config.authorizeOperator,talentCatalog,authorizeTalent:config.authorizeTalent,authorizeProjectSetup:config.authorizeProjectSetup,projectLabels:new Map((config.initialProjects??[]).map(p=>[p.projectKey,p.label??p.projectKey]))});
  teamOperator=request=>execute({kind:'local-console'},request);
+ if(process.env.OPENCLAW_TEAM_BINDING_DISPLAY_FILE){
+  const profiles=String(process.env.OPENCLAW_TEAM_BINDING_DISPLAY_PROFILES||'').split(',').map(x=>x.trim()).filter(Boolean);
+  const labels=new Map((config.initialProjects??[]).map(p=>[p.projectKey,p.label??p.projectKey]));
+  bindingPublisher=startBrowserBindingPublisher({file:process.env.OPENCLAW_TEAM_BINDING_DISPLAY_FILE,profiles,
+   readRows:()=>teamService.browserBindingDisplayRows(labels),onError:code=>console.warn(code)});
+ }
+
 }
 if(!teamOperator&&process.env.OPENCLAW_TEAM_PROJECT_CATALOG){
  const catalogPath=process.env.OPENCLAW_TEAM_PROJECT_CATALOG;
@@ -45,6 +53,6 @@ let closing=false;
 async function shutdown(){
  if(closing)return;closing=true;
  server.close();remote?.close();
- try{await teamService?.close();talentCatalog?.close();}catch(e){console.error('team shutdown failed',e.message);process.exitCode=1;}
+ try{await bindingPublisher?.close();await teamService?.close();talentCatalog?.close();}catch(e){console.error('team shutdown failed',e.message);process.exitCode=1;}
 }
 process.once('SIGINT',shutdown);process.once('SIGTERM',shutdown);
