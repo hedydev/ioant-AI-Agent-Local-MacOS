@@ -106,3 +106,16 @@ body[data-office-chat=true] .office-tool-dock{visibility:hidden}
 .autonomous[data-console-view=office] #notice:not([hidden]){margin:12px}
 /* The rain canvas is a texture source, never a foreground overlay. */
 .team-office .office-stage canvas.office-weather-canvas{background:transparent;border-radius:0;visibility:hidden}
+
+.autonomous[data-console-view=office] #serviceHealthStrip,.autonomous[data-console-view=office] #serviceHealthNotice{display:none}
+.autonomous[data-console-view=office] .workspace>header{height:48px;min-height:48px;flex-wrap:nowrap;padding-block:2px}
+.autonomous[data-console-view=office] .workspace>header>button{margin-inline-start:0}
+.autonomous[data-console-view=office] .workspace>header #theme{margin-inline-start:auto}
+.office-health-keyboard:not(:focus){position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.office-health-keyboard:focus{position:absolute;z-index:3;inset:12px auto auto 12px}
+#serviceHealthDialogList{list-style:none;padding:0;display:grid;gap:6px}
+#serviceHealthDialogList li{display:flex;align-items:center;gap:8px;padding:5px;border-bottom:1px solid var(--line)}
+#serviceHealthDialogList li span{margin-inline-start:auto}
+#serviceHealthDialogList li svg{width:16px;height:16px}
+#serviceHealthDialogList [data-tone=success] span{color:var(--success,#16854c)}
+#serviceHealthDialogList [data-tone=danger] span{color:var(--bad,#c73046)}

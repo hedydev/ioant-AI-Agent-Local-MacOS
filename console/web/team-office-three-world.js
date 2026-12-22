@@ -118,7 +118,7 @@ export function createOfficeWorld(T){
   const rear=new T.Group(),left=new T.Group();s.add(rear,left);
   box(rear,w,2.44,.15,0,1.22,-d/2,c.wall);box(left,.15,2.44,d,-w/2,1.22,0,c.wall);
   box(rear,w,.12,.20,0,2.47,-d/2,c.outline);box(left,.20,.12,d,-w/2,2.47,0,c.outline);
-  for(let x=-w/2+1.25;x<w/2-.65;x+=2.14){
+  for(let x=-w/2+1.25;x<w/2-2.55;x+=2.14){
    box(rear,1.60,1.22,.075,x,1.52,-d/2+.086,c.design);
    box(rear,1.44,1.04,.08,x,1.52,-d/2+.126,c.pane,true);
    if(windowView){const glass=new T.Mesh(windowView.geometry,windowView.material);glass.position.set(x,1.52,-d/2+.169);rear.add(glass);rainWindows++;}
@@ -134,8 +134,6 @@ export function createOfficeWorld(T){
    box(s,.38,.08,.32,mx+i*.64,.10,mz+edge*.82,c.outline);
   }
   box(s,.64,.05,.32,mx,.901,mz,c.glow);
-  box(left,1.75,1.02,.053,-w/2+.10,1.63,-.8,c.design);
-  for(let i=0;i<4;i++)box(left,.065,.09+i*.052,.11,-w/2+.135,1.38+i*.026,-1.38+i*.26,c.pane,true);
   sign(s,'会议区',mx,1.38,mz-.49,c.ink);
   const lx=L.lounge.x,lz=L.lounge.z;box(s,3.8,.027,2.45,lx,.049,lz,c.rug);
   for(const side of [-1,1]){
@@ -251,7 +249,7 @@ export function createOfficeWorld(T){
     arms:[obj.children[5],obj.children[8]],legs:[obj.children[4],obj.children[7]],seed:Math.random(),last:null});
   }
   const cat=buildOfficeCat(T,scene,L,box);
-  return {stereo:decor.stereo,scene,L,actors,walls,cat,sky,spotlights:lights.spots,dispose(){windowView?.geometry.dispose();windowView?.material.dispose();decor.dispose();for(const m of lights.screenMaterial.values())m.dispose();for(const x of actors.values())x.invisible.dispose();scene.traverse(o=>{if(o.isSprite)o.material.dispose();});}};
+  return {stereo:decor.stereo,healthBoard:decor.healthBoard,updateHealth:decor.updateHealth,scene,L,actors,walls,cat,sky,spotlights:lights.spots,dispose(){windowView?.geometry.dispose();windowView?.material.dispose();decor.dispose();for(const m of lights.screenMaterial.values())m.dispose();for(const x of actors.values())x.invisible.dispose();scene.traverse(o=>{if(o.isSprite)o.material.dispose();});}};
  }
  return {build,dispose(){cube.dispose();disc.dispose();shadowMaterial.dispose();for(const m of materials.values())m.dispose();for(const t of textures)t.dispose();}};
 }

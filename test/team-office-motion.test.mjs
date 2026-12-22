@@ -36,7 +36,7 @@ test('state refresh, first load and reduced motion do not invent or replay a wal
 test('working and conversation modify rendered Canvas but idle stays stationary',()=>{
  const render=(staff,pairs,step)=>{
   const pixels=[];
-  const ctx={save(){},restore(){},fillRect(...rect){pixels.push([this.fillStyle,...rect]);},fillText(){},measureText(s){return {width:s.length*6}}};
+  const ctx={save(){},restore(){},translate(){},scale(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},arc(){},fill(){},fillRect(...rect){pixels.push([this.fillStyle,...rect]);},fillText(){},measureText(s){return {width:s.length*6}}};
   renderOfficeScene(ctx,l,staff,pairs,{step});
   return pixels;
  };

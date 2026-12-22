@@ -1,6 +1,7 @@
 import {bindOfficeStereo} from './team-office-stereo-ui.js';
 import {employeeBindingStatus,paintEmployeeBindingHealth} from './team-employee-binding-health-ui.js';
-import {bindServiceHealth} from './team-service-health-ui.js';
+import {bindServiceHealth,bindServiceHealthDialog} from './team-service-health-ui.js';
+import {officeHealthRows} from './team-office-health.js';
 import {bindChatRegistry} from './team-chat-registry-ui.js';
 import {confirmTeamAction,installTeamDialogs} from './team-global-dialog.js';
 import {renderScreenshotEvidenceRegistration} from './team-screenshot-registration-ui.js';
@@ -695,13 +696,17 @@ const officeStereo=bindOfficeStereo({dialog:$('#officeStereoDialog'),trigger:$('
   rememberChatDraft();chatInput.stop();chatCycle++;clearTimeout(chatTimer);
  }});
  function workChatVisible(){return view()==='work-chat'||view()==='office'&&officeWorkspace.isChatOpen();}
- const officeMode=bindOfficeMode({root:officeRoot,onStereo:officeStereo.open,
+ let officeStatus=[];
+ const officeServiceDialog=bindServiceHealthDialog({dialog:$('#serviceHealthDialog'),list:$('#serviceHealthDialogList'),stamp:$('#serviceHealthDialogChecked'),service:serviceHealth,icon:navIcon});
+ $('#officeHealthKeyboard').onclick=()=>officeServiceDialog.open();
+ const officeMode=bindOfficeMode({root:officeRoot,onStereo:officeStereo.open,onHealth:officeServiceDialog.open,getHealth:()=>officeStatus,
   musicPlaying:()=>{const a=$('#officeStereoDialog audio');return !!a&&!a.paused&&!a.ended&&a.currentTime>0;},
   getState:()=>boardProject===$('#project').value?{projectKey:boardProject,board}:null,
   openMember:id=>{
    if(busy||chatSending||view()!=='office'||boardProject!==$('#project').value||!board?.members.some(m=>m.id===id))return;
    $('#officeDirectoryDialog').close();officeWorkspace.openChat();chooseWorkMember(id);
   }});
+ serviceHealth?.subscribe(rows=>{officeStatus=officeHealthRows(rows);officeMode.refresh();});
  const officeApproval=$('#officeApprovalDialog');
  $('#officeApprovalButton').onclick=()=>officeApproval.showModal();
  const officeTaskDialog=bindOfficeTaskDialog({dialog:$('#officeTaskDialog'),getBoard:()=>boardProject===picker.value?board:null,node,taskStateLabel:s=>taskLabels[s]});
@@ -1563,7 +1568,7 @@ function showView(){
  $('#advancedRoleDefaults').hidden=key!=='permissions'||boardProject!==picker.value||board?.operatorControls?.saveRoleProfile!==true;
  const officeVisible=key==='office'&&!!board&&boardProject===picker.value;
  if(!officeVisible&&officeWorkspace.isChatOpen()){rememberChatDraft();chatInput.stop();}
- officeWorkspace.sync(officeVisible);if(!officeVisible){officeTaskDialog.close();if(officeMode.isActive()){officeStereo.stop();officeStereo.close();}}officeMode.setActive(officeVisible);
+ officeWorkspace.sync(officeVisible);if(!officeVisible){officeServiceDialog.close();officeTaskDialog.close();if(officeMode.isActive()){officeStereo.stop();officeStereo.close();}}officeMode.setActive(officeVisible);
  $('#dashboardMetrics').hidden=$('#dashboardAttention').hidden=!home
  if(home)$('#dashboardAttention').hidden=!$('#dashboardAttention').childElementCount
  let note=''

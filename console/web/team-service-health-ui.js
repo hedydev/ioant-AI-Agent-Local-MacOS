@@ -20,7 +20,8 @@ export function providerHealthRows(data,{stale=false}={}){
 }
 export function bindServiceHealth({root,request,icon,now=Date.now,intervalMs=30000}){
  const strip=root.querySelector('#serviceHealthStrip'),notice=root.querySelector('#serviceHealthNotice');if(!strip)return;
- let last=null,checked=Number.NEGATIVE_INFINITY,running=false,lastSignature='',noticeTimer=null;
+ let last=null,checked=Number.NEGATIVE_INFINITY,running=false,lastSignature='',noticeTimer=null,currentRows=[];
+ const observers=new Set();
  const observedTone=new Map();
  function notifyTransition(rows){
   const messages=[];
@@ -40,7 +41,7 @@ export function bindServiceHealth({root,request,icon,now=Date.now,intervalMs=300
   const rows=providerHealthRows(data,{stale});
   const signature=JSON.stringify(rows);
   if(signature===lastSignature)return;
-  lastSignature=signature;
+  lastSignature=signature;currentRows=rows;for(const observer of observers)observer(rows);
   if(!stale)notifyTransition(rows);
   const doc=strip.ownerDocument;
   const chips=rows.map(row=>{
@@ -64,17 +65,33 @@ export function bindServiceHealth({root,request,icon,now=Date.now,intervalMs=300
   if(last&&Number(data.checkedAt)<Number(last.checkedAt))return;
   last=data;render(last);
  }
- async function refresh(){
-  if(root.hidden||running||now()-checked<intervalMs)return;
+ async function refresh(scheduled=false){
+  if(root.hidden||running||(!scheduled&&now()-checked<intervalMs))return;
   running=true;checked=now();
   try{accept(await request({action:'providerNodeSignals'}));}
   catch{render(last,true);}
   finally{running=false;}
  }
  render(null);void refresh();
- const timer=setInterval(()=>void refresh(),intervalMs);
+ const timer=setInterval(()=>void refresh(true),intervalMs);
  const onShow=()=>{if(!root.hidden)void refresh();};
  root.addEventListener('visibilitychange',onShow);
- return {acceptDetails(data){if(Array.isArray(data?.providerNodes?.nodes))accept({...data.providerNodes,primary:data.primary,checkedAt:data.checkedAt??data.providerNodes.checkedAt});},
+ return {subscribe(observer){observers.add(observer);observer(currentRows);return ()=>observers.delete(observer);},acceptDetails(data){if(Array.isArray(data?.providerNodes?.nodes))accept({...data.providerNodes,primary:data.primary,checkedAt:data.checkedAt??data.providerNodes.checkedAt});},
   stop(){clearInterval(timer);clearTimeout(noticeTimer);root.removeEventListener('visibilitychange',onShow);}};
+}
+
+
+export function bindServiceHealthDialog({dialog,list,stamp,service,icon}){
+ if(!dialog)return {open(){},close(){}};
+ service?.subscribe(rows=>{
+  list.replaceChildren(...rows.map(row=>{
+   const item=list.ownerDocument.createElement('li'),name=list.ownerDocument.createElement('strong'),state=list.ownerDocument.createElement('span');
+   item.dataset.tone=row.tone;name.textContent=row.name;state.textContent=row.status;
+   const symbol=icon?.('providers');if(symbol)item.append(symbol);
+   item.append(name,state);return item;
+  }));
+  const at=rows[0]?.checkedAt;stamp.hidden=!at;
+  if(at){const t=new Date(at);stamp.dateTime=t.toISOString();stamp.textContent='最近核对 '+t.toLocaleTimeString();}
+ });
+ return {open(){if(!dialog.open)dialog.showModal();},close(){if(dialog.open)dialog.close();}};
 }

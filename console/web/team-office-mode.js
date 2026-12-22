@@ -5,7 +5,7 @@ import {createOfficeMotion} from './team-office-motion.js';
 import {createOfficeIdleDirector} from './team-office-idle-director.js';
 
 const size=12;
-export function bindOfficeMode({root,getState,openMember,onStereo,musicPlaying=()=>false}){
+export function bindOfficeMode({root,getState,openMember,onStereo,onHealth,getHealth=()=>[],musicPlaying=()=>false}){
  let weather;try{weather=bindOfficeWeather({root});}catch{weather=null;}
  const notice=root.querySelector('#officeRenderNotice');let fallback=false;
  const stage=root.querySelector('.office-stage'),zoom=root.querySelector('#officeZoom');
@@ -29,7 +29,7 @@ export function bindOfficeMode({root,getState,openMember,onStereo,musicPlaying=(
   try{
    const m=await import('./team-office-three-runtime.js');
    if(!enabled){threeAttempted=false;return;}
-   three=m.createThreeOffice({stage,onMember:openMember,onStereo,onFallback:restoreRaster,onRedraw:queue});queue();
+   three=m.createThreeOffice({stage,onMember:openMember,onStereo,onHealth,onFallback:restoreRaster,onRedraw:queue});queue();
   }catch{restoreRaster();}
  }
  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -48,7 +48,7 @@ export function bindOfficeMode({root,getState,openMember,onStereo,musicPlaying=(
   const pairs=state.pairs.filter(p=>visible.has(p.from.id)||visible.has(p.to.id)).slice(0,6);
   if(three){
    try{
-    const frame=three.render({staff,pairs,projectKey:project,theme,now:performance.now(),fixed:Boolean(reduced?.matches),music:musicPlaying(),rain});
+    const frame=three.render({staff,pairs,projectKey:project,theme,now:performance.now(),fixed:Boolean(reduced?.matches),music:musicPlaying(),rain,health:getHealth()});
     if(frame){canvas.hidden=true;zoom.hidden=false;notice.hidden=true;if(frame.animated||weatherAnimating)animation=setTimeout(queue,55);return;}
     restoreRaster();
    }catch{restoreRaster();}
@@ -65,13 +65,13 @@ export function bindOfficeMode({root,getState,openMember,onStereo,musicPlaying=(
   const key=JSON.stringify([project,page,l.w]),now=performance.now(),fixed=Boolean(reduced?.matches);
   const poses=motion.sample(officeDestinations(l,staff,pairs,{now,animateIdle:!fixed,idleDirector}),now,{snap:fixed||layoutKey!==key});
   layoutKey=key;
-  hits=renderOfficeScene(c,l,staff,pairs,{poses,step:fixed?0:Math.floor(now/140),theme:document.body.dataset.theme,rain});
+  hits=renderOfficeScene(c,l,staff,pairs,{poses,step:fixed?0:Math.floor(now/140),theme:document.body.dataset.theme,rain,health:getHealth(),now,fixed});
   stage.dataset.officeRenderer='two';notice.hidden=!fallback;if(fallback)notice.textContent='3D 暂不可用，已切换为 2D。';
   if(weatherAnimating)animation=setTimeout(queue,65);
   else if(!fixed){
    if(poses.some(p=>p.walking))queue();
    else if(pairs.length||staff.some(m=>m.state==='working'))animation=setTimeout(queue,140);
-   else if(staff.some(m=>m.state==='idle'))animation=setTimeout(queue,300);
+   else if(staff.some(m=>m.state==='idle')||getHealth().some(r=>['success','danger'].includes(r.tone)))animation=setTimeout(queue,180);
   }
  }
  function controls(){
@@ -119,7 +119,7 @@ export function bindOfficeMode({root,getState,openMember,onStereo,musicPlaying=(
   if(!enabled||!state)return;
   const b=canvas.getBoundingClientRect(),x=event.clientX-b.left,y=event.clientY-b.top;
   const cell=hits.find(i=>x>=i.x&&y>=i.y&&x<=i.x+i.w&&y<=i.y+i.h);
-  if(cell)openMember(cell.id);
+  if(cell?.health)onHealth?.();else if(cell)openMember(cell.id);
  });
  canvas.addEventListener('pointermove',event=>{
   if(event.pointerType!=='mouse')return;
