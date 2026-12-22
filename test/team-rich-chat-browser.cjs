@@ -72,7 +72,7 @@ const fixture=http.createServer(async(req,res)=>{
    await Promise.all([page.waitForRequest(frameAddress),gallery.getByRole('button',{name:'预览图片：背面'}).click()]);
    assert.equal(await page.locator('.work-chat-media-dialog iframe').getAttribute('src'),frameAddress);
    assert.deepEqual(driveRequests,[frameAddress]);
-   await page.getByRole('button',{name:'关闭',exact:true}).click();
+   await page.locator('.work-chat-media-dialog').getByRole('button',{name:'关闭弹窗',exact:true}).click();
    const card=page.locator('.work-chat-file').first();
    assert.match(await card.textContent(),/未核验访问/);
    assert.equal(await card.getByRole('link',{name:'在 Drive 打开'}).getAttribute('href'),publicRef);
