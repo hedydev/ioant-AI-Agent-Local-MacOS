@@ -43,7 +43,7 @@ async function api(action,fields={}){
  return teamSession(global?{action,...fields}:{projectKey,action,...fields});
 }
 bindChatRegistry({root:document,request:teamSession});
-bindServiceHealth({root:document,request:teamSession,icon:navIcon});
+const serviceHealth=bindServiceHealth({root:document,request:teamSession,icon:navIcon});
 const skillReader=createSkillReader({api,selectedProject:()=>boardProject===$('#project').value?boardProject:null});
 const roleSkillsUI=createRoleSkillsUI({api,reader:skillReader,getContext:()=>({project:boardProject=== $('#project').value?boardProject:null,board}),
  onSaved:async()=>{await refresh();const memberId=$('#employeeDetail').dataset.memberId;if(memberId&&$('#employeeDetail').open)renderEmployeeDetail(board,memberId);},
@@ -581,7 +581,7 @@ function renderTaskBoard(b){
  if(!root.childElementCount){const empty=node('div',undefined,'task-empty');empty.append(node('p',b.tasks.length?'没有符合筛选条件的任务':'暂无执行任务。'));
   const btn=node('button',b.tasks.length?'清除筛选':'前往需求与计划');btn.type='button';btn.onclick=()=>{if(b.tasks.length){$('#taskSearch').value='';$('#taskState').value='';renderTaskBoard(b);}else showTaskTab('planning');};empty.append(btn);root.append(empty);}
 }
-const refreshProviderSettings=bindProviderSettings({root:document.querySelector('[data-panel="providers"]'),load:()=>api('providerConnectionStatus'),rename:(nodeId,label)=>api('renamePilotProviderNode',{nodeId,label})});
+const refreshProviderSettings=bindProviderSettings({root:document.querySelector('[data-panel="providers"]'),load:()=>api('providerConnectionStatus'),onSignal:value=>serviceHealth?.acceptDetails(value),rename:(nodeId,label)=>api('renamePilotProviderNode',{nodeId,label})});
 let documentsCycle=0;
 const closeProjectDocument=()=>{const dialog=$('#projectDocumentDialog');if(dialog.open)dialog.close();};
 $('#closeProjectDocument').onclick=closeProjectDocument;

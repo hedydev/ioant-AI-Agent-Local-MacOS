@@ -624,6 +624,30 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
      const selected=pilotRoute&&(fixtureSelected(scope)||explicitlySelected(scope))?routeSelection.pin(projectKey,memberId,expectedGeneration):null;
      return {...scope,writerNodeId:selected?.nodeId??nodeDirectory?.defaultNodeForAccount?.(scope.accountId)??null,route:selected?'selected':'default',state:m.state};
   }
+  let primaryProbe=null,primaryLatest=null;
+  function publishPrimary(s){
+   const observation={primary:primaryProviderSignal(s),at:Date.now()};
+   primaryLatest=observation;return observation.primary;
+  }
+  function readPrimaryProviderSignal(projectKey){
+   if(primaryLatest&&Date.now()-primaryLatest.at<4000)return Promise.resolve(primaryLatest.primary);
+   if(primaryProbe)return primaryProbe;
+   const prior=primaryLatest;
+   primaryProbe=Promise.resolve().then(()=>adapters.chatdockStatus?.(projectKey,{includeDiagnostics:false})).then(s=>{
+    // An explicit, completed detailed check supersedes an older passive probe.
+    if(primaryLatest!==prior)return primaryLatest.primary;
+    return publishPrimary(s);
+   }).finally(()=>{primaryProbe=null;});
+   return primaryProbe;
+  }
+  function primaryProviderSignal(s){
+   if(!s)return {state:'unknown'};
+   if(!s.configured)return {state:'unconfigured'};
+   if(!s.reachable)return {state:'unreachable',reason:s.reason==='authorization_failed'?'authorization_failed':'connection_failed'};
+   if(!s.compatible)return {state:'incompatible'};
+   if(s.accountsChecked!==true)return {state:'account_unverified',reason:'account_check_unknown'};
+   return {state:s.ready===true?'verified':'not_ready'};
+  }
   const service={
    stores,authorizeCapability,
    async projectSetupOptions(){
@@ -863,11 +887,12 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    },
    async readProviderNodeSignals(projectKey){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');
-    const snapshot=await nodeDirectory?.snapshot();
+    const [snapshot,primary]=await Promise.all([nodeDirectory?.snapshot(),readPrimaryProviderSignal(projectKey)]);
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');
-    return nodeSelection&&snapshot?nodeSelection.labelSnapshot(snapshot):snapshot??{state:'unconfigured',checkedAt:Date.now(),nodes:[]};
+    const nodes=nodeSelection&&snapshot?nodeSelection.labelSnapshot(snapshot):snapshot??{state:'unconfigured',nodes:[]};
+    return {...nodes,checkedAt:Date.now(),primary};
    },
-   async chatdockStatus(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const [status,providerNodes]=await Promise.all([adapters.chatdockStatus?.(projectKey),adapters.providerNodeDirectory?.snapshot()]);ensure();const nodes=providerNodes??{state:'unconfigured',readOnly:true,nodes:[]};const named=await canUseNodeSelection(projectKey)?nodeSelection.labelSnapshot(nodes):nodes;ensure();return {providerNodes:named,diagnostics:teamProviderDiagnosticView(status?.diagnostics),configured:status?.configured===true,reachable:status?.reachable===true,compatible:status?.compatible===true,accountsChecked:status?.accountsChecked===true,ready:status?.ready===true,verifiedCompletion:status?.verifiedCompletion===true,persistentRequestIds:status?.persistentRequestIds===true,instantSelectionSupported:status?.instantSelectionSupported===true};},
+   async chatdockStatus(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const [status,providerNodes]=await Promise.all([adapters.chatdockStatus?.(projectKey),adapters.providerNodeDirectory?.snapshot()]);ensure();const nodes=providerNodes??{state:'unconfigured',readOnly:true,nodes:[]};const named=await canUseNodeSelection(projectKey)?nodeSelection.labelSnapshot(nodes):nodes;ensure();return {providerNodes:named,checkedAt:Date.now(),primary:publishPrimary(status),diagnostics:teamProviderDiagnosticView(status?.diagnostics),configured:status?.configured===true,reachable:status?.reachable===true,compatible:status?.compatible===true,accountsChecked:status?.accountsChecked===true,ready:status?.ready===true,verifiedCompletion:status?.verifiedCompletion===true,persistentRequestIds:status?.persistentRequestIds===true,instantSelectionSupported:status?.instantSelectionSupported===true};},
    async provisionStandaloneChatProject(p){return runStandaloneChatProvision(p);},
    async standaloneChatProjectOptions(p){
     ensure();

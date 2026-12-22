@@ -2,7 +2,7 @@ export const settingsTones=Object.freeze({ready:'success',pending:'warning',erro
 export function providerSummary(s){
  if(!s)return {label:'状态未检查',tone:'neutral'};
  if(!s.configured)return {label:'未配置连接',tone:'warning'};
- if(!s.reachable)return {label:'连接或授权检查失败',tone:'danger'};
+ if(!s.reachable)return {label:s.primary?.reason==='authorization_failed'?'默认连接授权失败':'默认连接失败',tone:'danger'};
  if(!s.compatible)return {label:'Provider 版本不兼容',tone:'danger'};
  if(s.accountsChecked===false)return {label:'服务已连接 · 账号状态未核对',tone:'warning'};
  if(!s.ready)return {label:'已连接 · 等待账号就绪',tone:'warning'};
@@ -54,7 +54,7 @@ function renderNodeDirectory(summary,list,data,rename){
   return li;
  }));
 }
-export function bindProviderSettings({root,load,rename}){
+export function bindProviderSettings({root,load,rename,onSignal}){
  const nodeSummary=root.querySelector('#providerNodesSummary'),nodeList=root.querySelector('#providerNodesList');
  const status=root.querySelector('#chatDockStatus'), button=root.querySelector('#checkChatDock');
  const checked=root.querySelector('#chatDockChecked'), config=root.querySelector('#chatDockConfiguration');
@@ -72,6 +72,7 @@ export function bindProviderSettings({root,load,rename}){
   if(pending)return;pending=true;button.disabled=true;status.textContent='检查中…';status.dataset.tone='neutral';
   try{
    const value=await load();
+   onSignal?.(value);
    const state=providerSummary(value);
    renderDiagnostic(value.diagnostics);
    renderNodeDirectory(nodeSummary,nodeList,value.providerNodes??{state:'unconfigured'},rename);

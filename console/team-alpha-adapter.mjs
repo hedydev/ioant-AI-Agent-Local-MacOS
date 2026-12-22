@@ -1,4 +1,4 @@
-import {loadProviderNodeDirectory} from './team-provider-node-config.mjs';
+import {loadProviderNodeDirectory,resolveDefaultProviderToken} from './team-provider-node-config.mjs';
 import {createEmployeeBindingHealth,readProjectChatMembership} from './team-employee-binding-health.mjs';
 import {createChatDockHandoffRevocation} from './team-chatdock-revocation.mjs';
 import {createValidationArchive} from './team-validation-archive.mjs';
@@ -51,7 +51,9 @@ export async function createTeamConfiguration(){
  const checkouts=raw.projects.filter(p=>p.executionRepository!==undefined);
  const repositories=checkouts.length?createTeamRepositoryTargets({root:raw.approvedRepositoryRoot,
   targets:checkouts.map(p=>({...p.executionRepository,projectKey:p.projectKey}))}):null;
- const token=process.env.OPENCLAW_CHATDOCK_PROVIDER_TOKEN;
+ const defaultNode=process.env.OPENCLAW_CHATDOCK_DEFAULT_NODE;
+ const token=defaultNode?resolveDefaultProviderToken({catalogPath:process.env.OPENCLAW_CHATDOCK_NODE_CATALOG,nodeId:defaultNode,
+  baseUrl:process.env.OPENCLAW_CHATDOCK_URL??'http://127.0.0.1:38473'}):process.env.OPENCLAW_CHATDOCK_PROVIDER_TOKEN;
  const requested=raw.projects.filter(p=>p.employeeEnrollment!==undefined);
  const enable=process.env.OPENCLAW_ENABLE_EMPLOYEE_ENROLLMENT==='1';
  const scopes=enable?requested.map(p=>{
@@ -147,9 +149,9 @@ export async function createTeamConfiguration(){
   },...(handoffVerifier?{verifyEmployeeAccessRevoked:handoffVerifier}:{}),validationArchive:createValidationArchive(process.env.OPENCLAW_TEAM_VALIDATION_ARCHIVE),ownerWorkChat:(ownerChatScopes.length||process.env.OPENCLAW_ENABLE_MANAGED_PROJECT_STAFFING==='1'&&!!chatdock)?{client:managedRoutes.attachOwnerClient(ownerPoster?{...chatdock,postOwnerWorkChatAttachments:ownerPoster}:chatdock),scopes:ownerChatScopes,resolveScope:managedOwnerScope,...(ownerPoster?{allowAttachments:async s=>screenshotReviewAllowed(s.projectKey)}:{})}:null,inspectProjectDocumentsTarget:repositories?async p=>{
    if(!checkouts.some(t=>t.projectKey===p))return null;
    try{return await repositories.inspect(p);}catch{return {verified:false};}
-  }:null,projectSetup:setup?{...setup,alProjects,workspaceLabel:p=>projects.get(p)?.label,register:r=>managedProjects.set(r.projectKey,r)}:null,...enrollment,...dialogue,preparePhaseBranch:repositories?createTeamPhaseBranch({targets:repositories}):null,initialTaskDelivery,planReviewTransport,creationClient:chatdock,listChatDockProfiles:async()=>{if(!chatdock)return [];const result=await chatdock.accounts();return (result.accounts??[]).filter(a=>a.authorized===true&&a.state==='ready'&&a.id===a.profileId).map(a=>({id:a.id,name:a.name}));},inspectEmployeeChat:async scope=>{if(!chatdock)return {verified:false,reason:'provider_not_configured',activity:'unknown'};try{const result=await verifyChatDockMembership(chatdock,scope);return {...result,activity:result.verified?inspectProviderActivity(await chatdock.activeJob(scope.accountId,scope.conversationId)):'unknown'};}catch{return {verified:false,reason:'provider_read_failed',activity:'unknown'};}},chatdockStatus:async projectKey=>{
+  }:null,projectSetup:setup?{...setup,alProjects,workspaceLabel:p=>projects.get(p)?.label,register:r=>managedProjects.set(r.projectKey,r)}:null,...enrollment,...dialogue,preparePhaseBranch:repositories?createTeamPhaseBranch({targets:repositories}):null,initialTaskDelivery,planReviewTransport,creationClient:chatdock,listChatDockProfiles:async()=>{if(!chatdock)return [];const result=await chatdock.accounts();return (result.accounts??[]).filter(a=>a.authorized===true&&a.state==='ready'&&a.id===a.profileId).map(a=>({id:a.id,name:a.name}));},inspectEmployeeChat:async scope=>{if(!chatdock)return {verified:false,reason:'provider_not_configured',activity:'unknown'};try{const result=await verifyChatDockMembership(chatdock,scope);return {...result,activity:result.verified?inspectProviderActivity(await chatdock.activeJob(scope.accountId,scope.conversationId)):'unknown'};}catch{return {verified:false,reason:'provider_read_failed',activity:'unknown'};}},chatdockStatus:async(projectKey,{includeDiagnostics=true}={})=>{
    if(!chatdock)return {configured:false,reachable:false};
-   let runtime;try{runtime=inspectProviderRuntime(await chatdock.runtime());}catch{return {configured:true,reachable:false};}
+   let runtime;try{runtime=inspectProviderRuntime(await chatdock.runtime());}catch(e){return {configured:true,reachable:false,reason:['chatdock_http_401','chatdock_http_403'].includes(e?.message)?'authorization_failed':'connection_failed'};}
    if(!runtime.compatible)return {configured:true,reachable:true,...runtime,ready:false};
    try{
     const result=await chatdock.accounts();
@@ -157,7 +159,7 @@ export async function createTeamConfiguration(){
     const ready=result.accounts.some(a=>a?.authorized===true&&a.state==='ready'&&a.id===a.profileId);
     const scope=ownerChatScopes.find(p=>p.projectKey===projectKey);
     let diagnostics=null;
-    if(scope&&result.accounts.some(a=>a?.profileId===scope.accountId))
+    if(includeDiagnostics&&scope&&result.accounts.some(a=>a?.profileId===scope.accountId))
      diagnostics=await chatdock.diagnosticSummary(scope.accountId).catch(()=>null);
     return {configured:true,reachable:true,...runtime,accountsChecked:true,ready:runtime.ready&&ready,diagnostics};
    }catch{return {configured:true,reachable:true,...runtime,accountsChecked:false,ready:false};}

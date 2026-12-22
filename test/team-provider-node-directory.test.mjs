@@ -4,7 +4,7 @@ import {mkdtempSync,rmSync,writeFileSync,chmodSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createProviderNodeDirectory,validateNodeCatalog} from '../console/team-provider-node-directory.mjs';
-import {loadProviderNodeDirectory} from '../console/team-provider-node-config.mjs';
+import {loadProviderNodeDirectory,resolveDefaultProviderToken} from '../console/team-provider-node-config.mjs';
 import {createTeamOperator} from '../console/team-operator.mjs';
 
 const id=n=>n.toString(16).padStart(8,'0')+'-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -128,4 +128,19 @@ test('global registry filters projects by authority and exact employee observati
  await assert.rejects(run({kind:'local-console'},{action:'readEmployeeChatRegistry',projectKey:'visible',memberId:'dev-a',expectedGeneration:1,conversationId:id(11)}),/invalid_operator_action/);
  await run({kind:'local-console'},{action:'readEmployeeChatRegistry',projectKey:'visible',memberId:'dev-a',expectedGeneration:1});
  assert.deepEqual(seen,[['list','visible'],['read','visible','dev-a',1]]);
+});
+
+test('configured default reads only the matching pinned node reference and fails closed on wrong endpoints or non-private files',()=>{
+ const path=mkdtempSync(join(tmpdir(),'default-provider-node-'));
+ try{
+  const file=join(path,'nodes.json'),tokenFile=join(path,'private');
+  writeFileSync(tokenFile,'fixture-token\n',{mode:0o600});
+  writeFileSync(file,JSON.stringify({schemaVersion:1,nodes:[{...a,tokenFile}],bindings:[]}),{mode:0o600});
+  const options={catalogPath:file,nodeId:a.id,baseUrl:'http://127.0.0.1:'+a.port};
+  assert.equal(resolveDefaultProviderToken(options),'fixture-token');
+  assert.throws(()=>resolveDefaultProviderToken({...options,baseUrl:'http://127.0.0.1:'+(a.port+1)}),/endpoint_mismatch/);
+  assert.throws(()=>resolveDefaultProviderToken({...options,baseUrl:'http://127.0.0.1:'+a.port+'/anything'}),/endpoint_mismatch/);
+  chmodSync(tokenFile,0o644);
+  assert.throws(()=>resolveDefaultProviderToken(options),/private_file_required/);
+ }finally{rmSync(path,{recursive:true,force:true});}
 });

@@ -1,6 +1,6 @@
 const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const base=path.join(__dirname,'../console/web');
-const id='fixture',memberId='qa';let good=true;const requests=[];
+const id='fixture',memberId='qa';let good=true,defaultGood=true;const requests=[];
 const members=[{id:memberId,name:'Archived acknowledgment',state:'idle',role:'developer',generation:3,chatBinding:{state:'bound'},enrollmentStatus:{state:'ready'}}];
 const native=http.createServer(async(req,res)=>{
  const u=new URL(req.url,'http://fixture');
@@ -10,7 +10,10 @@ const native=http.createServer(async(req,res)=>{
   if(q.action==='dashboard')data={projects:[{projectKey:id,label:'QA',members,scheduler:{automatic:false}}]};
   if(q.action==='board')data={members,tasks:[],operatorControls:{},productRequests:[],roleProfiles:[],onboarding:[{ready:true,memberId,generation:3}],
    chatCreations:[{state:'complete',memberId,generation:3}],ownerWorkChatReady:{qa:true},ownerDmAttachmentReady:{}};
-  if(q.action==='providerNodeSignals')data={checkedAt:Date.now(),nodes:[{id:'m1',label:'m1 pro',state:good?'verified':'account_unverified',...(!good?{reason:'browser_session_error'}:{})},{id:'i7',label:'mac i7',state:'verified'}]};
+  const primary=defaultGood?{state:'verified'}:{state:'unreachable',reason:'authorization_failed'};
+  const nodes=[{id:'m1',label:'m1 pro',state:good?'verified':'account_unverified',...(!good?{reason:'browser_session_error'}:{})},{id:'i7',label:'mac i7',state:'verified'}];
+  if(q.action==='providerNodeSignals')data={checkedAt:Date.now(),nodes,primary};
+  if(q.action==='providerConnectionStatus')data={checkedAt:Date.now(),configured:true,reachable:defaultGood,compatible:defaultGood,ready:defaultGood,primary,providerNodes:{nodes,checkedAt:Date.now()}};
   if(q.action==='readEmployeeBindingHealth')data={projectKey:id,checkedAt:Date.now(),members:[{memberId,generation:3,state:good?'verified':'unverified'}]};
   if(q.action==='listOwnerWorkChat')data={messages:[]};
   if(q.action==='talentCatalog'||q.action==='teamTemplates')data={templates:[]};
@@ -25,13 +28,22 @@ const native=http.createServer(async(req,res)=>{
  await new Promise(r=>native.listen(0,'127.0.0.1',r));const browser=await chromium.launch({executablePath:process.env.QA_CHROME_EXECUTABLE});
  try{
   for(const width of [1200,390]){
-   good=true;const page=await browser.newPage({viewport:{width,height:844}});
+   good=true;defaultGood=true;const page=await browser.newPage({viewport:{width,height:844}});
    await page.clock.install();await page.goto('http://127.0.0.1:'+native.address().port+'/autonomous?project=fixture#people');
    const strip=page.getByRole('navigation',{name:'服务健康状态'}),notice=page.locator('#serviceHealthNotice');
    const m1=strip.locator('a',{hasText:'m1 pro'});
    await m1.getByText('正常',{exact:true}).waitFor();
    assert.equal(await strip.locator('a').first().locator('strong').textContent(),'Black Relay');
    assert.equal(await notice.isVisible(),false);
+   const primary=strip.locator('a',{hasText:'默认连接'});await primary.getByText('正常',{exact:true}).waitFor();
+   await page.evaluate(()=>location.hash='providers');
+   defaultGood=false;await page.locator('#checkChatDock').click();
+   await page.locator('#chatDockStatus').getByText('默认连接授权失败',{exact:true}).waitFor();
+   await primary.getByText('授权失败',{exact:true}).waitFor();
+   await m1.getByText('正常',{exact:true}).waitFor();
+   defaultGood=true;await page.locator('#checkChatDock').click();
+   await primary.getByText('正常',{exact:true}).waitFor();
+   await page.evaluate(()=>location.hash='people');
    good=false;await page.clock.fastForward(31000);
    await m1.getByText('浏览器不可用',{exact:true}).waitFor();
    await notice.getByText(/m1 pro · 浏览器不可用/).waitFor();

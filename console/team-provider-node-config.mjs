@@ -1,5 +1,5 @@
 import {constants as fsConstants,closeSync,fstatSync,openSync,readSync} from 'node:fs';
-import {createProviderNodeDirectory} from './team-provider-node-directory.mjs';
+import {createProviderNodeDirectory,validateNodeCatalog} from './team-provider-node-directory.mjs';
 
 function privateText(path,max){
  if(typeof path!=='string'||!path.startsWith('/'))throw Error('provider_catalog_private_path_required');
@@ -24,4 +24,12 @@ export function loadProviderNodeDirectory(path,options={}){
    projectBindings:async projectKey=>({projectKey,readOnly:true,bindings:[],checkedAt:Date.now()})
   });
  }
+}
+
+
+export function resolveDefaultProviderToken({catalogPath,nodeId,baseUrl}){
+ const {nodes}=validateNodeCatalog(JSON.parse(privateText(catalogPath,180000)));
+ const node=nodes.get(nodeId),url=new URL(baseUrl);
+ if(!node||url.href!==('http://127.0.0.1:'+node.port+'/'))throw Error('default_provider_node_endpoint_mismatch');
+ return privateText(node.tokenFile,4096).trim();
 }
