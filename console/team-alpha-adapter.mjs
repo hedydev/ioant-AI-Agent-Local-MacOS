@@ -108,7 +108,7 @@ export async function createTeamConfiguration(){
  const setup=setupRoot?createTeamProjectSetup({client:setupAccount?chatdock:null,root:setupRoot,accountId:setupAccount}):null;
  const alUrl=process.env.OPENCLAW_TEAM_AL_PROJECT_URL;
  const alProjects=alUrl&&setup?createTeamAlProjectClient({baseUrl:alUrl,token}):null;
- const managedReadActions=new Set(['board','readEmployeeBindingHealth','readProviderNodeBindingHealth','readSkillVersion','listProjectDocuments','readProjectDocument','listBehavior','listPlanRooms','readPlanRoom','chatdockStatus','listProductSkillDrafts',
+ const managedReadActions=new Set(['board','readEmployeeBindingHealth','readProviderNodeBindingHealth','readEmployeeChatRegistry','readSkillVersion','listProjectDocuments','readProjectDocument','listBehavior','listPlanRooms','readPlanRoom','chatdockStatus','listProductSkillDrafts',
   'getChatProject','standaloneChatProjectOptions','linkStandaloneChatProject','provisionStandaloneChatProject','listEmployeeChats','listEmployeeChatCreations','submitProductRequest','decideProductRequest']);
  const openclawExecutionWatch=process.env.OPENCLAW_TEAM_EXECUTION_WATCH==='1'?createOpenClawExecutionWatch({targets:()=>[
   ...checkouts.map(x=>({projectKey:x.projectKey,path:x.executionRepository.path})),

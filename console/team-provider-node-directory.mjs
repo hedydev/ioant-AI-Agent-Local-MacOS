@@ -192,5 +192,40 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWr
    }}:{})
   }};
  }
- return Object.freeze({snapshot,projectBindings,resolveVerifiedBinding,verifyCandidate,verifyMissingCandidate,verifySwitchCandidate,enrollmentTransport,enrollmentBindingHealth,nodeLabel:id=>nodes.get(id)?.label??null,accountMatches:(nodeId,accountId)=>nodes.get(nodeId)?.accountId===accountId,workChatTransport});
+ function defaultNodeForAccount(accountId){
+  const matches=[...nodes.values()].filter(n=>n.accountId===accountId);
+  return matches.length===1?matches[0].id:null;
+ }
+ async function observeRegisteredChat({projectId,chatId,accountId}){
+  if(!project(projectId)||!uuid(chatId))return [];
+  const health=await snapshot(),baseline=nodes.get(defaultNodeForAccount(accountId));
+  async function identity(n){
+   if(!n||health.nodes.find(x=>x.id===n.id)?.state!=='verified')return null;
+   try{
+    const {accounts}=await clients.get(n.id).accounts();
+    const a=accounts.filter(x=>x?.id===n.accountId&&x.profileId===n.profileId&&x.authorized===true&&x.state==='ready');
+    return a.length===1&&typeof a[0].upstreamAccountId==='string'&&a[0].upstreamAccountId.trim()?a[0].upstreamAccountId:null;
+   }catch{return null;}
+  }
+  const anchor=await identity(baseline);
+  return Promise.all(health.nodes.map(async ({id,label,state:connection})=>{
+   const n=nodes.get(id),client=clients.get(id);
+   const result=(scope,activity='unknown')=>({id,label,connection,scope,activity,checkedAt:now()});
+   const upstream=id===baseline?.id?anchor:await identity(n);
+   if(!anchor||!upstream)return result('unverified');
+   if(upstream!==anchor)return result('different_account');
+   try{
+    const proof=await readProjectChatMembership(client,{accountId:n.accountId,projectId,chatIds:[chatId]},4);
+    if(!proof.found.has(chatId))return result(proof.known?'not_found':'unverified');
+    const a=await client.activeJob(n.accountId,chatId).catch(()=>null);
+    if(a?.uncertainJob?.conversationId===chatId)return result('verified','uncertain');
+    if(a?.job?.conversationId===chatId)return result('verified','active');
+    if(a?.runtime?.matchesConversation!==true||a.runtime.conversationId!==chatId)return result('verified');
+    const activity=a.uncertainJob?'uncertain':a.job||a.runtime.active===true?'active':
+      a.job===null&&a.runtime.known===true&&a.runtime.active===false&&a.runtime.state==='idle'?'idle':'unknown';
+    return result('verified',activity);
+   }catch{return result('unverified');}
+  }));
+ }
+ return Object.freeze({snapshot,projectBindings,defaultNodeForAccount,observeRegisteredChat,resolveVerifiedBinding,verifyCandidate,verifyMissingCandidate,verifySwitchCandidate,enrollmentTransport,enrollmentBindingHealth,nodeLabel:id=>nodes.get(id)?.label??null,accountMatches:(nodeId,accountId)=>nodes.get(nodeId)?.accountId===accountId,workChatTransport});
 }

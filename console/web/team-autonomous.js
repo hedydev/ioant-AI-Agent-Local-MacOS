@@ -1,5 +1,6 @@
 import {bindOfficeStereo} from './team-office-stereo-ui.js';
 import {employeeBindingStatus,paintEmployeeBindingHealth} from './team-employee-binding-health-ui.js';
+import {bindChatRegistry} from './team-chat-registry-ui.js';
 import {confirmTeamAction,installTeamDialogs} from './team-global-dialog.js';
 import {renderScreenshotEvidenceRegistration} from './team-screenshot-registration-ui.js';
 import {renderScreenshotReviewCards} from './team-screenshot-review-ui.js';
@@ -40,6 +41,7 @@ async function api(action,fields={}){
  if(!global&&action!=='board'&&boardProject!==projectKey)throw Error('请先加载当前项目');
  return teamSession(global?{action,...fields}:{projectKey,action,...fields});
 }
+bindChatRegistry({root:document,request:teamSession});
 const skillReader=createSkillReader({api,selectedProject:()=>boardProject===$('#project').value?boardProject:null});
 const roleSkillsUI=createRoleSkillsUI({api,reader:skillReader,getContext:()=>({project:boardProject=== $('#project').value?boardProject:null,board}),
  onSaved:async()=>{await refresh();const memberId=$('#employeeDetail').dataset.memberId;if(memberId&&$('#employeeDetail').open)renderEmployeeDetail(board,memberId);},

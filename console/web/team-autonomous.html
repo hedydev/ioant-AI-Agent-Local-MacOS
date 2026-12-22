@@ -208,6 +208,13 @@
      <p id="providerNodesSummary" role="status">尚未检查节点。</p><ul id="providerNodesList"></ul>
      <p class="muted">只读检查；不会派发、转移对话或自动切换节点。</p>
     </article>
+    <article class="lobby-panel" aria-labelledby="chatRegistryTitle">
+     <h3 id="chatRegistryTitle" data-module-icon="active" data-icon-tone="info">Chat 注册中心</h3>
+     <p class="muted">按项目查看员工会话的写入节点。其他节点只用于核对，不会自动接管或关闭标签页。</p>
+     <button id="loadChatRegistry" type="button">查看已登记会话</button>
+     <p id="chatRegistryStatus" role="status" aria-live="polite"></p>
+     <div id="chatRegistryList"></div>
+    </article>
    </section>
    <section hidden data-panel="settings"><details id="teamDiagnostics"><summary>团队运行详情</summary><h3>本项目入职确认</h3><div id="onboarding"></div><h3>响应状态</h3><p id="responseMode"></p><div id="responseLanes"></div><h3>项目运行配置（不代表验收）</h3><div id="readiness"></div></details></section>
 <section hidden data-panel="people" class="team-organization-panel" aria-labelledby="teamOrganizationTitle"><div class="projects-head"><h2 id="teamOrganizationTitle" data-module-icon="organization" data-icon-tone="info">组织关系</h2></div><div id="organization"></div></section>
