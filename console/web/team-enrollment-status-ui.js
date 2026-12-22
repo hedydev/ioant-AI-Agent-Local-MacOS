@@ -29,7 +29,7 @@ export function renderOpenEnrollmentIssues({container,members,node}){
 }
 
 const nextCreation=(board,member)=>(board.chatCreations??[]).find(row=>row.memberId===member.id&&
- row.generation===(member.state==='unbound'?member.generation+1:member.generation));
+ row.generation===(['unbound','replacement_pending'].includes(member.state)?member.generation+1:member.generation));
 
 const G={female:'女性',male:'男性',nonbinary:'非二元',unspecified:'不设定'};
 const P={curious:'好奇',calm:'沉稳',outgoing:'外向',focused:'专注',playful:'俏皮',thoughtful:'爱思考'};
@@ -52,8 +52,8 @@ export function employeeEnrollmentAction(board,member){
  if(ready||(!board.employeeEnrollmentAvailable&&!board.managedStaffingEnabled))return null;
  if(!board.projectChatBinding?.providerProjectId)return member.state==='unbound'?{blocked:'请先在项目设置关联 ChatGPT Project'}:null;
  if(!board.employeeEnrollmentAvailable)return member.state==='unbound'?{blocked:'当前项目的 ChatDock 入职尚不可用'}:null;
- if(creation&&['unbound','idle'].includes(member.state))return {label:'继续入职',requestId:creation.requestId};
- return member.state==='unbound'?{label:'创建会话并入职'}:null;
+ if(creation&&['unbound','replacement_pending','idle'].includes(member.state))return {label:'继续入职',requestId:creation.requestId};
+ return member.state==='replacement_pending'?{label:'创建新会话并重新入职'}:member.state==='unbound'?{label:'创建会话并入职'}:null;
 }
 export async function advanceProjectEmployeeEnrollment({api,member,action,stillCurrent}){
  if(!action?.label||!stillCurrent())throw Error('employee_enrollment_scope_changed');
@@ -71,7 +71,7 @@ export async function advanceProjectEmployeeEnrollment({api,member,action,stillC
 export function enrollmentReceiptProbes(b){
  const probes=[];
  for(const m of b?.members??[]){
-  if(m.state==='unbound'){
+  if(['unbound','replacement_pending'].includes(m.state)){
    const r=(b.chatCreations??[]).find(c=>c.memberId===m.id&&c.generation===m.generation+1);
    if(r&&['submitting','uncertain','acknowledged'].includes(r.state))
     probes.push({action:'reconcileEmployeeChatCreation',input:{requestId:r.requestId},kind:'creation',state:r.state});

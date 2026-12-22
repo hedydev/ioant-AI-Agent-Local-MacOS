@@ -16,5 +16,6 @@ export function paintEmployeeBindingHealth(doc,memberId,generation,state,session
   if(el.dataset.memberId!==memberId||el.dataset.generation!==String(generation))continue;
   el.dataset.bindingHealth=state;el.textContent=el.dataset.liveEmployeeBinding==='detail'?detail:label;
  }
+ for(const a of doc.querySelectorAll('[data-live-employee-rebind]'))if(a.dataset.memberId===memberId&&a.dataset.generation===String(generation))a.hidden=state!=='missing';
  for(const a of doc.querySelectorAll('[data-live-employee-link]'))if(a.dataset.memberId===memberId&&a.dataset.generation===String(generation))a.hidden=state==='missing';
 }

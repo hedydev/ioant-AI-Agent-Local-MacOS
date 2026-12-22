@@ -966,6 +966,36 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     const {session_key,...retired}=members.retire(projectKey,memberId,{expectedGeneration,oldAccessRevoked:revoked});
     return retired;
    },
+   async prepareLostEmployeeChatReplacement(projectKey,{memberId,expectedGeneration,confirm,useDefaultProvider=false}){
+    ensure();
+    if(confirm!==true)throw Error('lost_employee_chat_confirmation_required');
+    const allowed=async()=>{const p=await adapters.policy(projectKey);ensure();return p?.authorized===true&&p.allowLostEmployeeChatReplacement===true&&p.allowEmployeeChatCreation===true&&p.allowEmployeeInitialization===true?p:null;};
+    const policy=await allowed();
+    if(!policy||!creationStart||!employeeInitialization||typeof adapters.verifyMissingEmployeeChat!=='function')throw Error('lost_employee_chat_replacement_unavailable');
+    const local=()=>{
+     const m=members.get(projectKey,memberId),conversationId=m.session_key;
+     if(m.generation!==expectedGeneration||!conversationId||m.state!=='idle'||m.task_id!==null||m.dispatch_id!==null||
+       execution.active(projectKey,memberId)||dispatches.unsettled(projectKey).some(d=>d.member_id===memberId)||
+       workspaces.list(projectKey).some(w=>w.member_id===memberId&&w.generation===m.generation&&!['released','cancelled'].includes(w.state))||
+       logical.hasLiveEmployeeEnvironment(projectKey,memberId,m.generation)||
+       grants.list(projectKey).some(g=>g.kind==='session'&&g.subject===memberId+':'+m.generation&&g.capabilities?.length))
+      throw Error('employee_chat_replacement_requires_idle');
+     const projectId=chatRegistry.listProjects().find(x=>x.project_key===projectKey)?.provider_project_id;
+     const r=chatRegistry.get(projectKey,conversationId),v=chatRegistry.verification(projectKey,conversationId);
+     if(!projectId||r?.member_id!==memberId||r.generation!==m.generation||v?.generation!==m.generation||v.account_id!==policy.employeeChatAccountId)
+      throw Error('lost_employee_chat_binding_unverified');
+     const pin=projectKey==='ai-team-lab'?nodeSelection?.pin(projectKey,memberId,m.generation):null;
+     return {projectKey,accountId:v.account_id,projectId,conversationId,nodeId:pin?.nodeId??null,nodeRevision:pin?.revision??null};
+    };
+    const scope=local();
+    if(scope.nodeId&&nodeDirectory?.accountMatches?.(scope.nodeId,scope.accountId)!==true&&useDefaultProvider!==true)throw Error('lost_employee_chat_default_provider_confirmation_required');
+    if(await adapters.verifyMissingEmployeeChat(scope)!==true||scope.nodeId&&await nodeDirectory?.verifyMissingCandidate?.(scope.nodeId,{projectId:scope.projectId,chatId:scope.conversationId})!==true)
+     throw Error('lost_employee_chat_not_confirmed');
+    const fresh=await allowed();
+    if(!fresh||fresh.employeeChatAccountId!==policy.employeeChatAccountId||JSON.stringify(local())!==JSON.stringify(scope))throw Error('lost_employee_chat_binding_changed');
+    const pending=members.prepareIdleReplacement(projectKey,memberId,{expectedGeneration,oldAccessRevoked:true});
+    return {memberId:pending.id,generation:pending.generation,state:pending.state,chatCreated:false};
+   },
    async prepareEmployeeChatReplacement(projectKey,{memberId,expectedGeneration}){
     ensure();const p=await adapters.policy(projectKey);ensure();
     if(p?.authorized!==true||p.allowEmployeeChatReplacement!==true||p.requireOnboarding!==true||
@@ -1035,7 +1065,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
      ensure();const current=await adapters.policy(projectKey);ensure();
      if(current?.authorized!==true||current.requireOnboarding!==true||current.allowEmployeeInitialization!==true||execution.active(projectKey,memberId))
       throw Error('employee_initialization_disabled');
-     if(replacing&&current.allowEmployeeChatReplacement!==true)throw Error('employee_chat_replacement_disabled');
+     if(replacing&&current.allowEmployeeChatReplacement!==true&&current.allowLostEmployeeChatReplacement!==true)throw Error('employee_chat_replacement_disabled');
      row=replacing?members.finishIdleReplacement(projectKey,memberId,{sessionKey:chatId,expectedGeneration}):members.bind(projectKey,memberId,{sessionKey:chatId,expectedGeneration});
     }
     if(row.session_key!==chatId||row.generation!==intended||row.state!=='idle')throw Error('employee_initialization_binding_invalid');
@@ -1155,7 +1185,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
       const phase=m.state==='replacement_pending'?'awaiting_initialization':onboardingReceipts.ready(projectKey,m.id,m.generation,roleProfiles.get(projectKey,m.role)?.revision??0)?'ready':'initialization_pending';
       if(phase==='ready'&&Date.now()-row.staged_at>86400000)return [];
       return [{memberId:m.id,state:phase,expectedGeneration:row.source_generation+1,targetGeneration:row.source_generation+2,targetChatId:row.target_chat}];
-     }),chatRecoveryCards:currentMembers.map(m=>makeChatRecovery(projectKey,m)).filter(Boolean),archiveSummary,openclawExecutionWatchEnabled:!!observer,employeePersonaEnabled:process.env.OPENCLAW_EMPLOYEE_PERSONA_V1==='1',employeeEnrollmentAvailable:!!creationStart&&!!employeeInitialization&&policy.authorized===true&&policy.allowEmployeeChatCreation===true&&policy.allowEmployeeInitialization===true,managedStaffingEnabled:policy.allowManagedProjectStaffing===true,ownerWorkChatReady,ownerDmAttachmentReady,projectShortCode:chatRegistry.userProject(projectKey)?.shortCode??null,projectGit:await describeManagedGit(projectKey),chatProvision:((r)=>r?{name:r.name,state:r.state,code:r.code}:null)(chatRegistry.userProvision(projectKey)),
+     }),chatRecoveryCards:currentMembers.map(m=>makeChatRecovery(projectKey,m)).filter(Boolean),archiveSummary,openclawExecutionWatchEnabled:!!observer,lostEmployeeChatReplacementEnabled:policy.authorized===true&&policy.allowLostEmployeeChatReplacement===true&&!!creationStart&&!!employeeInitialization,employeePersonaEnabled:process.env.OPENCLAW_EMPLOYEE_PERSONA_V1==='1',employeeEnrollmentAvailable:!!creationStart&&!!employeeInitialization&&policy.authorized===true&&policy.allowEmployeeChatCreation===true&&policy.allowEmployeeInitialization===true,managedStaffingEnabled:policy.allowManagedProjectStaffing===true,ownerWorkChatReady,ownerDmAttachmentReady,projectShortCode:chatRegistry.userProject(projectKey)?.shortCode??null,projectGit:await describeManagedGit(projectKey),chatProvision:((r)=>r?{name:r.name,state:r.state,code:r.code}:null)(chatRegistry.userProvision(projectKey)),
      automaticChatProject:!!adapters.projectSetup?.alProjects,ownerLeadProposalEnabled:proposalEnabled,ownerLeadPending:proposalEnabled?proposedRows.filter(r=>['submitted','revision_requested'].includes(r.state)).map(r=>({
      id:r.id,revision:r.revision,...ownerLeadProposal.status(projectKey,r.id,r.revision)
     })):[],autonomousDelivery:projectAutonomousDelivery({pipeline:delivery,projectKey,policy,plans:currentPlans,requests:proposedRows}),planExecution:projectPlanExecution({plans:currentPlans,tasks:currentTasks,members:currentMembers,dispatches:currentDispatches,

@@ -138,6 +138,16 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWr
   const proof=await readProjectChatMembership(clients.get(nodeId),{accountId:n.accountId,projectId,chatIds:[chatId]},4);
   return proof.known===true&&proof.found.has(chatId);
  }
+ async function verifyMissingCandidate(nodeId,{projectId,chatId}){
+  const n=nodes.get(nodeId),client=clients.get(nodeId);
+  if(!n||!project(projectId)||!uuid(chatId))return false;
+  try{
+   const proof=await readProjectChatMembership(client,{accountId:n.accountId,projectId,chatIds:[chatId]});
+   if(!proof.known||proof.found.has(chatId))return false;
+   const active=await client.activeJob(n.accountId,chatId);
+   return active?.job===null&&!active.uncertainJob&&active.runtime?.active!==true;
+  }catch{return false;}
+ }
  function workChatTransport(nodeId,projectId,conversationId,write=false,operator=false){
   const n=nodes.get(nodeId);
   if(!n||!project(projectId)||!uuid(conversationId)||!writeTargets.has(conversationId)&&!(operator===true&&operatorWorkChatProjectId===projectId))return null;
@@ -152,5 +162,5 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWr
    }}:{})
   }};
  }
- return Object.freeze({snapshot,projectBindings,resolveVerifiedBinding,verifyCandidate,workChatTransport});
+ return Object.freeze({snapshot,projectBindings,resolveVerifiedBinding,verifyCandidate,verifyMissingCandidate,accountMatches:(nodeId,accountId)=>nodes.get(nodeId)?.accountId===accountId,workChatTransport});
 }
