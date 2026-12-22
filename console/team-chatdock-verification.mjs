@@ -67,3 +67,13 @@ export function inspectProviderCreation(response,scope){
  const result=inspectProviderJob(response,{...scope,conversationId:j.conversationId});
  return {...result,conversationId:result.completed?j.conversationId:null};
 }
+
+// Reads only a previously verified creation receipt. A historical picker selection is not live model state.
+export function boundEmployeeModelEvidence(projectKey,member,receipt){
+ if(!member?.session_key||member.state==='retired')return null;
+ const scoped=receipt?.project_key===projectKey&&receipt.member_id===member.id&&receipt.generation===member.generation&&
+  receipt.conversation_id===member.session_key&&receipt.state==='complete'&&receipt.verifiedInstant===true;
+ const observedAt=scoped&&Number.isSafeInteger(receipt.updated_at)&&receipt.updated_at>0?receipt.updated_at:null;
+ const actualModel=scoped&&/^[a-z0-9_.-]{1,70}$/i.test(receipt.actualModel??'')?receipt.actualModel:null;
+ return {requestedMode:'instant',currentMode:'unknown',lastVerifiedMode:scoped?'instant':null,source:scoped?'creation':null,observedAt,actualModel};
+}

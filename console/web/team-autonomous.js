@@ -306,6 +306,13 @@ async function updateEmployeeBindingHealth(b){
  }
  if(formalChatAvailable()&&workChatVisible()&&!planRoomUI.selected())refreshFormalChat(false);
 }
+function employeeThinkingText(b,m){
+ if(m.chatBinding?.state!=='bound')return ['',''];
+ const e=b?.boundModels?.[m.id],verified=e?.source==='creation'&&e.lastVerifiedMode==='instant';
+ const concise='默认 Instant · '+(verified?'创建时已验证 Instant':'当前档位未核验');
+ const detail=verified?'当前档位未实时核验'+(e.actualModel?'；创建时回复模型：'+e.actualModel:''):'没有此会话的档位核验回执';
+ return [concise,detail];
+}
 function renderEmployeeChat(body,m){
  const projectKey=boardProject,section=node('section'),status=node('p','正在查询会话…'),url=node('input'),save=node('button','登记已有会话');
  section.classList.add('employee-chat-detail');
@@ -319,6 +326,12 @@ function renderEmployeeChat(body,m){
  section.append(sectionHeader,status,enrollmentWidget(board,m));
  const mappingSummary=node('div',undefined,'employee-summary-item');mappingSummary.append(node('small','ChatGPT 项目'),node('strong','尚未关联'));
  section.append(mappingSummary);
+ const [thinkingLabel,thinkingNote]=employeeThinkingText(board,m);
+ if(thinkingLabel){
+  const thinking=node('div',undefined,'employee-summary-item employee-thinking-mode');
+  thinking.append(node('small','思考模式'),node('strong',thinkingLabel),node('small',thinkingNote));section.append(thinking);
+ }
+
 
  if(m.chatBinding?.state==='bound'){const health=node('div',undefined,'employee-chat-health');health.setAttribute('role','status');
 const title=node('p','正在核验会话名称…','employee-binding-health-note');
@@ -1317,11 +1330,13 @@ function renderDirectEmployeeHeader(selected){
  const role=board.roles?.find(r=>r.role===m.role)?.label??memberRole(m.role);
  const text=(profile?.responsibilities??'').trim().split(/\r?\n/,1)[0];
  const description=text.length>70?text.slice(0,69)+'…':text;
- const key=JSON.stringify([boardProject,m.id,m.name,m.role,role,description]);
+ const [thinkingLabel,thinkingNote]=employeeThinkingText(board,m);
+ const key=JSON.stringify([boardProject,m.id,m.name,m.role,role,description,thinkingLabel,thinkingNote]);
  if(target.dataset.headerKey!==key){
   target.dataset.headerKey=key;
   const summary=node('span',undefined,'chat-employee-summary');
   summary.append(node('strong',m.name+' · '+role));if(description)summary.append(node('small',description));
+  if(thinkingLabel){const thinking=node('small',thinkingLabel,'chat-employee-thinking');thinking.title=thinkingNote;summary.append(thinking);}
   target.replaceChildren(employeeAvatar(m.role),summary,node('span','›','chat-employee-arrow'));
   target.setAttribute('aria-label','查看 '+m.name+' 的员工详情');
  }

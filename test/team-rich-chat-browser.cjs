@@ -1,5 +1,5 @@
 const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
-const stored=[],posts=[];
+const stored=[],posts=[];let hasVerifiedMode=true;
 const members=[{id:'dev',role:'developer',state:'idle',name:'Dev A',generation:1,chatBinding:{state:'bound'}}];
 const project={projectKey:'fixture',label:'Drive QA',members};
 const publicRef='https://drive.google.com/file/d/fixture_drive_ref123/view';
@@ -13,7 +13,7 @@ const fixture=http.createServer(async(req,res)=>{
   let s='';for await(const c of req)s+=c;const q=JSON.parse(s);let data={};
   if(q.action==='dashboard')data={projects:[project]};
   if(q.action==='talentCatalog'||q.action==='teamTemplates')data={templates:[]};
-  if(q.action==='board')data={members,tasks:[],scheduler:{automatic:false},operatorControls:{},productRequests:[],ownerWorkChatReady:{dev:true},ownerDmAttachmentReady:{}};
+  if(q.action==='board')data={members,tasks:[],scheduler:{automatic:false},operatorControls:{},productRequests:[],ownerWorkChatReady:{dev:true},ownerDmAttachmentReady:{},boundModels:hasVerifiedMode?{dev:{requestedMode:'instant',currentMode:'unknown',lastVerifiedMode:'instant',source:'creation',actualModel:'gpt-instant-fallback'}}:{}};
   if(q.action==='sendOwnerWorkChat'){
    posts.push(q);data={id:q.messageId,body:q.body,state:'complete',createdAt:Date.now(),
     reply:['## Lead 验收结果','- **通过**','','| 模块 | 状态 |','| --- | --- |','| 登录 | 可用 |','','![设计图](https://cdn.example.invalid/qa.png)','','![正面]('+galleryRef+')','![背面]('+galleryRef2+')'].join('\n'),
@@ -40,6 +40,15 @@ const fixture=http.createServer(async(req,res)=>{
    await page.goto('http://127.0.0.1:'+fixture.address().port+'/autonomous?project=fixture#work-chat');
    await page.locator('#workChatPeople [data-member-id=dev]').click();
    const count=posts.length;
+   const expectedMode=hasVerifiedMode?'默认 Instant · 创建时已验证 Instant':'默认 Instant · 当前档位未核验';
+   await page.locator('#workChatEmployee').getByText(expectedMode,{exact:true}).waitFor();
+   await page.locator('#workChatEmployee').click();
+   const employee=page.locator('#employeeDetail');
+   await employee.getByText(expectedMode,{exact:true}).waitFor();
+   await employee.getByText(hasVerifiedMode?'当前档位未实时核验；创建时回复模型：gpt-instant-fallback':'没有此会话的档位核验回执',{exact:true}).waitFor();
+   await employee.getByRole('button',{name:'关闭员工详情'}).click();
+   assert.equal(posts.length,count);
+
    await page.getByRole('button',{name:'添加 Google Drive 附件'}).click();
    const dialog=page.getByRole('dialog',{name:'添加 Google Drive 附件'});
    await dialog.waitFor();
@@ -79,7 +88,7 @@ const fixture=http.createServer(async(req,res)=>{
    await card.getByRole('button',{name:'预览',exact:true}).click();
    await page.locator('.work-chat-media-dialog iframe').waitFor();
    assert.equal(await page.locator('.work-chat-media-dialog iframe').getAttribute('src'),publicRef.replace('/view','/preview'));
-   await page.close();stored.length=0;
+   await page.close();stored.length=0;hasVerifiedMode=false;
   }
   console.log('PASS: rich reply headings, table, source and safe image placeholder on desktop and phone; Drive fallback intact');
  }finally{await browser.close();fixture.close();}
