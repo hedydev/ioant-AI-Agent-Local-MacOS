@@ -111,3 +111,7 @@ Black Relay 中央管理节点清单，但这一阶段只读。看见节点在�
 正在处理或自动核对原回执时，禁用同一员工的重复操作。超过自动核对期限后，「核对原回执」只读原请求，不开始入职、不重发。当后台已经证实未提交时才显示明确的重新创建入口。已创建但尚未入职时显示独立「继续入职」步骤。已用于入职、失联重绑和重新入职的员工反馈；不统一改造其他业务模块。
 
 反馈 UI 正式回执：`184f2b3fccda4fb4fceab9bac44a604ed29edbcb` 的 4 个静态资产已在现有 `18542/autonomous` 原子替换并逐项回读确认，保留后端 `54fb2ff`，未重启服务、未写数据库、未发送消息。响应式 Chrome 合成验收和只读回查回归通过。
+
+### Chat 注册中心
+
+AI Providers → Chat 注册中心 lists currently registered employee conversations in projects the operator is authorized to view. It uses the existing employee-generation registry and existing explicit node selection (or project default). It does not create a separate directory or authorizations. Each employee's on-demand check compares authenticated upstream identities independently at each node before reading exact Project membership and exact conversation state. An unmatched upstream identity is never queried for that Chat. A disconnected node or locally unobserved conversation remains unknown rather than being reported idle. Timestamps indicate when each observation was taken, not when the conversation last replied. This view does not expose account IDs, raw conversation IDs, Chat contents, credential information, or pretend to enumerate duplicate tabs globally. It is read-only and leaves grants, writer leases, task routing, and explicit transfers unchanged.

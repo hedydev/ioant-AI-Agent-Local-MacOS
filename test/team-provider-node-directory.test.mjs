@@ -13,7 +13,7 @@ const a={id:'mac-a',label:'Mac A',port:38490,accountId:id(1),profileId:id(1),tok
 const b={id:'mac-b',label:'Mac B',port:38491,accountId:id(2),profileId:id(2),tokenFile:'/no/token-b'};
 const assignment=(node,memberId,conversationId,generation=1)=>({projectKey:'lab',memberId,generation,providerProjectId:proj,conversationId,nodeId:node.id,accountId:node.accountId,profileId:node.profileId});
 const src={schemaVersion:1,nodes:[a,b],bindings:[assignment(a,'dev-a',id(11)),assignment(b,'dev-b',id(12))]};
-function fixture({notReady,profileMismatch,pageBad,hook,document=src}={}){
+function fixture({notReady,profileMismatch,pageBad,hook,document=src,upstream,activities}={}){
  const calls=[];
  const members=new Map(document.bindings.map(x=>[x.memberId,{id:x.memberId,state:'idle',generation:x.generation,session_key:x.conversationId}]));
  const chatRegistry={
@@ -28,8 +28,12 @@ function fixture({notReady,profileMismatch,pageBad,hook,document=src}={}){
   calls.push([node.id,url.pathname,url.searchParams.get('accountId')]);
   const payload={
    '/v1/provider/runtime':()=>({protocolVersion:13,providerApiVersion:'1.1',ready:node.id!==notReady}),
-   '/v1/provider/accounts':()=>({accounts:[{id:node.accountId,profileId:node.id===profileMismatch?id(4):node.profileId,state:'ready',authorized:true}]}),
+   '/v1/provider/accounts':()=>({accounts:[{id:node.accountId,profileId:node.id===profileMismatch?id(4):node.profileId,state:'ready',authorized:true,...(upstream?.[node.id]?{upstreamAccountId:upstream[node.id]}:{})}]}),
    '/v1/provider/projects':()=>({projects:[{id:proj}]}),
+   ['/v1/provider/conversations/'+id(11)+'/active-job']:()=>{
+    assert.equal(url.searchParams.get('accountId'),node.accountId);
+    return activities?.[node.id]??{job:null,runtime:{known:false,matchesConversation:false}};
+   },
    '/v1/provider/project-conversations':()=>{
     assert.equal(url.searchParams.get('accountId'),node.accountId);
     assert.equal(url.searchParams.get('projectId'),proj);
@@ -96,4 +100,32 @@ test('operator uses project authorization before returning any employee binding 
  assert.equal(observed,0);
  assert.equal((await run({kind:'local-console'},{projectKey:'lab',action:'readProviderNodeBindingHealth'})).readOnly,true);
  assert.equal(observed,1);
+});
+
+test('global read-only observation distinguishes same upstream account from separate profiles, unknown tabs and foreign account',async()=>{
+ const scope={projectId:proj,chatId:id(11),accountId:a.accountId};
+ const f=fixture({upstream:{[a.id]:'same-verified-id',[b.id]:'same-verified-id'},activities:{[a.id]:{job:null,runtime:{matchesConversation:true,conversationId:id(11),known:true,active:false,state:'idle'}}}});
+ const rows=await f.dir.observeRegisteredChat(scope);
+ assert.deepEqual(rows.map(x=>[x.id,x.connection,x.scope,x.activity]),[[a.id,'verified','verified','idle'],[b.id,'verified','verified','unknown']]);
+ assert.ok(rows.every(x=>Number.isFinite(x.checkedAt)));assert.ok(!JSON.stringify(rows).includes('same-verified-id'));
+ const different=fixture({upstream:{[a.id]:'original-account',[b.id]:'other-account'}});
+ const r=await different.dir.observeRegisteredChat(scope);
+ assert.equal(r[1].scope,'different_account');
+ assert.ok(!different.calls.some(([n,p])=>n===b.id&&(p.endsWith('project-conversations')||p.endsWith('active-job'))));
+ const unknown=fixture();assert.deepEqual((await unknown.dir.observeRegisteredChat(scope)).map(x=>x.scope),['unverified','unverified']);
+ assert.ok(!unknown.calls.some(([,p])=>p.endsWith('project-conversations')||p.endsWith('active-job')));
+});
+test('global registry filters projects by authority and exact employee observations remain scoped',async()=>{
+ const seen=[];
+ const service={listProjects:async()=>[{projectKey:'visible'},{projectKey:'hidden'}],
+  listRegisteredEmployeeChats:async p=>{seen.push(['list',p]);return [{memberId:'dev-a'}];},
+  readEmployeeChatRegistry:async(p,q)=>{seen.push(['read',p,q.memberId,q.expectedGeneration]);return {state:'registered'};}};
+ const run=createTeamOperator({service,authorize:async(principal,{projectKey,action})=>principal.kind==='local-console'&&projectKey==='visible'&&action==='readEmployeeChatRegistry'});
+ await assert.rejects(run({kind:'connector'},{action:'listChatRegistry'}),/operator_access_denied/);
+ const list=await run({kind:'local-console'},{action:'listChatRegistry'});
+ assert.deepEqual(list.projects.map(x=>x.projectKey),['visible']);
+ await assert.rejects(run({kind:'local-console'},{action:'readEmployeeChatRegistry',projectKey:'hidden',memberId:'dev-a',expectedGeneration:1}),/operator_access_denied/);
+ await assert.rejects(run({kind:'local-console'},{action:'readEmployeeChatRegistry',projectKey:'visible',memberId:'dev-a',expectedGeneration:1,conversationId:id(11)}),/invalid_operator_action/);
+ await run({kind:'local-console'},{action:'readEmployeeChatRegistry',projectKey:'visible',memberId:'dev-a',expectedGeneration:1});
+ assert.deepEqual(seen,[['list','visible'],['read','visible','dev-a',1]]);
 });

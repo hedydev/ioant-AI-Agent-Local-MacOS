@@ -51,6 +51,8 @@ test('independent Provider HTTP endpoints render through the authenticated Black
  try{
   const html=await (await fetch(origin+'/autonomous')).text();
   assert.match(html,/id="providerNodesList"/);
+  assert.match(html,/id="chatRegistryTitle"/);
+  assert.equal((await fetch(origin+'/team-chat-registry-ui.js')).status,200);
   assert.equal((await call({action:'providerConnectionStatus'},'https://unrelated.example')).status,403);
   assert.equal(tracked.length,0);
   const summary=await (await call({action:'providerConnectionStatus'})).json();

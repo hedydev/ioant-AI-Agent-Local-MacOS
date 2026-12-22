@@ -614,6 +614,16 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const creationSummary=r=>({requestId:r.request_id,memberId:r.member_id,generation:r.generation,state:r.state,updatedAt:r.updated_at,...(r.verifiedInstant?{verifiedInstant:true,actualModel:r.actualModel}:{} ),...(r.continuation?{continuation:r.continuation,continuationCheckedAt:r.continuationCheckedAt}:{})});
   const advancingEnrollment=new Map();
   const requireCreation=async(p,id)=>{if(!await authorizeCreationProject(p))throw Error('project_not_authorized');if(typeof id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))throw Error('invalid_creation_request');const row=chatCreations.get(p,id);if(!await authorizeCreationScope(p,row))throw Error('creation_scope_not_authorized');return row;};
+  function chatRegistryScope(projectKey,memberId,expectedGeneration){
+     const m=members.get(projectKey,memberId);
+     const chatId=m?.session_key,reg=chatId&&chatRegistry.get(projectKey,chatId),verification=chatId&&chatRegistry.verification(projectKey,chatId);
+     const projectId=chatRegistry.listProjects().find(p=>p.project_key===projectKey)?.provider_project_id;
+     if(!chatId||!projectId||m.state==='retired'||m.generation!==expectedGeneration||reg?.member_id!==memberId||
+       reg?.generation!==expectedGeneration||verification?.generation!==expectedGeneration)return null;
+     const scope={projectKey,memberId,generation:expectedGeneration,conversationId:chatId,projectId,accountId:verification.account_id};
+     const selected=pilotRoute&&(fixtureSelected(scope)||explicitlySelected(scope))?routeSelection.pin(projectKey,memberId,expectedGeneration):null;
+     return {...scope,writerNodeId:selected?.nodeId??nodeDirectory?.defaultNodeForAccount?.(scope.accountId)??null,route:selected?'selected':'default',state:m.state};
+  }
   const service={
    stores,authorizeCapability,
    async projectSetupOptions(){
@@ -822,6 +832,28 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async renamePilotProviderNode(p,{nodeId,label}){
     ensure();if(!await canUseNodeSelection(p))throw Error('provider_node_scope_denied');
     ensure();return nodeSelection.rename(nodeId,label,async()=>{ensure();return canUseNodeSelection(p);});
+   },
+   async listRegisteredEmployeeChats(projectKey){
+    ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
+    return members.list(projectKey).flatMap(m=>{
+     let scope;try{scope=chatRegistryScope(projectKey,m.id,m.generation);}catch{return [];}
+     if(!scope)return [];
+     const label=scope.writerNodeId?nodeSelection?.labelSnapshot({nodes:[{id:scope.writerNodeId,label:nodeDirectory?.nodeLabel?.(scope.writerNodeId)}]})?.nodes[0]?.label??nodeDirectory?.nodeLabel?.(scope.writerNodeId):null;
+     return [{memberId:m.id,generation:m.generation,name:m.name,writerNodeLabel:label,route:scope.route,localBusy:!!execution.active(projectKey,m.id)}];
+    });
+   },
+   async readEmployeeChatRegistry(projectKey,{memberId,expectedGeneration}){
+    const permitted=async()=>!closed&&(await adapters.policy(projectKey))?.authorized===true;
+    if(!await permitted())throw Error('project_not_authorized');
+    const initial=chatRegistryScope(projectKey,memberId,expectedGeneration);
+    if(!initial)return {projectKey,memberId,generation:expectedGeneration,state:'unverified',nodes:[]};
+    const observed=await nodeDirectory?.observeRegisteredChat?.({projectId:initial.projectId,chatId:initial.conversationId,accountId:initial.accountId})??[];
+    if(!await permitted())throw Error('project_not_authorized');
+    const fresh=chatRegistryScope(projectKey,memberId,expectedGeneration);
+    if(JSON.stringify(initial)!==JSON.stringify(fresh))return {projectKey,memberId,generation:expectedGeneration,state:'changed',nodes:[]};
+    const rows=nodeSelection?.labelSnapshot({nodes:observed}).nodes??observed;
+    return {projectKey,memberId,generation:expectedGeneration,state:'registered',writerNodeId:fresh.writerNodeId,
+      route:fresh.route,localBusy:!!execution.active(projectKey,memberId),nodes:rows};
    },
    async readProviderNodeBindingHealth(projectKey){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
