@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {writeFile,rename,unlink,lstat} from 'node:fs/promises';
-import {dirname,isAbsolute} from 'node:path';
+import {dirname,isAbsolute,join} from 'node:path';
+import {readFileSync,lstatSync} from 'node:fs';
 
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
 const providerProject=v=>typeof v==='string'&&/^g-p-[a-f0-9]{32}$/.test(v);
@@ -35,6 +36,21 @@ export function projectBrowserBindingRows({projects,members,scope,health,nodeLab
   }
  }
  return rows;
+}
+
+// Explicit owner-private activation survives service restarts. Environment
+// values override the file only when both inputs are supplied.
+export function readBrowserBindingConfig(dataRoot,env=process.env){
+ if(env.OPENCLAW_TEAM_BINDING_DISPLAY_FILE){
+  return {file:env.OPENCLAW_TEAM_BINDING_DISPLAY_FILE,profiles:String(env.OPENCLAW_TEAM_BINDING_DISPLAY_PROFILES||'').split(',').map(x=>x.trim()).filter(Boolean)};
+ }
+ const file=join(dataRoot,'browser-binding-display.json');
+ let info;try{info=lstatSync(file);}catch(e){if(e.code==='ENOENT')return null;throw e;}
+ if(!info.isFile()||(info.mode&0o077)!==0||info.size>4096)throw Error('unsafe_browser_binding_configuration');
+ const v=JSON.parse(readFileSync(file,'utf8'));
+ if(v?.schemaVersion!==1||Object.keys(v).some(k=>!['schemaVersion','file','profiles'].includes(k))||
+  typeof v.file!=='string'||!Array.isArray(v.profiles))throw Error('invalid_browser_binding_configuration');
+ return {file:v.file,profiles:v.profiles};
 }
 
 export function startBrowserBindingPublisher({file,profiles,readRows,intervalMs=10000,now=Date.now,onError=()=>{}}){

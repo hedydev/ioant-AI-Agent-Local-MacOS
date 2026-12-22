@@ -1,4 +1,4 @@
-import {startBrowserBindingPublisher} from '../console/team-browser-binding-display.mjs';
+import {startBrowserBindingPublisher,readBrowserBindingConfig} from '../console/team-browser-binding-display.mjs';
 import {createConsoleServer} from '../console/http-server.mjs';
 import {openTeamService} from '../console/team-service.mjs';
 import {createTeamOperator} from '../console/team-operator.mjs';
@@ -21,12 +21,14 @@ if(adapterPath){
  if(typeof config.authorizeTalent==='function')talentCatalog=openTeamTalentCatalog(join(config.dataRoot,'talent-catalog.sqlite'));
  const execute=createTeamOperator({service:teamService,authorize:config.authorizeOperator,talentCatalog,authorizeTalent:config.authorizeTalent,authorizeProjectSetup:config.authorizeProjectSetup,projectLabels:new Map((config.initialProjects??[]).map(p=>[p.projectKey,p.label??p.projectKey]))});
  teamOperator=request=>execute({kind:'local-console'},request);
- if(process.env.OPENCLAW_TEAM_BINDING_DISPLAY_FILE){
-  const profiles=String(process.env.OPENCLAW_TEAM_BINDING_DISPLAY_PROFILES||'').split(',').map(x=>x.trim()).filter(Boolean);
-  const labels=new Map((config.initialProjects??[]).map(p=>[p.projectKey,p.label??p.projectKey]));
-  bindingPublisher=startBrowserBindingPublisher({file:process.env.OPENCLAW_TEAM_BINDING_DISPLAY_FILE,profiles,
-   readRows:()=>teamService.browserBindingDisplayRows(labels),onError:code=>console.warn(code)});
- }
+ try{
+  const binding=readBrowserBindingConfig(config.dataRoot);
+  if(binding){
+   const labels=new Map((config.initialProjects??[]).map(p=>[p.projectKey,p.label??p.projectKey]));
+   bindingPublisher=startBrowserBindingPublisher({...binding,
+    readRows:()=>teamService.browserBindingDisplayRows(labels),onError:code=>console.warn(code)});
+  }
+ }catch{console.warn('browser_binding_display_configuration_unavailable');}
 
 }
 if(!teamOperator&&process.env.OPENCLAW_TEAM_PROJECT_CATALOG){

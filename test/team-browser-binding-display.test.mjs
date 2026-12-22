@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,stat,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,stat,rm,writeFile,chmod} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {projectBrowserBindingRows,startBrowserBindingPublisher} from '../console/team-browser-binding-display.mjs';
+import {projectBrowserBindingRows,startBrowserBindingPublisher,readBrowserBindingConfig} from '../console/team-browser-binding-display.mjs';
 
 const p='g-p-'+'a'.repeat(32),chat='11111111-2222-4333-8444-555555555555';
 const profile='22222222-3333-4444-8555-666666666666';
@@ -38,4 +38,13 @@ test('owner-local publisher writes restrictive atomic view and removes it on shu
  assert.deepEqual(JSON.parse(await readFile(file,'utf8')).rows,[]);
  await publisher.close();await assert.rejects(readFile(file),{code:'ENOENT'});
  assert.throws(()=>startBrowserBindingPublisher({file,profiles:[],readRows:async()=>[]}),/invalid_browser_binding_configuration/);
+});
+
+test('explicit mode-0600 owner configuration survives restart, absent or unsafe is not activated',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'br-binding-config-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const config=join(dir,'browser-binding-display.json'),file=join(dir,'team-binding-display.json');
+ assert.equal(readBrowserBindingConfig(dir,{}),null);
+ await writeFile(config,JSON.stringify({schemaVersion:1,file,profiles:[profile]}),{mode:0o600});
+ assert.deepEqual(readBrowserBindingConfig(dir,{}),{file,profiles:[profile]});
+ await chmod(config,0o644);assert.throws(()=>readBrowserBindingConfig(dir,{}),/unsafe_browser_binding_configuration/);
 });
