@@ -51,6 +51,7 @@ import {createTeamSessionBindingVerifier} from './team-session-binding-verifier.
 import {createTeamRecipientVerifier} from './team-recipient-verifier.mjs';
 import {inspectTeamReadiness} from './team-readiness.mjs';
 import {openTeamOnboardingStore} from './team-onboarding-store.mjs';
+import {createEnrollmentReadBudget} from './team-enrollment-read-budget.mjs';
 import {createEnrollmentContinuation} from './team-enrollment-continuation.mjs';
 import {createTeamEmployeeInitialization} from './team-employee-initialization.mjs';
 import {createEmployeeBehaviorObserver} from './team-behavior-instrumentation.mjs';
@@ -398,10 +399,12 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    isReady:(p,m)=>onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
    record:(p,e)=>recordBehavior(p,{actorKind:'operator',actorId:'operator',source:'console',...e})}):null;
   const planInvitationAllowed=async p=>{const policy=await adapters.policy(p);return !!planInvitations&&policy?.authorized===true&&policy.allowPlanInvitations===true;};
+  const enrollmentReadBudget=createEnrollmentReadBudget();
   function nodeEnrollment(p,pin){
    const t=nodeDirectory?.enrollmentTransport?.(pin.nodeId,pin.projectId,pin);
    if(!t)throw Error('pinned_enrollment_node_unavailable');
-   return {...t,...createChatDockEnrollmentTransport({client:t.client,scopes:[{projectKey:p,accountId:pin.accountId,projectId:pin.projectId}]})};
+   const client=enrollmentReadBudget.client(p,pin,t.client);
+   return {...t,...createChatDockEnrollmentTransport({client,scopes:[{projectKey:p,accountId:pin.accountId,projectId:pin.projectId}]})};
   }
   async function resolveEnrollmentEvidence(s){
    const pin=enrollmentPin(s);
@@ -1172,7 +1175,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     if(policy?.authorized!==true||policy.requireOnboarding!==true||policy.allowEmployeeInitialization!==true||!employeeInitialization)
      throw Error('employee_initialization_disabled');
     if(recoverUnsubmitted&&policy.allowKnownUnsubmittedInitializationRecovery!==true)throw Error('employee_initialization_recovery_disabled');
-    return employeeInitialization.reconcile(projectKey,{memberId,generation,recoverUnsubmitted});
+    return recoverUnsubmitted?employeeInitialization.reconcile(projectKey,{memberId,generation,recoverUnsubmitted}):
+      enrollmentReadBudget.run(()=>employeeInitialization.reconcile(projectKey,{memberId,generation,recoverUnsubmitted:false}));
    },
    async createTask(projectKey,input){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw new Error('project_not_authorized');ensure();return tasks.create(projectKey,input);},
    async deliverEmployeeMessage(projectKey,messageId,recipient){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();if(!messageDelivery)throw Error('message_delivery_adapter_unavailable');const message=mailbox.inbox(projectKey,recipient,{limit:100}).find(m=>m.id===messageId);if(!message)throw Error('pending_message_not_found');return messageDelivery.deliver(projectKey,message);},

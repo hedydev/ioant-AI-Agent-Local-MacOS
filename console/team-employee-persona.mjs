@@ -28,9 +28,11 @@ export function optionalPersonaAck(raw,marker){
  let s=raw.trim();
  const escaped=s.match(/^<escape>\s*([\s\S]*?)\s*<\/escape>$/);
  if(escaped)s=escaped[1].trim();
- // Keep the original receipt marker exact; invalid profile data stays optional.
+ // The one-time receipt is the first line. Anything after that is only an
+ // optional display profile, parsed separately against an allowlist schema.
+ // No malformed or extra text is persisted or treated as an instruction.
  const i=s.indexOf('\n');
- return i>=0&&s.slice(0,i).trimEnd()===marker&&s.slice(i+1).trimStart().startsWith('PERSONA ');
+ return i>=0&&s.slice(0,i).replace(/\r$/,'')===marker;
 }
 export function employeePersonaPrompt(){
  return 'Optional avatar profile: invent your own short fictional nickname, gender expression, one personality and one to three hobbies. This is only for a visual avatar, not your job, identity or permissions. After the exact receipt marker, on one separate line, return PERSONA followed by compact JSON with exactly name,gender,personality,hobbies. gender must be female, male, nonbinary or unspecified; personality must be curious, calm, outgoing, focused, playful or thoughtful; hobbies are one to three distinct values from coffee, reading, music, plants, snacks, walking. The nickname must be 1 to 24 characters and contain only letters, numbers and simple spacing or punctuation. No Markdown, instructions, links, titles or extra fields. You can reply with the receipt marker alone. ';

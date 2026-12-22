@@ -6,7 +6,7 @@ const id=n=>'aabbccdd-1111-4222-8333-'+String(n).padStart(12,'0');
 const config={projectKey:'lab',accountId:id(1),projectId:'g-p-'+'a'.repeat(32)};
 const session=id(2),operationId=id(3),digest='b'.repeat(64);
 const scope={projectKey:'lab',memberId:'employee',sessionKey:session,generation:1,operationId,digest};
-function fixture({wrong=false,wrongAck=false,personaReply=null,personaEnabled=false,verification=true,runtimeReady=true,inspectionOnly=false}={}){
+function fixture({wrong=false,wrongAck=false,personaReply=null,rawTrailing='',personaEnabled=false,verification=true,runtimeReady=true,inspectionOnly=false}={}){
  const posts=[],inspections=[];
  const fetchImpl=async(url,opts)=>{
   const route=url.pathname.slice('/v1/provider/'.length),body=opts.body?JSON.parse(opts.body):null;
@@ -21,7 +21,7 @@ function fixture({wrong=false,wrongAck=false,personaReply=null,personaEnabled=fa
   if(route==='project-conversations')return Response.json({projectId:config.projectId,cursor:null,conversations:[{id:session,projectId:config.projectId}]});
   if(route==='jobs')return Response.json({job:{id:'job',requestId:operationId,accountId:config.accountId,projectId:config.projectId,
    conversationId:wrong?id(80):session,projectVerified:true,completionVerified:true,status:'complete',submitted:true,
-   userMessageId:'user',assistantMessageId:'assistant',assistantText:wrongAck?'READY':'ACK-ONBOARDING '+operationId+' '+digest+(personaReply!==null?'\nPERSONA '+JSON.stringify(personaReply):'')}});
+   userMessageId:'user',assistantMessageId:'assistant',assistantText:wrongAck?'READY':'ACK-ONBOARDING '+operationId+' '+digest+(personaReply!==null?'\nPERSONA '+JSON.stringify(personaReply):rawTrailing)}});
   assert.fail('unexpected route '+route);
  };
  const member={id:scope.memberId,session_key:session,generation:1,state:'idle',task_id:null};
@@ -92,4 +92,13 @@ test('optional persona reuses the verified onboarding request and rejects foreig
  const noProfile=fixture({personaEnabled:true,personaReply:{...personaReply,name:'<script>'}});
  const proof=await noProfile.bridge.employeeOnboardingTransport.inspect(scope,noProfile.stores);
  assert.equal(proof.acknowledged,true);assert.equal(proof.persona,undefined);
+});
+
+test('authenticated first-line ACK is retained but malformed optional persona is never stored or replayed',async()=>{
+ const f=fixture({personaEnabled:true,inspectionOnly:true,rawTrailing:'\n**PERSONA**: invalid optional content'});
+ const proof=await f.bridge.employeeOnboardingTransport.inspect(scope,f.stores);
+ assert.equal(proof.acknowledged,true);assert.equal(proof.persona,undefined);assert.equal(f.posts.length,0);
+ const bad=fixture({personaEnabled:true,inspectionOnly:true,wrongAck:true,rawTrailing:'\nPERSONA {}'});
+ assert.equal(await bad.bridge.employeeOnboardingTransport.inspect(scope,bad.stores),null);
+ assert.equal(bad.posts.length,0);
 });
