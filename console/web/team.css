@@ -201,3 +201,20 @@ progress::-webkit-progress-value{background:var(--accent)}
 .employee-enrollment-status code{overflow-wrap:anywhere;font-size:.78em}
 
 .team-brand-icon{display:block;width:34px;height:34px;flex:none}
+
+
+.team-async-feedback{display:grid;grid-template-columns:1.45rem minmax(0,1fr);align-items:start;gap:.55rem;padding:.55rem .7rem;border-radius:.6rem;border:1px solid currentColor;color:#315385;background:color-mix(in srgb,currentColor 8%,transparent);overflow-wrap:anywhere}
+.team-async-feedback[hidden]{display:none}
+.team-async-feedback[data-tone=success]{color:#187258}
+.team-async-feedback[data-tone=warning]{color:#8a580b}
+.team-async-feedback[data-tone=error]{color:#a62e3d}
+[data-theme=dark] .team-async-feedback{color:#a3c7ff}
+[data-theme=dark] .team-async-feedback[data-tone=success]{color:#72d5ad}
+[data-theme=dark] .team-async-feedback[data-tone=warning]{color:#ffd282}
+[data-theme=dark] .team-async-feedback[data-tone=error]{color:#ff9ca9}
+.team-async-feedback-icon{font-weight:750;text-align:center}
+.team-async-feedback strong,.team-async-feedback small,.team-async-feedback time{display:block}
+.team-async-feedback small,.team-async-feedback time{font-size:.76rem;line-height:1.4}
+.team-async-feedback time{margin-top:.2rem}
+@media(prefers-reduced-motion:no-preference){.team-async-feedback[data-tone=pending] .team-async-feedback-icon{animation:team-async-spin 1.5s linear infinite;transform-origin:50% 50%}}
+@keyframes team-async-spin{to{transform:rotate(360deg)}}

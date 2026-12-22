@@ -1,7 +1,7 @@
 const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const base=path.join(__dirname,'../console/web'),projectKey='ai-team-lab',memberId='synthetic',providerProjectId='g-p-'+'a'.repeat(32);
 const projectChatBinding={providerProjectId,providerProjectName:'AI-Team-Lab',projectName:'AL Lab'};
-let state='idle',generation=1,health='missing',retry=false;const actions=[];
+let state='idle',generation=1,health='missing',retry=false,waiting=false;const actions=[];
 const member=()=>({id:memberId,role:'developer',name:'Synthetic lost Chat fixture',generation,state,chatBinding:{state:generation===1?'bound':'unbound'}});
 const server=http.createServer(async(req,res)=>{
  const u=new URL(req.url,'http://fixture');
@@ -11,7 +11,8 @@ const server=http.createServer(async(req,res)=>{
   if(q.action==='dashboard')data={projects:[{projectKey,label:'AI-Team-Lab',chatProjectLinked:true,members:[member()],scheduler:{automatic:false}}]};
   if(q.action==='talentCatalog')data={templates:[]};
   if(q.action==='teamTemplates')data={templates:[],talent:[],catalog:[]};
-  if(q.action==='board')data={projectChatBinding,members:[member()],tasks:[],scheduler:{automatic:false},operatorControls:{},productRequests:[],roleProfiles:[],onboarding:[],chatCreations:retry?[{memberId,generation:3,state:'not_submitted',requestId:'11111111-2222-3333-4444-555555555555'}]:[],replacementEnrollmentNodes:{[memberId]:'m1 pro'},lostEmployeeChatReplacementEnabled:true,employeeEnrollmentAvailable:true};
+  if(q.action==='board')data={projectChatBinding,members:[member()],tasks:[],scheduler:{automatic:false},operatorControls:{},productRequests:[],roleProfiles:[],onboarding:[],chatCreations:(retry||waiting)?[{memberId,generation:3,state:retry?'not_submitted':'uncertain',requestId:'11111111-2222-3333-4444-555555555555'}]:[],replacementEnrollmentNodes:{[memberId]:'m1 pro'},lostEmployeeChatReplacementEnabled:true,employeeEnrollmentAvailable:true};
+  if(q.action==='reconcileEmployeeChatCreation'){await new Promise(r=>setTimeout(r,750));data={state:'uncertain'};}
   if(q.action==='getChatProject')data={mapping:projectChatBinding};
   if(q.action==='listEmployeeChats')data=[];
   if(q.action==='readEmployeeBindingHealth')data={projectKey,members:[{memberId,generation,state:health}]};
@@ -57,7 +58,20 @@ const server=http.createServer(async(req,res)=>{
   assert.equal(actions.some(a=>a.action==='retryUnsubmittedEmployeeChat'),false);
   await retryPage.close();
   assert.equal(actions.filter(a=>a.action==='prepareLostEmployeeChatReplacement').length,2);
-  console.log('PASS: lost Chat action, node choice/preselection, distinct retry consent, unknown hides action; desktop/mobile');
+  retry=false;waiting=true;
+  for(const viewport of [{width:1200,height:900},{width:390,height:844}]){
+   const w=await browser.newPage({viewport});
+   await w.goto('http://127.0.0.1:'+server.address().port+'/autonomous?project='+projectKey+'#people');
+   const card=w.locator('#members .employee-card'),feed=card.locator('.team-async-feedback');
+   await feed.getByText('等待会话回执',{exact:true}).waitFor();
+   assert.equal(await feed.getAttribute('role'),'status');assert.equal(await feed.getAttribute('aria-live'),'polite');
+   assert.equal(await card.getByRole('button',{name:'继续入职'}).isDisabled(),true);
+   await feed.locator('time').waitFor({timeout:8000});
+   assert.equal(await w.locator('#teamEnrollmentPollStatus').count(),0);
+   assert.equal(actions.some(a=>a.action==='createEmployeeChat'||a.action==='retryUnsubmittedEmployeeChat'),false);
+   await w.close();
+  }
+  console.log('PASS: scoped mobile/desktop enrollment feedback, no duplicate action, rebind choice, separate retry consent');
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close();});
 
