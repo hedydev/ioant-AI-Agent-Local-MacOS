@@ -16,3 +16,9 @@ Formal source `939a583315b279a2fb4c4e426a59ff591ea9256e` was then deployed with 
 ### Read-only Chat Registry
 
 Formal cumulative source `6ed995c87c9a0e292aace860844cbf706a9dcc71` was published after original onboarding became ready. Local and existing Tailnet HTTPS entry points both returned 200. The authenticated project board and registry confirmed that the same employee remained ready and idle, the original ACK remained settled, M1 remained the sole configured writer, and no new message or task was sent. The designated Provider writer does not change when a fresh node observation is unavailable. At the first post-cutover check, the M1 process was reachable but its exact profile returned an authorization error; the registry correctly did not report either node as having freshly verified Chat scope. Full cumulative Node 24 gate: 489 passed, 2 skipped; desktop and mobile browser acceptance passed.
+
+### Top service health and separate live Chat availability
+
+Formal source `3a7ec0f7921571734a0c0966bc29af7eb152b136` was published while retaining the original settled receipt and existing listeners. Local and existing Tailnet HTTPS both returned 200. The actual status endpoint verified both M1 Pro and mac i7; the original employee remained ready and idle and its exact live Work Chat was verified. The cutover and final read-only checks sent no Chat message or task.
+
+Desktop/mobile browser evidence covers compact top chips, an in-app notice once per real failure/recovery transition, independent historical/live modal states, disabled sending and retained drafts while unverified, and normal rich and Drive attachments when live health is verified. Full gate on production Node 24: 491 passed, 2 skipped.
