@@ -8,21 +8,26 @@ export function openTeamCreationStore(file){
  db.exec('CREATE TABLE IF NOT EXISTS team_chat_creation_retry_history AS SELECT * FROM team_chat_creations WHERE 0');
  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS team_chat_creation_retry_id ON team_chat_creation_retry_history(request_id)');
  db.exec('CREATE TABLE IF NOT EXISTS team_chat_creation_instant_receipts(request_id TEXT PRIMARY KEY,actual_model TEXT)');
+ db.exec('CREATE TABLE IF NOT EXISTS team_chat_enrollment_continuations(request_id TEXT PRIMARY KEY, finished INTEGER NOT NULL DEFAULT 0, checked_at INTEGER NOT NULL DEFAULT 0)');
  const instantReceipt=id=>db.prepare('SELECT actual_model FROM team_chat_creation_instant_receipts WHERE request_id=?').get(id);
- const addModel=(row)=>{const x=instantReceipt(row.request_id);return x?{...row,verifiedInstant:true,actualModel:x.actual_model}:row;};
+ const addModel=(row)=>{
+  const x=instantReceipt(row.request_id),c=db.prepare('SELECT finished,checked_at FROM team_chat_enrollment_continuations WHERE request_id=?').get(row.request_id);
+  return {...row,...(x?{verifiedInstant:true,actualModel:x.actual_model}:{}),...(c?{continuation:c.finished?'done':'pending',continuationCheckedAt:c.checked_at||null}:{})};
+ };
  const valid=v=>typeof v==='string'&&v.trim().length>0&&v.length<=256;
  const get=(p,id)=>{const row=db.prepare('SELECT * FROM team_chat_creations WHERE project_key=? AND request_id=?').get(p,id);if(!row)throw Error('creation_not_found');return addModel(row);};
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const result=fn();db.exec('COMMIT');return result;}catch(error){db.exec('ROLLBACK');throw error;}};
  return {
-  reserve({projectKey,memberId,generation,accountId,projectId,payloadDigest}){
+  reserve({projectKey,memberId,generation,accountId,projectId,payloadDigest,continueEnrollment=false}){
    if(![projectKey,memberId,accountId,projectId].every(valid)||!Number.isSafeInteger(generation)||generation<1||typeof payloadDigest!=='string'||!/^[a-f0-9]{64}$/.test(payloadDigest))throw Error('invalid_creation_scope');
    return tx(()=>{
     const old=db.prepare('SELECT * FROM team_chat_creations WHERE project_key=? AND member_id=? AND generation=?').get(projectKey,memberId,generation);
-    if(old){if(old.account_id!==accountId||old.project_id!==projectId||old.payload_digest!==payloadDigest)throw Error('creation_scope_conflict');return old;}
+    if(old){if(old.account_id!==accountId||old.project_id!==projectId||old.payload_digest!==payloadDigest)throw Error('creation_scope_conflict');if(continueEnrollment===true)db.prepare('INSERT OR IGNORE INTO team_chat_enrollment_continuations(request_id) VALUES (?)').run(old.request_id);return old;}
     const pending=db.prepare("SELECT request_id FROM team_chat_creations WHERE project_key=? AND member_id=? AND state IN ('reserved','submitting','uncertain','acknowledged')").get(projectKey,memberId);
     if(pending)throw Error('creation_pending_reconciliation');
     const id=randomUUID();
     db.prepare('INSERT INTO team_chat_creations VALUES (?,?,?,?,?,?,?,?,NULL,NULL,?)').run(id,projectKey,memberId,generation,accountId,projectId,payloadDigest,'reserved',Date.now());
+    if(continueEnrollment===true)db.prepare('INSERT OR IGNORE INTO team_chat_enrollment_continuations(request_id) VALUES (?)').run(id);
     return get(projectKey,id);
    });
   },
@@ -54,6 +59,13 @@ export function openTeamCreationStore(file){
   },
   list(projectKey){return db.prepare("SELECT * FROM team_chat_creations WHERE project_key=? AND state!='cancelled' ORDER BY updated_at,request_id").all(projectKey).map(addModel);},
   pending(projectKey){return db.prepare("SELECT * FROM team_chat_creations WHERE project_key=? AND state IN ('reserved','submitting','uncertain','acknowledged') ORDER BY updated_at,request_id").all(projectKey);},
+  nextEnrollmentContinuation(){
+   const row=db.prepare("SELECT c.* FROM team_chat_enrollment_continuations k JOIN team_chat_creations c ON c.request_id=k.request_id WHERE k.finished=0 AND c.state IN ('reserved','submitting','uncertain','acknowledged','complete') ORDER BY k.checked_at,c.updated_at,c.request_id LIMIT 1").get();
+   if(!row)return null;
+   db.prepare('UPDATE team_chat_enrollment_continuations SET checked_at=? WHERE request_id=?').run(Date.now(),row.request_id);
+   return addModel(row);
+  },
+  finishEnrollmentContinuation(id){db.prepare('UPDATE team_chat_enrollment_continuations SET finished=1 WHERE request_id=?').run(id);},
   close(){db.close();}
  };
 }

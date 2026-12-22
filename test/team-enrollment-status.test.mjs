@@ -28,6 +28,7 @@ test('candidate, binding and current role acknowledgement are separate stages',(
  assert.equal(at({candidate:{generation:1,verifiedAt:1001}}).state,'verification_required');
  const bound={member:{...member,generation:1,state:'idle'},binding:{state:'bound'}};
  assert.equal(at({...bound,onboarding:{generation:0,ready:true}}).state,'onboarding_pending');
+ assert.equal(at({...bound,lane:{id,generation:1,state:'running',work_key:'onboard:digest'}}).state,'onboarding_running');
  assert.equal(at({...bound,lane:{id,generation:1,state:'uncertain',work_key:'onboard:digest'}}).state,'onboarding_unknown');
  assert.equal(at({...bound,onboarding:{generation:1,ready:true}}).state,'ready');
 });

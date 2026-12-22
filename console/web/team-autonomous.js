@@ -269,7 +269,8 @@ function setEnrollmentFeedback(p,m,value){
  for(const el of document.querySelectorAll('[data-enrollment-feedback]'))if(el.dataset.enrollmentFeedback===key)paintAsyncFeedback(el,value);
  for(const button of document.querySelectorAll('[data-enrollment-submit]'))if(button.dataset.enrollmentSubmit===key){
   button.disabled=enrollmentFeedbackLocked(value.state)||button.dataset.enrollmentChoiceReady==='false';
-  if(value.state==='paused'&&button.dataset.enrollmentCheck==='true')button.textContent='核对原回执';
+  if(button.dataset.enrollmentCheck==='true'&&value.state==='paused')button.textContent='核对原回执';
+  if(button.dataset.enrollmentCheck==='true'&&value.state==='creation_verified')button.textContent='继续入职';
  }
 }
 const feedbackOutcome=r=>r.ready?'onboarded':r.phase==='creation_not_submitted'?'not_submitted':r.phase==='creation_pending'?'pending':'checking';
@@ -287,7 +288,8 @@ async function updateEmployeeBindingHealth(b){
  const result=await read;if(!still())return;
  for(const m of selected){
   const item=result?.projectKey===projectKey?result.members?.find(r=>r.memberId===m.id&&r.generation===m.generation):null;
-  paintEmployeeBindingHealth(document,m.id,m.generation,['verified','missing','unverified'].includes(item?.state)?item.state:'unverified',item?.sessionTitle);
+  const state=item?.state==='missing'?'missing':m.enrollmentStatus?.state==='onboarding_running'?'initializing':['verified','unverified'].includes(item?.state)?item.state:'unverified';
+  paintEmployeeBindingHealth(document,m.id,m.generation,state,item?.sessionTitle);
  }
 }
 function renderEmployeeChat(body,m){
@@ -416,7 +418,10 @@ const title=node('p','正在核验会话名称…','employee-binding-health-note
      setEnrollmentFeedback(projectKey,m,{state:feedbackOutcome(next),checkedAt:Date.now()});
      if(current()){result.textContent=next.ready?'已重新入职。':next.phase==='creation_not_submitted'?'Instant 模式未能核验，没有提交。请选择可用节点后重试。':'正在等待原请求回执。不要重复创建。';await refresh();if(boardProject===projectKey&&$('#employeeDetail').open)renderEmployeeDetail(board,m.id);}
     }catch(e){if(current())setEnrollmentFeedback(projectKey,m,{state:'error'});}
-    finally{create.disabled=enrollmentFeedbackLocked(enrollmentFeedbackByProject.get(enrollmentKey(projectKey,m))?.state)||action.retry&&nodeOptions?.configurable&&!chosenNode;}
+    finally{
+     create.disabled=enrollmentFeedbackLocked(enrollmentFeedbackByProject.get(enrollmentKey(projectKey,m))?.state)||action.retry&&nodeOptions?.configurable&&!chosenNode;
+     enrollmentReceiptPoll.sync();
+    }
    };
   }
  }

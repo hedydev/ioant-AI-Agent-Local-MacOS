@@ -1,8 +1,8 @@
 const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const base=path.join(__dirname,'../console/web'),projectKey='ai-team-lab',memberId='synthetic',providerProjectId='g-p-'+'a'.repeat(32);
 const projectChatBinding={providerProjectId,providerProjectName:'AI-Team-Lab',projectName:'AL Lab'};
-let state='idle',generation=1,health='missing',retry=false,waiting=false;const actions=[];
-const member=()=>({id:memberId,role:'developer',name:'Synthetic lost Chat fixture',generation,state,chatBinding:{state:generation===1?'bound':'unbound'}});
+let state='idle',generation=1,health='missing',retry=false,waiting=false,initializing=false;const actions=[];
+const member=()=>({id:memberId,role:'developer',name:'Synthetic lost Chat fixture',generation,state,chatBinding:{state:generation===1||initializing?'bound':'unbound'},...(initializing?{enrollmentStatus:{state:'onboarding_running'}}:{})});
 const server=http.createServer(async(req,res)=>{
  const u=new URL(req.url,'http://fixture');
  if(u.pathname==='/api/team/operator'){
@@ -13,6 +13,7 @@ const server=http.createServer(async(req,res)=>{
   if(q.action==='teamTemplates')data={templates:[],talent:[],catalog:[]};
   if(q.action==='board')data={projectChatBinding,members:[member()],tasks:[],scheduler:{automatic:false},operatorControls:{},productRequests:[],roleProfiles:[],onboarding:[],chatCreations:(retry||waiting)?[{memberId,generation:3,state:retry?'not_submitted':'uncertain',requestId:'11111111-2222-3333-4444-555555555555'}]:[],replacementEnrollmentNodes:{[memberId]:'m1 pro'},lostEmployeeChatReplacementEnabled:true,employeeEnrollmentAvailable:true};
   if(q.action==='reconcileEmployeeChatCreation'){await new Promise(r=>setTimeout(r,750));data={state:'uncertain'};}
+  if(q.action==='reconcileEmployeeInitialization'){assert.deepEqual(Object.keys(q).sort(),['action','generation','memberId','projectKey']);data={ready:false};}
   if(q.action==='getChatProject')data={mapping:projectChatBinding};
   if(q.action==='listEmployeeChats')data=[];
   if(q.action==='readEmployeeBindingHealth')data={projectKey,members:[{memberId,generation,state:health}]};
@@ -71,7 +72,20 @@ const server=http.createServer(async(req,res)=>{
    assert.equal(actions.some(a=>a.action==='createEmployeeChat'||a.action==='retryUnsubmittedEmployeeChat'),false);
    await w.close();
   }
-  console.log('PASS: scoped mobile/desktop enrollment feedback, no duplicate action, rebind choice, separate retry consent');
+  waiting=false;initializing=true;generation=3;state='idle';health='unverified';
+  for(const viewport of [{width:1200,height:900},{width:390,height:844}]){
+   const w=await browser.newPage({viewport});
+   await w.goto('http://127.0.0.1:'+server.address().port+'/autonomous?project='+projectKey+'#people');
+   const card=w.locator('#members .employee-card');
+   await card.getByText('已登记 · 初始化中',{exact:true}).waitFor();
+   await card.getByText('正在初始化／等待原回执',{exact:true}).waitFor();
+   assert.equal(await card.getByRole('button',{name:'继续入职'}).count(),0);
+   await w.waitForTimeout(3000);
+   assert.equal(actions.some(a=>a.action==='reconcileEmployeeInitialization'),true);
+   assert.equal(actions.some(a=>a.action==='advanceEmployeeChatEnrollment'),false);
+   await w.close();
+  }
+  console.log('PASS: scoped mobile/desktop enrollment feedback, no duplicate action, rebind choice, separate retry consent, existing ACK under busy Provider');
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close();});
 

@@ -23,5 +23,5 @@ test('paused enrollment can only read the original creation or acknowledgment',a
  assert.deepEqual(await checkEmployeeEnrollmentReceipt({api,member:m,action:{requestId:'original'}}),{state:'not_submitted'});
  assert.deepEqual(await checkEmployeeEnrollmentReceipt({api,member:{...m,enrollmentStatus:{state:'onboarding_unknown'}},action:{requestId:'ignored'}}),{state:'onboarded'});
  assert.deepEqual(calls,[{action:'reconcileEmployeeChatCreation',input:{requestId:'original'}},
-  {action:'reconcileEmployeeInitialization',input:{memberId:'qa',generation:3,recoverUnsubmitted:false}}]);
+  {action:'reconcileEmployeeInitialization',input:{memberId:'qa',generation:3}}]);
 });

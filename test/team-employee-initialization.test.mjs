@@ -8,7 +8,7 @@ import {openTeamChatRegistry} from '../console/team-chat-registry.mjs';
 import {createTeamOperator} from '../console/team-operator.mjs';
 
 const project='lab',pinned='g-p-'+'a'.repeat(32),chat='aabbccdd-1111-2222-8333-000000000001',next='aabbccdd-1111-2222-8333-000000000002',account='aabbccdd-1111-2222-8333-000000000099';
-async function fixture(t,{ambiguous=false,creatorFails=false}={}){
+async function fixture(t,{ambiguous=false,creatorFails=false,durableProof=false}={}){
  const root=mkdtempSync(join(tmpdir(),'team-init-'));
  const dataRoot=join(root,'data'),denied=async()=>{throw Error('not_supported');};
  let attempts=0,last=null,wrong=false,scopeOK=true,revoked=false,created=0,payload=null;
@@ -27,7 +27,7 @@ async function fixture(t,{ambiguous=false,creatorFails=false}={}){
    projects:async()=>({projects:[{id:pinned}]}),
    projectConversations:async()=>({projectId:pinned,cursor:null,conversations:[{id:next,projectId:pinned}]}),
    jobByRequest:async(a,r)=>({job:{id:'job-1',accountId:a,projectId:pinned,requestId:r,conversationId:next,
-    projectVerified:true,completionVerified:true,submitted:true,status:'complete',userMessageId:'u',assistantMessageId:'a'}})
+    projectVerified:true,completionVerified:true,submitted:true,status:'complete',userMessageId:'u',assistantMessageId:'a',...(durableProof?{model:{requestedMode:'instant',selectedMode:'instant',verified:true}}:{})}})
   },
   employeeOnboardingTransport:{
    send:async s=>{attempts++;last=s;if(ambiguous)throw Error('socket disconnected after submit');},
@@ -111,4 +111,22 @@ test('safe rebind requires verified old-access revocation and a fresh acknowledg
  assert.equal((await f.service.initializeEmployeeChat(project,{memberId,chatId:next,expectedGeneration:2})).ready,true);
  assert.equal((await f.readiness()).generation,3);
  assert.equal(f.attempts(),2);assert.equal(f.created(),1);
+});
+
+test('one explicitly approved creation automatically binds and settles the original ACK after lost HTTP response', {timeout:20000},async t=>{
+ const f=await fixture(t,{creatorFails:true,ambiguous:true,durableProof:true}),m=await f.service.createMember(project,{name:'Dev',role:'developer'});
+ const operator=createTeamOperator({service:f.service,authorize:async()=>true});
+ const created=await operator({kind:'local-console'},{action:'createEmployeeChat',projectKey:project,memberId:m.id,expectedGeneration:0,continueEnrollment:true});
+ assert.equal(created.state,'uncertain');assert.equal(created.continuation,'pending');
+ const expires=Date.now()+15000;
+ let ready=false;
+ while(Date.now()<expires){
+  const b=await f.service.board(project);
+  if(b.onboarding.find(r=>r.memberId===m.id)?.ready){ready=true;break;}
+  await new Promise(r=>setTimeout(r,100));
+ }
+ assert.equal(ready,true);assert.equal(f.payload().requestId,created.requestId);
+ assert.equal(f.created(),1);assert.equal(f.attempts(),1);assert.equal(f.last().sessionKey,next);
+ const completed=(await f.service.listEmployeeChatCreations(project)).find(r=>r.requestId===created.requestId);
+ assert.equal(completed.state,'complete');assert.equal(completed.continuation,'done');
 });

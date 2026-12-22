@@ -15,7 +15,7 @@ export function createTeamSessionCreation({store,members,creator,inspection,auth
   return r?.generation===g&&r.session_key===null&&r.task_id===null&&
    (r.state==='unbound'||members.hasIdleReplacement?.(p,m,g)===true)?r:null;
  };
- return async function start({projectKey,memberId,expectedGeneration,accountId,projectId}){
+ return async function start({projectKey,memberId,expectedGeneration,accountId,projectId,continueEnrollment=false}){
   if(![projectKey,memberId].every(token)||!id(accountId)||!/^g-p-[0-9a-f]{32}$/.test(projectId??'')||
    !Number.isSafeInteger(expectedGeneration)||expectedGeneration<0||expectedGeneration>=Number.MAX_SAFE_INTEGER)
    throw Error('session_creation_scope_invalid');
@@ -28,14 +28,15 @@ export function createTeamSessionCreation({store,members,creator,inspection,auth
   if(await authorizeScope(projectKey,scope)!==true||await creator.authorize({...scope})!==true)
    throw Error('session_creation_not_authorized');
   if(!eligible(projectKey,memberId,expectedGeneration))throw Error('session_creation_employee_changed');
-  const row=store.reserve({projectKey,memberId,generation:scope.generation,accountId,projectId,payloadDigest:digest});
+  const row=store.reserve({projectKey,memberId,generation:scope.generation,accountId,projectId,payloadDigest:digest,continueEnrollment});
   if(row.state!=='reserved')return recover(projectKey,row.request_id);
   store.transition(projectKey,row.request_id,{expectedState:'reserved',state:'submitting',verified:true});
   try{
    // Ignore the POST body as proof. Recovery queries the original request ID.
    await creator.createConversation({...plan,requestId:row.request_id});
   }catch{
-   return store.transition(projectKey,row.request_id,{expectedState:'submitting',state:'uncertain'});
+   const latest=store.get(projectKey,row.request_id);
+   return latest.state==='submitting'?store.transition(projectKey,row.request_id,{expectedState:'submitting',state:'uncertain'}):latest;
   }
   try{return await recover(projectKey,row.request_id);}
   catch{

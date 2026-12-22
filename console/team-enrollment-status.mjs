@@ -13,6 +13,7 @@ const spec={
  binding_pending:['等待完成绑定','候选会话已通过归属核验，当前尚未绑定。','完成身份验证和绑定；仍不能派发工作。','lead','scope_verified'],
  binding_uncertain:['绑定待核查','存在绑定记录，但没有当前代的可验证会话证据。','核对会话注册、员工代次和项目归属；不通过标题修复。','lead','member'],
  onboarding_pending:['等待入职回执','会话已绑定，岗位规则的入职回执尚未通过。','核对当前岗位版本，确认后才允许接任务。','lead','bound'],
+ onboarding_running:['正在初始化','会话已登记，正在等待本次入职的原始确认回执。','系统核对原请求，不会再发送。','system','bound'],
  onboarding_unknown:['入职结果待核查','原入职请求仍在执行或结果未知。','查询原请求回执，不重复发送，不派单。','lead','bound']
 };
 const operationId=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x)?x:null;
@@ -24,11 +25,12 @@ export function projectEnrollmentStatus({member,binding,creation,candidate,onboa
  const m=member;
  const result=(state,id)=>projectState(state,leadOwnerId,id);
  if(m.state==='retired')return result('retired');
- if(m.state==='replacement_pending')return result('replacement');
  if(binding?.state==='bound'){
   if(onboarding?.generation===m.generation&&onboarding.ready===true)return result('ready');
-  if(lane?.generation===m.generation&&lane.work_key?.startsWith('onboard:')&&['running','uncertain'].includes(lane.state))
-   return result('onboarding_unknown',lane.id);
+  if(lane?.generation===m.generation&&lane.work_key?.startsWith('onboard:')){
+   if(['reserved','running'].includes(lane.state))return result('onboarding_running',lane.id);
+   if(lane.state==='uncertain')return result('onboarding_unknown',lane.id);
+  }
   return result('onboarding_pending');
  }
  if(binding?.state==='unknown')return result('binding_uncertain');
@@ -41,7 +43,7 @@ export function projectEnrollmentStatus({member,binding,creation,candidate,onboa
  }
  if(currentOp?.state==='reserved')return result('creation_reserved',currentOp.requestId);
  if(currentOp&&['acknowledged','complete'].includes(currentOp.state))return result('provider_ack',currentOp.requestId);
- return result(projectRegistered?'waiting_for_chat':'registration_required');
+ return result(m.state==='replacement_pending'?'replacement':projectRegistered?'waiting_for_chat':'registration_required');
 }
 
 export function projectMemberEnrollment({member,providerId,chats=[],creations=[],onboarding=[],lanes=[],leadOwnerId}){
