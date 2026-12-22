@@ -4,7 +4,7 @@ Black Relay 是产品名；既有 OpenClaw AI Team 技术标识、服务及数�
 
 ## 当前安装入口：标准 ILS
 
-打开 ILS 的 **Black Relay → iOS 发布**（项目 ID `openclaw-ai-team`），选择 `0.1.0 (1380)`，点击「直接安装到 iPhone / iPad」。该版本的正式 ILS OTA 链接、HTTPS manifest、Bundle ID、构建号和下载的签名 IPA 校验和已验证；**实体 iPhone 安装及首次连接尚未验收**。私有 Tailnet OTA 仅在标准入口不可用时作备用；未提交 TestFlight。Mac 内测 DMG 独立走 ILS，版本 `0.1.0 (1374)`，已核对下载包签名及校验和，未做实体 Mac 安装验收。
+打开 ILS 的 **Black Relay → iOS 发布**（项目 ID `openclaw-ai-team`），选择最新 `0.1.0 (1416)`，点击「直接安装到 iPhone / iPad」。该版本的正式 ILS OTA 链接、HTTPS manifest、Bundle ID、构建号和下载的签名 IPA 校验和已验证；**实体 iPhone 安装及首次连接尚未验收**。私有 Tailnet OTA 仅在标准入口不可用时作备用；未提交 TestFlight。Mac 内测 DMG 独立走 ILS，最新版本 `0.1.0 (1415)`，已核对下载包签名及校验和，未做实体 Mac 安装验收。
 
 ## 源码与运行边界
 
@@ -58,3 +58,15 @@ macOS 的沙盒版 Tailscale 不支持直接 Serve 文件目录。私有 OTA 因
 ### 多节点更新无需重新打包
 
 Mac 0.1.0 (1374) 和 iOS 0.1.0 (1380) 内置的是连接启动页，不内置工作台界面、Provider 路由或业务数据。Mac 仍打开本机 `18542/autonomous`，iOS 仍打开已配置的 Tailscale HTTPS 服务路径。连接至更新后的正式服务即可使用新节点界面，无需重新下载安装包；此结论不等同于已经执行 iPhone 真实安装或首连验收。
+
+
+### 2026-12-22 Mac 与 iOS 正式内测/OTA 回执
+
+构建源是 `release/ai-team-desktop` 的干净提交 `96f96aaa7c71293270360e2c8ef6ab5fe7f031b4`。应用仍复用已发布服务页面；未重启服务、安装到设备、修改 ILS 签名配置或上传 TestFlight。旧 1374/1380 保留。
+
+| 平台 | ILS 版本 | 安装包 SHA-256 | 校验 |
+|---|---|---|---|
+| Mac arm64 内测 | 0.1.0 (1415) | `46d20e1c0ad0eebd9e7d5e5160fee8962afe04d7d475370df11075aee3178a9a` | ILS 下载完整回读、DMG 镜像、App 签名、Bundle ID 与 Build 校验通过 |
+| iOS arm64 Ad Hoc | 0.1.0 (1416) | `096e95cdba8540b0fa94852488b66bf2133da8bc78c5b623c96c5d879754e397` | 一台已登记设备、App 签名、标准 OTA HTTPS manifest 与远端完整 IPA 校验通过 |
+
+从 **ILS → Black Relay** 下载 Mac 内测包，并从 **iOS 发布** 选择 1416 一键安装。未声称已在实体 iPhone 安装或通过首次连接验收。
