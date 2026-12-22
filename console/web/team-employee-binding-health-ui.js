@@ -16,6 +16,11 @@ export function paintEmployeeBindingHealth(doc,memberId,generation,state,session
   if(el.dataset.memberId!==memberId||el.dataset.generation!==String(generation))continue;
   el.dataset.bindingHealth=state;el.textContent=el.dataset.liveEmployeeBinding==='detail'?detail:label;
  }
+ for(const a of doc.querySelectorAll('[data-live-employee-switch]'))if(a.dataset.memberId===memberId&&a.dataset.generation===String(generation)){
+  a.dataset.chatMissing=String(state==='missing');a.disabled=state==='missing'||a.dataset.providerDisabled==='true';
+  a.title=state==='missing'?'会话已失联，请先重新绑定。':'';
+ }
+ for(const a of doc.querySelectorAll('[data-live-employee-switch-reason]'))if(a.dataset.memberId===memberId&&a.dataset.generation===String(generation))a.hidden=state!=='missing';
  for(const a of doc.querySelectorAll('[data-live-employee-rebind]'))if(a.dataset.memberId===memberId&&a.dataset.generation===String(generation))a.hidden=state!=='missing';
  for(const a of doc.querySelectorAll('[data-live-employee-link]'))if(a.dataset.memberId===memberId&&a.dataset.generation===String(generation))a.hidden=state==='missing';
 }

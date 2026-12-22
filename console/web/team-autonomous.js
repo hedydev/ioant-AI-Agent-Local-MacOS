@@ -295,7 +295,17 @@ async function updateEmployeeBindingHealth(b){
 function renderEmployeeChat(body,m){
  const projectKey=boardProject,section=node('section'),status=node('p','正在查询会话…'),url=node('input'),save=node('button','登记已有会话');
  section.classList.add('employee-chat-detail');
- section.append(node('h3','AI 会话'),status,enrollmentWidget(board,m));
+ section.setAttribute('aria-label','ChatGPT 会话');
+ const sectionHeader=node('div',undefined,'employee-section-header');sectionHeader.append(node('h3','ChatGPT 会话'));
+ const boundHref=m.chatBinding?.state==='bound'?m.chatBinding.url:null;
+ if(/^https:\/\/chatgpt\.com\/g\/g-p-[0-9a-f]{32}\/c\/[0-9a-f-]{36}$/.test(boundHref??'')){
+  const a=node('a','打开会话');a.href=boundHref;a.target='_blank';a.rel='noopener noreferrer';a.dataset.liveEmployeeLink='';a.dataset.memberId=m.id;a.dataset.generation=String(m.generation);sectionHeader.append(a);
+ }
+ status.className='employee-session-summary';status.hidden=m.chatBinding?.state==='bound';
+ section.append(sectionHeader,status,enrollmentWidget(board,m));
+ const mappingSummary=node('div',undefined,'employee-summary-item');mappingSummary.append(node('small','ChatGPT 项目'),node('strong','尚未关联'));
+ section.append(mappingSummary);
+
  if(m.chatBinding?.state==='bound'){const health=node('div',undefined,'employee-chat-health');health.setAttribute('role','status');
 const title=node('p','正在核验会话名称…','employee-binding-health-note');
   title.dataset.liveEmployeeTitle='true';title.dataset.memberId=m.id;title.dataset.generation=String(m.generation);
@@ -341,35 +351,45 @@ const title=node('p','正在核验会话名称…','employee-binding-health-note
     };
    }
   if(board?.employeeProviderNodeSelectionAvailable||projectKey==='ai-team-lab'){
-   const provider=node('div'),label=node('label','Provider 节点'),select=node('select'),apply=node('button','保存节点'),out=node('p'), consent=node('label'), enable=node('input');
-   select.setAttribute('aria-label','试点 Provider 节点');apply.type='button';apply.disabled=true;provider.hidden=true;
-   enable.type='checkbox';enable.setAttribute('aria-label','用所选节点处理此员工的文字工作聊天');consent.append(enable,document.createTextNode('用所选节点处理此员工的文字工作聊天'));consent.hidden=true;
-   out.setAttribute('role','status');label.append(select);provider.append(label,consent,apply,out);section.append(provider);
+   const provider=node('div',undefined,'employee-provider-setting'),line=node('div',undefined,'employee-summary-item employee-provider-summary'), meta=node('div'), name=node('strong','正在核对'),change=node('button','切换节点'),
+    lostReason=node('small','原会话已失联，请先重新绑定。','employee-node-unavailable'),editor=node('div',undefined,'employee-provider-editor'),label=node('label','工作聊天节点'),select=node('select'),apply=node('button','确认切换'),out=node('p');
+   meta.append(node('small','Provider 节点'),name);lostReason.hidden=true;lostReason.dataset.liveEmployeeSwitchReason='';lostReason.dataset.memberId=m.id;lostReason.dataset.generation=String(m.generation);line.append(meta,change,lostReason);
+   change.type='button';change.hidden=true;change.dataset.liveEmployeeSwitch='';change.dataset.memberId=m.id;change.dataset.generation=String(m.generation);change.setAttribute('aria-expanded','false');
+   editor.hidden=true;change.onclick=()=>{editor.hidden=!editor.hidden;change.setAttribute('aria-expanded',String(!editor.hidden));if(!editor.hidden)select.focus();};
+   select.setAttribute('aria-label','工作聊天节点');apply.type='button';apply.disabled=true;
+   out.setAttribute('role','status');label.append(select);editor.append(label,apply,out);provider.append(line,editor);section.append(provider);
    const active=()=>provider.isConnected&&boardProject===projectKey&&$('#employeeDetail').dataset.memberId===m.id;
    const args={memberId:m.id,expectedGeneration:m.generation};
    let revision=0,loaded=null;
-   const ready=()=>{apply.disabled=!loaded?.idle||!loaded.nodes.some(n=>n.id===select.value&&n.selectable);};
+   const ready=()=>{apply.disabled=!loaded?.idle||!loaded?.nodes.some(n=>n.id===select.value&&n.selectable)||(loaded.selected.workChatEnabled===true&&select.value===loaded.selected.nodeId);};
    select.onchange=ready;
    const paint=data=>{
     if(!active())return;
-    loaded=data;revision=data.selected.revision;provider.hidden=false;consent.hidden=!data.workChatConfigurable;enable.checked=data.selected.workChatEnabled===true;
+    loaded=data;revision=data.selected.revision;change.hidden=!data.workChatConfigurable;
+    const routed=data.selected.workChatEnabled===true;
+    name.textContent=routed?(data.nodes.find(n=>n.id===data.selected.nodeId)?.label??data.selected.nodeLabel??'已选节点'):'项目默认节点';
+    change.disabled=!data.idle||!data.nodes.some(n=>n.selectable);
+    change.dataset.providerDisabled=String(change.disabled);if(change.dataset.chatMissing==='true'){change.disabled=true;change.title='会话已失联，请先重新绑定。';}
+    line.querySelector('.employee-node-state-reason')?.remove();
+    if(!change.hidden&&change.dataset.providerDisabled==='true')line.append(node('small',!data.idle?'员工有在途工作，结束后可切换。':'没有通过核验的可用节点。','employee-node-unavailable employee-node-state-reason'));
+
     select.replaceChildren(new Option('请选择节点',''),...data.nodes.map(n=>{
      const o=new Option(n.label+(n.selectable?'':' · 未就绪或员工忙碌'),n.id);o.disabled=!n.selectable;return o;
     }));
     select.value=data.selected.nodeId??'';
-    out.textContent=data.selected.state==='enrollment_bound'?'入职节点：'+(data.selected.nodeLabel??data.selected.nodeId)+'。该员工默认由此节点处理文字工作聊天。':data.selected.state==='pilot_bound'?'已绑定：'+(data.nodes.find(n=>n.id===data.selected.nodeId)?.label??data.selected.nodeLabel??data.selected.nodeId)+(data.selected.workChatEnabled?'。仅此员工的文字工作聊天使用该节点；节点不可用时不会切换。':'。工作聊天仍使用默认连接。'):'仅 Lab 使用，不会发送任务或迁移会话。';
+    out.textContent='只切换此员工的文字工作聊天连接，保留会话和历史。所选节点不可用时，不会自动改用另一节点。';
     ready();
    };
    apply.onclick=async()=>{
     if(!active()||apply.disabled)return;
     apply.disabled=true;select.disabled=true;out.textContent='正在核对所选节点与会话…';
     try{
-     const r=await api('saveEmployeeProviderNode',{...args,nodeId:select.value,expectedRevision:revision,...(loaded?.workChatConfigurable?{workChatEnabled:enable.checked}:{})});
-     if(active())paint({...loaded,selected:r.selected});
+     const r=await api('saveEmployeeProviderNode',{...args,nodeId:select.value,expectedRevision:revision,workChatEnabled:true});
+     if(active()){paint({...loaded,selected:r.selected});editor.hidden=true;change.setAttribute('aria-expanded','false');change.focus();}
     }catch{if(active())out.textContent='未保存：节点、员工状态或会话可能已变化。重新打开详情再核对。';}
     finally{if(active()){select.disabled=false;ready();}}
    };
-   void api('employeeProviderNodeOptions',args).then(paint).catch(()=>{});
+   void api('employeeProviderNodeOptions',args).then(paint).catch(()=>{if(active())name.textContent='暂无法核对节点';});
   }
   const status=node('p',undefined,'muted');status.hidden=true;section.append(status);
   void api('readProviderNodeBindingHealth').then(result=>{
@@ -472,15 +492,10 @@ const title=node('p','正在核验会话名称…','employee-binding-health-note
    const [{mapping:configured},rows]=await Promise.all([api('getChatProject'),api('listEmployeeChats')]);if(!current())return;
    if(configured&&/^g-p-[0-9a-f]{32}$/.test(configured.providerProjectId??'')){
     projectUrl.disabled=prefix.disabled=configure.disabled=true;
-    const projectBox=node('div',undefined,'employee-project-binding');
-    const header=node('div',undefined,'employee-project-binding-heading');
-    header.append(node('strong','关联的 ChatGPT 项目'),node('span','已锁定','pill'));
-    const href='https://chatgpt.com/g/'+configured.providerProjectId,link=node('a',href);
-    link.href=href;link.target='_blank';link.rel='noopener noreferrer';link.className='employee-project-url';
-    projectBox.append(header);
-    if(configured.providerProjectName)projectBox.append(node('p',configured.providerProjectName));
-    projectBox.append(link,node('small','会话前缀：'+(configured.projectName||'未设置')));
-    mapping.replaceWith(projectBox);
+    const link=node('a',configured.providerProjectName??configured.projectName??'打开已关联项目');
+    link.href='https://chatgpt.com/g/'+configured.providerProjectId;link.target='_blank';link.rel='noopener noreferrer';
+    mappingSummary.replaceChildren(node('small','ChatGPT 项目'),link);
+    mapping.remove();
    }
    else{mapping.open=true;mappingStatus.textContent='请先关联项目，再登记员工会话。';}
    const row=rows.find(c=>c.memberId===m.id&&c.generation===(['unbound','replacement_pending'].includes(m.state)?m.generation+1:m.generation));
@@ -1242,21 +1257,27 @@ function renderEmployeeDetail(b,id){
  const m=b.members?.find(member=>member.id===id),dialog=$('#employeeDetail');
  if(!m)return false;
  dialog.dataset.memberId=id;
- $('#employeeDetailTitle').textContent=m.name;
- const profile=b.roleProfiles?.find(p=>p.role===m.role),body=$('#employeeDetailBody');
+ const body=$('#employeeDetailBody'),head=$('#employeeDetailIdentity');
+ const profile=b.roleProfiles?.find(p=>p.role===m.role);
  const roleLabel=b.roles?.find(r=>r.role===m.role)?.label??memberRole(m.role);
  const leadName=leaderId=>b.members?.find(x=>x.id===leaderId)?.name;
- const state=node('p','状态：');state.append(createEmployeeStatusBadge(b,m));
- const heading=node('div',undefined,'employee-detail-identity');
- const meta=node('div');meta.append(node('strong',roleLabel),state);
- heading.append(employeeAvatar(m.role),meta);
- const overview=node('dl',undefined,'employee-detail-facts');
- overview.append(node('dt','职责'),node('dd',profile?.responsibilities??'未配置'),node('dt','当前任务'),node('dd',b.tasks?.find(t=>t.id===m.task_id)?.title??'暂无'));
- body.replaceChildren(heading,overview);
- roleSkillsUI.render(body,m.role,roleLabel);
- if(!enrollmentInitialFeedback(b,m))renderEnrollmentStatus({m,container:body,node,leadName,expanded:true});
- showEmployeePersona({body,member:m,board:b,node});
+ const heading=node('div',undefined,'employee-detail-identity'),meta=node('div',undefined,'employee-detail-meta'),name=node('h2',m.name);
+ name.id='employeeDetailTitle';
+ const line=node('div',undefined,'employee-detail-role');line.append(node('span',roleLabel),createEmployeeStatusBadge(b,m));
+ meta.append(name,line);heading.append(employeeAvatar(m.role),meta);head.replaceChildren(heading);
+ const task=node('div',undefined,'employee-summary-item employee-current-task-compact');
+ task.append(node('small','当前任务'),node('strong',b.tasks?.find(t=>t.id===m.task_id)?.title??'暂无'));
+ body.replaceChildren(task);
  renderEmployeeChat(body,m);
+ const work=node('details',undefined,'employee-detail-extra');work.append(node('summary','岗位职责与技能'+(profile?.skills?.length?' · '+profile.skills.length+' 项':'')));
+ if(profile?.responsibilities)work.append(node('p',profile.responsibilities,'employee-role-copy'));
+ roleSkillsUI.render(work,m.role,roleLabel);body.append(work);
+ const persona=node('details',undefined,'employee-detail-extra');showEmployeePersona({body:persona,member:m,board:b,node});
+ if(persona.childElementCount){persona.prepend(node('summary','机器人档案'));body.append(persona);}
+ if(m.enrollmentStatus?.open&&!enrollmentInitialFeedback(b,m)){
+  const notes=node('details',undefined,'employee-detail-extra');notes.append(node('summary','入职诊断'));
+  renderEnrollmentStatus({m,container:notes,node,leadName,expanded:true});body.append(notes);
+ }
  return true;
 }
 function renderDirectEmployeeHeader(selected){
