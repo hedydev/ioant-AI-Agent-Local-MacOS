@@ -39,10 +39,11 @@ export function validateNodeCatalog(data){
  return {nodes,bindings};
 }
 
-export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWriteConversations=[],now=Date.now}){
+export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWriteConversations=[],operatorWorkChatProjectId=null,now=Date.now}){
  const {nodes,bindings}=validateNodeCatalog(catalog);
  const clients=new Map(),tokens=new Set();
  const writeTargets=new Set(pilotWriteConversations);
+ if(operatorWorkChatProjectId!==null&&!project(operatorWorkChatProjectId))throw Error('invalid_operator_work_chat_project');
  if(!Array.isArray(pilotWriteConversations)||writeTargets.size!==pilotWriteConversations.length||writeTargets.size>8||![...writeTargets].every(uuid))throw Error('invalid_pilot_write_conversations');
  for(const n of nodes.values()){
   const token=readToken(n.tokenFile);
@@ -137,9 +138,9 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWr
   const proof=await readProjectChatMembership(clients.get(nodeId),{accountId:n.accountId,projectId,chatIds:[chatId]},4);
   return proof.known===true&&proof.found.has(chatId);
  }
- function workChatTransport(nodeId,projectId,conversationId,write=false){
+ function workChatTransport(nodeId,projectId,conversationId,write=false,operator=false){
   const n=nodes.get(nodeId);
-  if(!n||!project(projectId)||!writeTargets.has(conversationId))return null;
+  if(!n||!project(projectId)||!uuid(conversationId)||!writeTargets.has(conversationId)&&!(operator===true&&operatorWorkChatProjectId===projectId))return null;
   const c=createChatDockClient({baseUrl:'http://127.0.0.1:'+n.port,token:readToken(n.tokenFile),fetchImpl,timeoutMs:20000,
    ...(write?{ownerWorkChatWriteScopes:[{accountId:n.accountId,projectId}]}:{})});
   return {accountId:n.accountId,profileId:n.profileId,client:{

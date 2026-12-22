@@ -128,7 +128,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const chatRegistry=open(openTeamChatRegistry,'chat-registry');
   const nodeDirectory=adapters.providerNodeDirectory;
   const nodeSelection=adapters.providerNodeSelectionEnabled===true&&typeof nodeDirectory?.verifyCandidate==='function'?
-   open(openProviderNodeSelection,'provider-node-pilot-bindings',{directory:nodeDirectory,members,registry:chatRegistry,
+   open(openProviderNodeSelection,'provider-node-pilot-bindings',{directory:nodeDirectory,members,registry:chatRegistry,allowWorkChat:adapters.operatorNodeWorkChat===true,
     active:(p,id)=>execution.active(p,id)||dispatches.unsettled(p).some(d=>d.member_id===id)}):null;
   const canUseNodeSelection=async p=>{
    if(p!=='ai-team-lab'||!nodeSelection)return false;
@@ -273,8 +273,10 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    inspect:r=>r.step==='implement'&&nativeImplementation?nativeImplementation.inspect(r):deliveryAdapter.inspect(r,stores)
   }):null;
   const pilotChat=adapters.nodeChatPilot;
-  const pilotRoute=pilotChat&&nodeSelection&&typeof nodeDirectory?.workChatTransport==='function'?
-   createLabProviderWorkChatRoute({selection:nodeSelection,directory:nodeDirectory,leases:open(openProviderNodeLeases,'provider-node-pilot-chat-leases')}):null;
+  const explicitlySelected=s=>adapters.operatorNodeWorkChat===true&&nodeSelection?.workChatEnabled(s)===true;
+  const fixtureSelected=s=>s.projectKey==='ai-team-lab'&&s.projectId===pilotChat?.projectId&&s.accountId===pilotChat?.registryAccountId&&pilotChat.conversationIds.includes(s.conversationId);
+  const pilotRoute=(pilotChat||adapters.operatorNodeWorkChat===true)&&nodeSelection&&typeof nodeDirectory?.workChatTransport==='function'?
+   createLabProviderWorkChatRoute({selection:nodeSelection,directory:nodeDirectory,leases:open(openProviderNodeLeases,'provider-node-pilot-chat-leases'),operator:adapters.operatorNodeWorkChat===true,allowScope:s=>fixtureSelected(s)||explicitlySelected(s)}):null;
   const ownerWorkChat=pilotRoute&&!adapters.ownerWorkChat?createOwnerWorkChat({selectedNodeRoute:pilotRoute,
     scopes:[{projectKey:'ai-team-lab',accountId:pilotChat.registryAccountId,projectId:pilotChat.projectId}],
     store:open(openOwnerWorkChat,'owner-work-chat-node-pilot'),members,chatRegistry,execution,
@@ -282,7 +284,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     allowed:async p=>!closed&&await canUseNodeSelection(p)
    }):adapters.ownerWorkChat?createOwnerWorkChat({...adapters.ownerWorkChat,
    store:open(openOwnerWorkChat,'owner-work-chat'),members,chatRegistry,execution,
-   selectedNodeRoute:pilotRoute,selectNodeForScope:s=>s.projectKey==='ai-team-lab'&&s.projectId===pilotChat?.projectId&&s.accountId===pilotChat?.registryAccountId&&pilotChat.conversationIds.includes(s.conversationId),
+   selectedNodeRoute:pilotRoute,selectNodeForScope:s=>fixtureSelected(s)||explicitlySelected(s),
    allowAttachments:adapters.ownerWorkChat.allowAttachments,
    allowBoundChat:(p,m)=>!members.signedStage(p,m.id,m.generation-2)||
     onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),

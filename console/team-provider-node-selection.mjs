@@ -7,10 +7,12 @@ const generation=n=>Number.isSafeInteger(n)&&n>0;
 const LAB='ai-team-lab';
 
 // A pilot-only association, never a write credential or dispatch route.
-export function openProviderNodeSelection(file,{directory,members,registry,active,now=Date.now}){
+export function openProviderNodeSelection(file,{directory,members,registry,active,allowWorkChat=false,now=Date.now}){
  const db=new DatabaseSync(file);
  db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS provider_node_pilot_bindings (project_key TEXT NOT NULL,member_id TEXT NOT NULL,generation INTEGER NOT NULL,project_id TEXT NOT NULL,chat_id TEXT NOT NULL,node_id TEXT NOT NULL,revision INTEGER NOT NULL CHECK(revision>0),verified_at INTEGER NOT NULL,PRIMARY KEY(project_key,member_id),UNIQUE(project_key,chat_id));');
  db.exec('CREATE TABLE IF NOT EXISTS provider_node_pilot_labels (node_id TEXT PRIMARY KEY,label TEXT NOT NULL);');
+ db.exec('CREATE TABLE IF NOT EXISTS provider_node_chat_opt_in(project_key TEXT NOT NULL,member_id TEXT NOT NULL,revision INTEGER NOT NULL,PRIMARY KEY(project_key,member_id));');
+ const isEnabled=(r)=>!!r&&db.prepare('SELECT 1 FROM provider_node_chat_opt_in WHERE project_key=? AND member_id=? AND revision=?').get(r.project_key,r.member_id,r.revision)!==undefined;
  const labelFor=id=>db.prepare('SELECT label FROM provider_node_pilot_labels WHERE node_id=?').get(id)?.label;
  const labelSnapshot=state=>({...state,editable:true,nodes:state.nodes.map(n=>({...n,label:labelFor(n.id)??n.label}))});
  const read=db.prepare('SELECT * FROM provider_node_pilot_bindings WHERE project_key=? AND member_id=?');
@@ -27,10 +29,11 @@ export function openProviderNodeSelection(file,{directory,members,registry,activ
  function view(row,s,g){
   if(!row)return {revision:0,nodeId:null,state:'unselected'};
   const matches=row.generation===g&&row.project_id===s.projectId&&row.chat_id===s.chatId;
-  return {revision:row.revision,nodeId:matches?row.node_id:null,...(matches?{nodeLabel:labelFor(row.node_id)??null}:{}),state:matches?'pilot_bound':'stale',...(matches?{verifiedAt:row.verified_at}:{})};
+  return {revision:row.revision,nodeId:matches?row.node_id:null,...(matches?{nodeLabel:labelFor(row.node_id)??null}:{}),state:matches?'pilot_bound':'stale',...(matches?{verifiedAt:row.verified_at,workChatEnabled:allowWorkChat&&isEnabled(row)}:{})};
  }
  return {
   labelSnapshot,
+  workChatEnabled(s){if(!allowWorkChat||s.projectKey!==LAB)return false;const r=read.get(s.projectKey,s.memberId);return r?.generation===s.generation&&r.project_id===s.projectId&&r.chat_id===s.conversationId&&isEnabled(r);},
   pin(p,id,g){
    const s=current(p,id,g), row=read.get(p,id);
    if(!row||row.generation!==g||row.project_id!==s.projectId||row.chat_id!==s.chatId)return null;
@@ -49,11 +52,11 @@ export function openProviderNodeSelection(file,{directory,members,registry,activ
    current(p,memberId,g);
    const {nodes}=labelSnapshot(await directory.snapshot());
    const s=current(p,memberId,g);
-   return {projectKey:p,memberId,generation:g,dispatchEnabled:false,idle:s.idle,selected:view(read.get(p,memberId),s,g),
+   return {projectKey:p,memberId,generation:g,dispatchEnabled:false,workChatConfigurable:allowWorkChat,idle:s.idle,selected:view(read.get(p,memberId),s,g),
     nodes:nodes.map(({id,label,state})=>({id,label,state,selectable:s.idle&&state==='verified'}))};
   },
-  async save(p,{memberId,expectedGeneration:g,nodeId,expectedRevision},canWrite){
-   if(!key(nodeId)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error('invalid_provider_node_selection');
+  async save(p,{memberId,expectedGeneration:g,nodeId,expectedRevision,workChatEnabled=false},canWrite){
+   if(typeof workChatEnabled!=='boolean'||workChatEnabled&&!allowWorkChat||!key(nodeId)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error('invalid_provider_node_selection');
    const s=current(p,memberId,g);
    if(!s.idle)throw Error('provider_node_employee_busy');
    if((read.get(p,memberId)?.revision??0)!==expectedRevision)throw Error('provider_node_revision_changed');
@@ -66,6 +69,8 @@ export function openProviderNodeSelection(file,{directory,members,registry,activ
     if((read.get(p,memberId)?.revision??0)!==expectedRevision)throw Error('provider_node_revision_changed');
     db.prepare('INSERT INTO provider_node_pilot_bindings VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(project_key,member_id) DO UPDATE SET generation=excluded.generation,project_id=excluded.project_id,chat_id=excluded.chat_id,node_id=excluded.node_id,revision=excluded.revision,verified_at=excluded.verified_at')
      .run(p,memberId,g,s.projectId,s.chatId,nodeId,expectedRevision+1,now());
+    if(workChatEnabled)db.prepare('INSERT INTO provider_node_chat_opt_in VALUES (?,?,?) ON CONFLICT(project_key,member_id) DO UPDATE SET revision=excluded.revision').run(p,memberId,expectedRevision+1);
+    else db.prepare('DELETE FROM provider_node_chat_opt_in WHERE project_key=? AND member_id=?').run(p,memberId);
     const selected=view(read.get(p,memberId),after,g);
     db.exec('COMMIT');
     return {projectKey:p,memberId,generation:g,selected,dispatchEnabled:false};

@@ -281,9 +281,10 @@ const title=node('p','正在核验会话名称…','employee-binding-health-note
   title.dataset.liveEmployeeTitle='true';title.dataset.memberId=m.id;title.dataset.generation=String(m.generation);
     health.append(liveBindingNode(m,'badge'),liveBindingNode(m,'detail'),title);section.append(health);
   if(projectKey==='ai-team-lab'){
-   const provider=node('div'),label=node('label','试点 Provider 节点'),select=node('select'),apply=node('button','保存试点绑定'),out=node('p');
+   const provider=node('div'),label=node('label','Provider 节点'),select=node('select'),apply=node('button','保存节点'),out=node('p'), consent=node('label'), enable=node('input');
    select.setAttribute('aria-label','试点 Provider 节点');apply.type='button';apply.disabled=true;provider.hidden=true;
-   out.setAttribute('role','status');label.append(select);provider.append(label,apply,out);section.append(provider);
+   enable.type='checkbox';enable.setAttribute('aria-label','用所选节点处理此员工的文字工作聊天');consent.append(enable,document.createTextNode('用所选节点处理此员工的文字工作聊天'));consent.hidden=true;
+   out.setAttribute('role','status');label.append(select);provider.append(label,consent,apply,out);section.append(provider);
    const active=()=>provider.isConnected&&boardProject===projectKey&&$('#employeeDetail').dataset.memberId===m.id;
    const args={memberId:m.id,expectedGeneration:m.generation};
    let revision=0,loaded=null;
@@ -291,19 +292,19 @@ const title=node('p','正在核验会话名称…','employee-binding-health-note
    select.onchange=ready;
    const paint=data=>{
     if(!active())return;
-    loaded=data;revision=data.selected.revision;provider.hidden=false;
+    loaded=data;revision=data.selected.revision;provider.hidden=false;consent.hidden=!data.workChatConfigurable;enable.checked=data.selected.workChatEnabled===true;
     select.replaceChildren(new Option('请选择节点',''),...data.nodes.map(n=>{
      const o=new Option(n.label+(n.selectable?'':' · 未就绪或员工忙碌'),n.id);o.disabled=!n.selectable;return o;
     }));
     select.value=data.selected.nodeId??'';
-    out.textContent=data.selected.state==='pilot_bound'?'试点绑定：'+(data.nodes.find(n=>n.id===data.selected.nodeId)?.label??data.selected.nodeLabel??data.selected.nodeId)+'。不会改变正式派发。':'仅 Lab 使用，不会发送任务或迁移会话。';
+    out.textContent=data.selected.state==='pilot_bound'?'已绑定：'+(data.nodes.find(n=>n.id===data.selected.nodeId)?.label??data.selected.nodeLabel??data.selected.nodeId)+(data.selected.workChatEnabled?'。仅此员工的文字工作聊天使用该节点；节点不可用时不会切换。':'。工作聊天仍使用默认连接。'):'仅 Lab 使用，不会发送任务或迁移会话。';
     ready();
    };
    apply.onclick=async()=>{
     if(!active()||apply.disabled)return;
     apply.disabled=true;select.disabled=true;out.textContent='正在核对所选节点与会话…';
     try{
-     const r=await api('saveEmployeeProviderNode',{...args,nodeId:select.value,expectedRevision:revision});
+     const r=await api('saveEmployeeProviderNode',{...args,nodeId:select.value,expectedRevision:revision,...(loaded?.workChatConfigurable?{workChatEnabled:enable.checked}:{})});
      if(active())paint({...loaded,selected:r.selected});
     }catch{if(active())out.textContent='未保存：节点、员工状态或会话可能已变化。重新打开详情再核对。';}
     finally{if(active()){select.disabled=false;ready();}}
