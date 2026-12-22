@@ -5,8 +5,13 @@ import {randomUUID} from 'node:crypto';
 export function openTeamCreationStore(file){
  const db=new DatabaseSync(file);
  db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS team_chat_creations(request_id TEXT PRIMARY KEY,project_key TEXT NOT NULL,member_id TEXT NOT NULL,generation INTEGER NOT NULL,account_id TEXT NOT NULL,project_id TEXT NOT NULL,payload_digest TEXT NOT NULL,state TEXT NOT NULL,job_id TEXT,conversation_id TEXT,updated_at INTEGER NOT NULL,UNIQUE(project_key,member_id,generation));");
+ db.exec('CREATE TABLE IF NOT EXISTS team_chat_creation_retry_history AS SELECT * FROM team_chat_creations WHERE 0');
+ db.exec('CREATE UNIQUE INDEX IF NOT EXISTS team_chat_creation_retry_id ON team_chat_creation_retry_history(request_id)');
+ db.exec('CREATE TABLE IF NOT EXISTS team_chat_creation_instant_receipts(request_id TEXT PRIMARY KEY,actual_model TEXT)');
+ const instantReceipt=id=>db.prepare('SELECT actual_model FROM team_chat_creation_instant_receipts WHERE request_id=?').get(id);
+ const addModel=(row)=>{const x=instantReceipt(row.request_id);return x?{...row,verifiedInstant:true,actualModel:x.actual_model}:row;};
  const valid=v=>typeof v==='string'&&v.trim().length>0&&v.length<=256;
- const get=(p,id)=>{const row=db.prepare('SELECT * FROM team_chat_creations WHERE project_key=? AND request_id=?').get(p,id);if(!row)throw Error('creation_not_found');return row;};
+ const get=(p,id)=>{const row=db.prepare('SELECT * FROM team_chat_creations WHERE project_key=? AND request_id=?').get(p,id);if(!row)throw Error('creation_not_found');return addModel(row);};
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const result=fn();db.exec('COMMIT');return result;}catch(error){db.exec('ROLLBACK');throw error;}};
  return {
   reserve({projectKey,memberId,generation,accountId,projectId,payloadDigest}){
@@ -22,11 +27,19 @@ export function openTeamCreationStore(file){
    });
   },
   get,
-  transition(projectKey,id,{expectedState,state,jobId,conversationId,verified=false}){
+  archiveUnsubmitted(p,id){
+   return tx(()=>{
+    const r=get(p,id);if(r.state!=='not_submitted'||r.conversation_id)throw Error('creation_retry_not_eligible');
+    db.prepare('INSERT INTO team_chat_creation_retry_history SELECT * FROM team_chat_creations WHERE project_key=? AND request_id=?').run(p,id);
+    db.prepare('DELETE FROM team_chat_creations WHERE project_key=? AND request_id=?').run(p,id);
+    return r;
+   });
+  },
+  transition(projectKey,id,{expectedState,state,jobId,conversationId,model,verified=false}){
    return tx(()=>{
     const row=get(projectKey,id);
     if(row.state!==expectedState)throw Error('stale_creation');
-    const allowed={reserved:['submitting','cancelled'],submitting:['acknowledged','uncertain'],acknowledged:['complete','uncertain'],uncertain:['acknowledged','complete']};
+    const allowed={reserved:['submitting','cancelled'],submitting:['acknowledged','uncertain','not_submitted'],acknowledged:['complete','uncertain'],uncertain:['acknowledged','complete','not_submitted']};
     if(!allowed[row.state]?.includes(state))throw Error('invalid_creation_transition');
     if(state!=='uncertain'&&verified!==true)throw Error('creation_verification_required');
     if(jobId!==undefined&&(!valid(jobId)||row.job_id&&row.job_id!==jobId))throw Error('creation_job_conflict');
@@ -34,10 +47,12 @@ export function openTeamCreationStore(file){
     if(['acknowledged','complete'].includes(state)&&!valid(nextJob))throw Error('creation_job_required');
     if(state==='complete'?!valid(conversationId):conversationId!==undefined)throw Error('creation_conversation_invalid');
     db.prepare('UPDATE team_chat_creations SET state=?,job_id=?,conversation_id=?,updated_at=? WHERE project_key=? AND request_id=?').run(state,nextJob,state==='complete'?conversationId:null,Date.now(),projectKey,id);
+    if(state==='complete'&&model?.verified===true&&model.requestedMode==='instant'&&model.selectedMode==='instant')
+     db.prepare('INSERT OR IGNORE INTO team_chat_creation_instant_receipts VALUES (?,?)').run(id,/^[a-z0-9_.-]{1,70}$/i.test(model.actualModelSlug??'')?model.actualModelSlug:null);
     return get(projectKey,id);
    });
   },
-  list(projectKey){return db.prepare("SELECT * FROM team_chat_creations WHERE project_key=? AND state!='cancelled' ORDER BY updated_at,request_id").all(projectKey);},
+  list(projectKey){return db.prepare("SELECT * FROM team_chat_creations WHERE project_key=? AND state!='cancelled' ORDER BY updated_at,request_id").all(projectKey).map(addModel);},
   pending(projectKey){return db.prepare("SELECT * FROM team_chat_creations WHERE project_key=? AND state IN ('reserved','submitting','uncertain','acknowledged') ORDER BY updated_at,request_id").all(projectKey);},
   close(){db.close();}
  };

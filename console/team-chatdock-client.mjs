@@ -107,12 +107,12 @@ export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fet
   ...(pairs.size?{
    createEnrollmentConversation:({accountId,projectId,requestId,text})=>{
     scoped(accountId,projectId,requestId,text);
-    return read('conversations',{accountId},{accountId,projectId,requestId,text,modelMode:'instant',modelFamily:'gpt-6.2-sol'});
+    return read('conversations',{accountId},{accountId,projectId,requestId,text,modelMode:'instant'});
    },
    postEnrollmentMessage:({accountId,projectId,conversationId,requestId,text})=>{
     scoped(accountId,projectId,requestId,text);
     if(!uuid(conversationId))throw Error('chatdock_enrollment_scope_mismatch');
-    return read('conversations/'+segment(conversationId)+'/messages',{accountId},{projectId,requestId,text,modelMode:'instant',modelFamily:'gpt-6.2-sol'});
+    return read('conversations/'+segment(conversationId)+'/messages',{accountId},{projectId,requestId,text,modelMode:'instant'});
    }
   }:{}),
   ...(reviewPairs.size?{postPlanReviewMessage:({accountId,projectId,conversationId,requestId,text})=>{
@@ -136,7 +136,7 @@ export function createChatDockClient({baseUrl='http://127.0.0.1:38473',token,fet
   ...(ownerChatPairs.size?{postOwnerWorkChat:({accountId,projectId,conversationId,requestId,text})=>{
    if(!ownerChatPairs.has(accountId+'|'+projectId)||!uuid(conversationId)||!uuid(requestId)||
     typeof text!=='string'||!text.trim()||text.length>22000)throw Error('owner_chat_scope_mismatch');
-   return read('conversations/'+segment(conversationId)+'/messages',{accountId},{projectId,requestId,text,modelMode:'instant',modelFamily:'gpt-6.2-sol'});
+   return read('conversations/'+segment(conversationId)+'/messages',{accountId},{projectId,requestId,text,modelMode:'instant'});
   }}:{}),
   ...(attachmentTargets.size?{postOwnerWorkChatAttachments:({accountId,projectId,conversationId,requestId,text,attachments})=>{
    if(!attachmentTargets.has(accountId+'|'+projectId+'|'+conversationId)||!uuid(requestId)||

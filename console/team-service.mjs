@@ -14,8 +14,9 @@ import {createValidationArchive,isArchivedValidationAction} from './team-validat
 import {createOwnerWorkChat,openOwnerWorkChat} from './team-owner-work-chat.mjs';
 import {createTeamProjectDocuments} from './team-project-documents.mjs';
 import {validateProjectSetupInput} from './team-project-setup.mjs';
+import {createChatDockEnrollmentTransport} from './team-chatdock-enrollment-transport.mjs';
 import {createTeamSessionCreation} from './team-session-creation.mjs';
-import {createTeamCreationRecovery} from './team-creation-recovery.mjs';
+import {createTeamCreationRecovery,verifiedCreationNotSubmitted} from './team-creation-recovery.mjs';
 import {createTeamCreationEnrollment} from './team-creation-enrollment.mjs';
 import {openTeamCreationStore} from './team-creation-store.mjs';
 import {openTeamEnrollmentIncidents} from './team-enrollment-incidents.mjs';
@@ -128,12 +129,12 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const chatRegistry=open(openTeamChatRegistry,'chat-registry');
   const nodeDirectory=adapters.providerNodeDirectory;
   const nodeSelection=adapters.providerNodeSelectionEnabled===true&&typeof nodeDirectory?.verifyCandidate==='function'?
-   open(openProviderNodeSelection,'provider-node-pilot-bindings',{directory:nodeDirectory,members,registry:chatRegistry,allowWorkChat:adapters.operatorNodeWorkChat===true,
+   open(openProviderNodeSelection,'provider-node-pilot-bindings',{directory:nodeDirectory,members,registry:chatRegistry,allowWorkChat:adapters.operatorNodeWorkChat===true,allowProject:p=>p==='ai-team-lab'||adapters.operatorNodeWorkChat===true&&!!chatRegistry.userProject(p),
     active:(p,id)=>execution.active(p,id)||dispatches.unsettled(p).some(d=>d.member_id===id)}):null;
   const canUseNodeSelection=async p=>{
-   if(p!=='ai-team-lab'||!nodeSelection)return false;
+   if(!nodeSelection)return false;
    const policy=await adapters.policy(p);
-   return policy?.authorized===true&&policy.paused===true;
+   return policy?.authorized===true&&policy.paused===true&&(p==='ai-team-lab'||adapters.operatorNodeWorkChat===true&&policy.allowManagedProjectStaffing===true&&!!chatRegistry.userProject(p));
   };
   const registerManagedProject=r=>{
    const result=projectTypes.registerProject(r.projectKey,'development');
@@ -273,10 +274,16 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    inspect:r=>r.step==='implement'&&nativeImplementation?nativeImplementation.inspect(r):deliveryAdapter.inspect(r,stores)
   }):null;
   const pilotChat=adapters.nodeChatPilot;
-  const explicitlySelected=s=>adapters.operatorNodeWorkChat===true&&nodeSelection?.workChatEnabled(s)===true;
+  const enrollmentPin=s=>members.enrollmentNode(s.projectKey,s.memberId,s.generation);
+  const routeSelection={pin(p,id,g){
+   const manual=nodeSelection?.pin(p,id,g),enrollment=members.enrollmentNode(p,id,g),m=members.get(p,id);
+   if(!enrollment||manual&&nodeSelection.workChatEnabled({projectKey:p,memberId:id,generation:g,projectId:enrollment.projectId,conversationId:m.session_key}))return manual;
+   return m.generation===g&&m.session_key?{nodeId:enrollment.nodeId,revision:0,projectId:enrollment.projectId,conversationId:m.session_key}:null;
+  }};
+  const explicitlySelected=s=>!!enrollmentPin(s)||adapters.operatorNodeWorkChat===true&&nodeSelection?.workChatEnabled(s)===true;
   const fixtureSelected=s=>s.projectKey==='ai-team-lab'&&s.projectId===pilotChat?.projectId&&s.accountId===pilotChat?.registryAccountId&&pilotChat.conversationIds.includes(s.conversationId);
   const pilotRoute=(pilotChat||adapters.operatorNodeWorkChat===true)&&nodeSelection&&typeof nodeDirectory?.workChatTransport==='function'?
-   createLabProviderWorkChatRoute({selection:nodeSelection,directory:nodeDirectory,leases:open(openProviderNodeLeases,'provider-node-pilot-chat-leases'),operator:adapters.operatorNodeWorkChat===true,allowScope:s=>fixtureSelected(s)||explicitlySelected(s)}):null;
+   createLabProviderWorkChatRoute({selection:routeSelection,directory:nodeDirectory,leases:open(openProviderNodeLeases,'provider-node-pilot-chat-leases'),operator:adapters.operatorNodeWorkChat===true,allowScope:s=>fixtureSelected(s)||explicitlySelected(s)}):null;
   const ownerWorkChat=pilotRoute&&!adapters.ownerWorkChat?createOwnerWorkChat({selectedNodeRoute:pilotRoute,
     scopes:[{projectKey:'ai-team-lab',accountId:pilotChat.registryAccountId,projectId:pilotChat.projectId}],
     store:open(openOwnerWorkChat,'owner-work-chat-node-pilot'),members,chatRegistry,execution,
@@ -284,7 +291,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     allowed:async p=>!closed&&await canUseNodeSelection(p)
    }):adapters.ownerWorkChat?createOwnerWorkChat({...adapters.ownerWorkChat,
    store:open(openOwnerWorkChat,'owner-work-chat'),members,chatRegistry,execution,
-   selectedNodeRoute:pilotRoute,selectNodeForScope:s=>fixtureSelected(s)||explicitlySelected(s),
+   selectedNodeRoute:pilotRoute,selectNodeForScope:s=>fixtureSelected(s)||explicitlySelected(s),registryAccountFor:(p,m,g)=>members.enrollmentNode(p,m,g)?.accountId??null,
    allowAttachments:adapters.ownerWorkChat.allowAttachments,
    allowBoundChat:(p,m)=>!members.signedStage(p,m.id,m.generation-2)||
     onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
@@ -390,13 +397,23 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    isReady:(p,m)=>onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
    record:(p,e)=>recordBehavior(p,{actorKind:'operator',actorId:'operator',source:'console',...e})}):null;
   const planInvitationAllowed=async p=>{const policy=await adapters.policy(p);return !!planInvitations&&policy?.authorized===true&&policy.allowPlanInvitations===true;};
-  const sessionBindingVerifier=typeof adapters.resolveSessionEvidence==='function'?createTeamSessionBindingVerifier({members,resolveEvidence:s=>adapters.resolveSessionEvidence(s,stores)}):null;
+  function nodeEnrollment(p,pin){
+   const t=nodeDirectory?.enrollmentTransport?.(pin.nodeId,pin.projectId,pin);
+   if(!t)throw Error('pinned_enrollment_node_unavailable');
+   return {...t,...createChatDockEnrollmentTransport({client:t.client,scopes:[{projectKey:p,accountId:pin.accountId,projectId:pin.projectId}]})};
+  }
+  async function resolveEnrollmentEvidence(s){
+   const pin=enrollmentPin(s);
+   return pin?nodeEnrollment(s.projectKey,pin).resolveSessionEvidence(s,stores):adapters.resolveSessionEvidence(s,stores);
+  }
+  const sessionBindingVerifier=typeof adapters.resolveSessionEvidence==='function'?createTeamSessionBindingVerifier({members,resolveEvidence:resolveEnrollmentEvidence}):null;
   const observeEmployee=createEmployeeBehaviorObserver(recordBehavior);
   const onboardingTransport=adapters.employeeOnboardingTransport;
   const employeeInitialization=onboardingTransport&&sessionBindingVerifier?createTeamEmployeeInitialization({
    members,execution,receipts:onboardingReceipts,verifyBinding:sessionBindingVerifier,transport:{
-    send:s=>onboardingTransport.send(s,stores),inspect:s=>onboardingTransport.inspect(s,stores),
-    ...(typeof onboardingTransport.recoverUnsubmitted==='function'?{recoverUnsubmitted:s=>onboardingTransport.recoverUnsubmitted(s,stores)}:{})
+    send:s=>{const pin=enrollmentPin(s);return (pin?nodeEnrollment(s.projectKey,pin).employeeOnboardingTransport:onboardingTransport).send(s,stores);},
+    inspect:s=>{const pin=enrollmentPin(s);return (pin?nodeEnrollment(s.projectKey,pin).employeeOnboardingTransport:onboardingTransport).inspect(s,stores);},
+    ...(typeof onboardingTransport.recoverUnsubmitted==='function'?{recoverUnsubmitted:s=>enrollmentPin(s)?false:onboardingTransport.recoverUnsubmitted(s,stores)}:{})
    },
    createPacket:async scope=>{
     const principal=Object.freeze({});
@@ -580,7 +597,17 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    authorizeScope:async(p,row)=>await authorizeCreationScope(p,row)&&
     (await adapters.policy(p))?.allowEmployeeChatCreation===true
   }):null;
-  const creationSummary=r=>({requestId:r.request_id,memberId:r.member_id,generation:r.generation,state:r.state,updatedAt:r.updated_at});
+  function creationOperations(p,row){
+   const pin=members.enrollmentNode(p,row.member_id,row.generation);
+   if(!pin)return {recover:creationRecovery,enroll:creationEnrollment,start:creationStart,client:creationClient,accountId:row.account_id};
+   if(pin.projectId!==row.project_id||row.account_id&&pin.accountId!==row.account_id)throw Error('pinned_enrollment_scope_changed');
+   const kit=nodeEnrollment(p,pin),authorizeScope=async(project,row)=>await authorizeCreationScope(project,row)&&row.account_id===pin.accountId&&row.project_id===pin.projectId&&(await adapters.policy(project))?.allowEmployeeChatCreation===true;
+   return {accountId:pin.accountId,client:kit.client,
+    recover:createTeamCreationRecovery({store:chatCreations,client:kit.client,authorizeScope}),
+    enroll:createTeamCreationEnrollment({store:chatCreations,members,client:kit.client,enrollment:chatEnrollment,authorizeProject:authorizeCreationProject}),
+    start:createTeamSessionCreation({store:chatCreations,members,creator:kit.employeeChatCreator,inspection:kit.client,authorizeScope})};
+  }
+  const creationSummary=r=>({requestId:r.request_id,memberId:r.member_id,generation:r.generation,state:r.state,updatedAt:r.updated_at,...(r.verifiedInstant?{verifiedInstant:true,actualModel:r.actualModel}:{} )});
   const requireCreation=async(p,id)=>{if(!await authorizeCreationProject(p))throw Error('project_not_authorized');if(typeof id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))throw Error('invalid_creation_request');const row=chatCreations.get(p,id);if(!await authorizeCreationScope(p,row))throw Error('creation_scope_not_authorized');return row;};
   return {
    stores,authorizeCapability,
@@ -767,10 +794,21 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async activateProductRequest(projectKey,id,expectedRevision){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const created=activateApprovedProductRequest({requests:productRequests,tasks,projectKey,requestId:id,expectedRevision});return {activation:'created',taskCount:created.length};},
    async readEmployeeBindingHealth(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
     if(!adapters.employeeBindingHealth)return {projectKey,checkedAt:Date.now(),members:[]};
-    const result=await adapters.employeeBindingHealth(projectKey,stores);ensure();return result;},
+    const result=await adapters.employeeBindingHealth(projectKey,stores);ensure();
+    const routed=await Promise.all(result.members.map(async row=>{
+     const pin=members.enrollmentNode(projectKey,row.memberId,row.generation),m=members.get(projectKey,row.memberId);
+     if(!pin)return row;
+     const proof=await nodeDirectory?.enrollmentBindingHealth?.(pin,m.session_key);
+     ensure();const now=members.get(projectKey,row.memberId);
+     if(now.generation!==row.generation||now.session_key!==m.session_key)return null;
+     const desired=chatRegistry.get(projectKey,m.session_key)?.desired_title??null,observed=proof?.title??null;
+     return {...row,state:proof?.state??'unverified',sessionTitle:{state:desired&&observed?(desired===observed?'confirmed':'differs'):'unverified',desired,observed}};
+    }));return {...result,members:routed.filter(Boolean)};},
    async employeeProviderNodeOptions(p,args){
     ensure();if(!await canUseNodeSelection(p))throw Error('provider_node_scope_denied');
-    ensure();return nodeSelection.options(p,args);
+    ensure();const result=await nodeSelection.options(p,args),pin=members.enrollmentNode(p,args.memberId,args.expectedGeneration);
+    if(result.selected.state==='unselected'&&pin)result.selected={...result.selected,nodeId:pin.nodeId,nodeLabel:nodeDirectory?.nodeLabel?.(pin.nodeId)??pin.nodeId,state:'enrollment_bound',workChatEnabled:true};
+    return {...result,enrollmentNodeId:pin?.nodeId??null};
    },
    async saveEmployeeProviderNode(p,args){
     ensure();if(!await canUseNodeSelection(p))throw Error('provider_node_scope_denied');
@@ -820,11 +858,38 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
      throw Error('employee_chat_creation_disabled');
     const mapping=chatRegistry.listProjects().find(p=>p.project_key===projectKey);
     if(!mapping||typeof policy.employeeChatAccountId!=='string')throw Error('employee_chat_scope_not_configured');
-    return creationSummary(await creationStart({projectKey,memberId,expectedGeneration,accountId:policy.employeeChatAccountId,projectId:mapping.provider_project_id}));
+    const pin=members.enrollmentNode(projectKey,memberId,expectedGeneration+1);
+    const ops=creationOperations(projectKey,{member_id:memberId,generation:expectedGeneration+1,project_id:mapping.provider_project_id,account_id:pin?.accountId??policy.employeeChatAccountId});
+    return creationSummary(await ops.start({projectKey,memberId,expectedGeneration,accountId:ops.accountId,projectId:mapping.provider_project_id}));
+   },
+   async retryUnsubmittedEmployeeChat(projectKey,{requestId,confirm,replacementNodeId=null}){
+    if(confirm!==true)throw Error('creation_retry_confirmation_required');
+    const initial=await requireCreation(projectKey,requestId);
+    const priorPin=members.enrollmentNode(projectKey,initial.member_id,initial.generation),policy=await adapters.policy(projectKey);
+    const first=initial.state==='not_submitted'&&priorPin&&priorPin.accountId!==initial.account_id&&policy.employeeChatAccountId===initial.account_id?
+      {client:creationClient}:creationOperations(projectKey,initial);
+    const prior=initial.state==='not_submitted'?initial:await first.recover(projectKey,requestId);
+    const p=await adapters.policy(projectKey),m=members.get(projectKey,prior.member_id);
+    if(p?.authorized!==true||p.allowEmployeeChatCreation!==true||prior.state!=='not_submitted'||m.generation+1!==prior.generation||m.session_key!==null||
+      !['unbound','replacement_pending'].includes(m.state)||execution.active(projectKey,m.id))throw Error('creation_retry_not_eligible');
+    if(!verifiedCreationNotSubmitted(await first.client.jobByRequest(prior.account_id,requestId),prior))throw Error('creation_retry_not_eligible');
+    const pinned=members.enrollmentNode(projectKey,m.id,prior.generation);
+    if(replacementNodeId!==null){
+     const requested=nodeDirectory?.enrollmentTransport?.(replacementNodeId,prior.project_id,pinned);
+     if(!adapters.operatorNodeWorkChat||!requested)throw Error('pinned_enrollment_node_unavailable');
+     const kit=nodeEnrollment(projectKey,requested.scope);
+     if(!await kit.employeeChatCreator.authorize({project_key:projectKey,account_id:requested.scope.accountId,project_id:prior.project_id}))throw Error('pinned_enrollment_node_unavailable');
+     members.pinPendingEnrollment(projectKey,m.id,m.generation,requested.scope);
+    }
+    ensure();const fresh=await adapters.policy(projectKey),current=members.get(projectKey,m.id);
+    if(fresh?.authorized!==true||fresh.allowEmployeeChatCreation!==true||current.generation!==m.generation||current.session_key!==null||current.state!==m.state)
+     throw Error('creation_retry_not_eligible');
+    chatCreations.archiveUnsubmitted(projectKey,requestId);
+    return this.createEmployeeChat(projectKey,{memberId:m.id,expectedGeneration:m.generation});
    },
    async listEmployeeChatCreations(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return chatCreations.list(projectKey).map(creationSummary);},
-   async reconcileEmployeeChatCreation(projectKey,requestId){await requireCreation(projectKey,requestId);if(!creationRecovery)throw Error('creation_provider_unavailable');return creationSummary(await creationRecovery(projectKey,requestId));},
-   async prepareCreatedEmployeeChat(projectKey,requestId){await requireCreation(projectKey,requestId);if(!creationEnrollment)throw Error('creation_provider_unavailable');return creationEnrollment(projectKey,requestId);},
+   async reconcileEmployeeChatCreation(projectKey,requestId){const row=await requireCreation(projectKey,requestId),ops=creationOperations(projectKey,row);if(!ops.recover)throw Error('creation_provider_unavailable');return creationSummary(await ops.recover(projectKey,requestId));},
+   async prepareCreatedEmployeeChat(projectKey,requestId){const row=await requireCreation(projectKey,requestId),ops=creationOperations(projectKey,row);if(!ops.enroll)throw Error('creation_provider_unavailable');return ops.enroll(projectKey,requestId);},
    async listEmployeeChats(projectKey){ensure();return chatEnrollment.list(projectKey);},
    createBoundDevelopmentTools({identity,verifyBinding,...options}={}){ensure();const transport=createTeamTransportBinding({identity,projectKey:identity?.projectKey,verifyBinding:async s=>await verifyBinding(s)===true&&(!sessionBindingVerifier||await sessionBindingVerifier(s)===true)});const verifyPrincipal=createTeamSessionVerifier({members,resolveIdentity:transport.resolveIdentity});const development=createTeamDevelopmentRuntime({...options,onLocalTool:(s,e)=>recordBehavior(s.projectKey,{actorKind:'employee',actorId:s.memberId,action:'tool.invoke',source:'local',...e}),members,dispatches,workspaces,git,authorizeCapability,verifyPrincipal,resolvePrincipal:transport.resolvePrincipal});const whoami=createTeamSelfAwareness({members,profiles:roleProfiles,skills,grants,tasks,projectTypes,resolveIdentity:transport.resolveIdentity});const onboarding=createTeamOnboarding({whoami,organization,resolveProjectBrief:adapters.resolveProjectBrief});const communication=createTeamCommunicationTools({members,profiles:roleProfiles,organization,mailbox,waits,staffing,enrollmentFollowups:(p,id,g)=>enrollmentIncidents.listAssigned(p,id,g),resolveIdentity:transport.resolveIdentity,authorizeProject:async p=>(await adapters.policy(p))?.authorized===true});const leader=createTeamLeaderTools({members,incidents:(p,lead)=>enrollmentIncidents.listOpen(p,{leadOwnerId:lead}),
      acknowledgeEnrollmentIncident:(p,lead,args)=>enrollmentIncidents.acknowledge(p,lead,args),
@@ -966,7 +1031,16 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     const {session_key,...retired}=members.retire(projectKey,memberId,{expectedGeneration,oldAccessRevoked:revoked});
     return retired;
    },
-   async prepareLostEmployeeChatReplacement(projectKey,{memberId,expectedGeneration,confirm,useDefaultProvider=false}){
+   async lostEmployeeChatNodeOptions(projectKey,{memberId,expectedGeneration}){
+    ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true||policy.allowLostEmployeeChatReplacement!==true||!adapters.operatorNodeWorkChat||typeof nodeDirectory?.enrollmentTransport!=='function')return {configurable:false,nodes:[]};
+    const m=members.get(projectKey,memberId);
+    if(m.generation!==expectedGeneration||!['idle','replacement_pending','unbound'].includes(m.state))return {configurable:false,nodes:[]};
+    const projectId=chatRegistry.listProjects().find(r=>r.project_key===projectKey)?.provider_project_id;
+    const obs=m.session_key&&await canUseNodeSelection(projectKey)?await nodeSelection.options(projectKey,{memberId,expectedGeneration}):{selected:{},nodes:(await nodeDirectory.snapshot()).nodes.map(n=>({...n,selectable:n.state==='verified'}))};
+    const prior=members.enrollmentNode(projectKey,memberId,m.session_key?expectedGeneration:expectedGeneration+1);
+    return {configurable:true,preferredNodeId:obs.selected.nodeId??prior?.nodeId??null,nodes:obs.nodes.map(({id,label,selectable})=>({id,label,selectable:selectable&&(!prior||m.session_key||id===prior.nodeId)&&!!nodeDirectory.enrollmentTransport(id,projectId)}))};
+   },
+   async prepareLostEmployeeChatReplacement(projectKey,{memberId,expectedGeneration,confirm,useDefaultProvider=false,replacementNodeId=null}){
     ensure();
     if(confirm!==true)throw Error('lost_employee_chat_confirmation_required');
     const allowed=async()=>{const p=await adapters.policy(projectKey);ensure();return p?.authorized===true&&p.allowLostEmployeeChatReplacement===true&&p.allowEmployeeChatCreation===true&&p.allowEmployeeInitialization===true?p:null;};
@@ -981,20 +1055,33 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
        grants.list(projectKey).some(g=>g.kind==='session'&&g.subject===memberId+':'+m.generation&&g.capabilities?.length))
       throw Error('employee_chat_replacement_requires_idle');
      const projectId=chatRegistry.listProjects().find(x=>x.project_key===projectKey)?.provider_project_id;
-     const r=chatRegistry.get(projectKey,conversationId),v=chatRegistry.verification(projectKey,conversationId);
-     if(!projectId||r?.member_id!==memberId||r.generation!==m.generation||v?.generation!==m.generation||v.account_id!==policy.employeeChatAccountId)
+     const r=chatRegistry.get(projectKey,conversationId),v=chatRegistry.verification(projectKey,conversationId),prior=members.enrollmentNode(projectKey,memberId,m.generation);
+     if(!projectId||r?.member_id!==memberId||r.generation!==m.generation||v?.generation!==m.generation||v.account_id!==(prior?.accountId??policy.employeeChatAccountId)||prior&&prior.projectId!==projectId)
       throw Error('lost_employee_chat_binding_unverified');
-     const pin=projectKey==='ai-team-lab'?nodeSelection?.pin(projectKey,memberId,m.generation):null;
-     return {projectKey,accountId:v.account_id,projectId,conversationId,nodeId:pin?.nodeId??null,nodeRevision:pin?.revision??null};
+     const pin=(projectKey==='ai-team-lab'||adapters.operatorNodeWorkChat===true)&&nodeSelection?nodeSelection.pin(projectKey,memberId,m.generation):null;
+     return {projectKey,accountId:v.account_id,projectId,conversationId,nodeId:pin?.nodeId??null,nodeRevision:pin?.revision??null,prior};
     };
     const scope=local();
-    if(scope.nodeId&&nodeDirectory?.accountMatches?.(scope.nodeId,scope.accountId)!==true&&useDefaultProvider!==true)throw Error('lost_employee_chat_default_provider_confirmation_required');
-    if(await adapters.verifyMissingEmployeeChat(scope)!==true||scope.nodeId&&await nodeDirectory?.verifyMissingCandidate?.(scope.nodeId,{projectId:scope.projectId,chatId:scope.conversationId})!==true)
+    const canChoose=adapters.operatorNodeWorkChat===true&&typeof nodeDirectory?.enrollmentTransport==='function';
+    if(canChoose&&!replacementNodeId)throw Error('lost_employee_chat_choose_provider_required');
+    if(replacementNodeId&&!canChoose)throw Error('lost_employee_chat_provider_selection_unavailable');
+    let enrollment=null;
+    if(canChoose){
+     const target=nodeDirectory.enrollmentTransport(replacementNodeId,scope.projectId);
+     if(!target)throw Error('pinned_enrollment_node_unavailable');
+     enrollment=target.scope;
+     const kit=nodeEnrollment(projectKey,enrollment);
+     if(!await kit.employeeChatCreator.authorize({project_key:projectKey,account_id:enrollment.accountId,project_id:enrollment.projectId}))throw Error('pinned_enrollment_node_unavailable');
+    }else if((scope.prior||scope.nodeId&&nodeDirectory?.accountMatches?.(scope.nodeId,scope.accountId)!==true)&&useDefaultProvider!==true)
+     throw Error('lost_employee_chat_default_provider_confirmation_required');
+    const proof=async nodeId=>await nodeDirectory?.verifyMissingCandidate?.(nodeId,{projectId:scope.projectId,chatId:scope.conversationId})===true;
+    if((scope.prior?!nodeDirectory?.enrollmentTransport?.(scope.prior.nodeId,scope.projectId,scope.prior)||!await proof(scope.prior.nodeId):await adapters.verifyMissingEmployeeChat(scope)!==true)||
+     scope.nodeId&&scope.nodeId!==scope.prior?.nodeId&&!await proof(scope.nodeId))
      throw Error('lost_employee_chat_not_confirmed');
     const fresh=await allowed();
     if(!fresh||fresh.employeeChatAccountId!==policy.employeeChatAccountId||JSON.stringify(local())!==JSON.stringify(scope))throw Error('lost_employee_chat_binding_changed');
-    const pending=members.prepareIdleReplacement(projectKey,memberId,{expectedGeneration,oldAccessRevoked:true});
-    return {memberId:pending.id,generation:pending.generation,state:pending.state,chatCreated:false};
+    const pending=members.prepareIdleReplacement(projectKey,memberId,{expectedGeneration,oldAccessRevoked:true,enrollment});
+    return {memberId:pending.id,generation:pending.generation,state:pending.state,chatCreated:false,...(enrollment?{nodeId:enrollment.nodeId}:{})};
    },
    async prepareEmployeeChatReplacement(projectKey,{memberId,expectedGeneration}){
     ensure();const p=await adapters.policy(projectKey);ensure();
@@ -1022,11 +1109,12 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     const policy=await adapters.policy(projectKey);ensure();
     if(policy?.authorized!==true||policy.requireOnboarding!==true||policy.allowEmployeeInitialization!==true||
      !creationRecovery||!creationEnrollment||!employeeInitialization)throw Error('employee_initialization_disabled');
-    const row=initial.state==='complete'?initial:await creationRecovery(projectKey,requestId);
-    if(row.state!=='complete')return {phase:'creation_pending',requestId,state:row.state,ready:false};
+    const ops=creationOperations(projectKey,initial);
+    const row=initial.state==='complete'?initial:await ops.recover(projectKey,requestId);
+    if(row.state!=='complete')return {phase:row.state==='not_submitted'?'creation_not_submitted':'creation_pending',requestId,state:row.state,ready:false};
     const m=members.get(projectKey,row.member_id);
     if(m.session_key!==row.conversation_id||m.generation!==row.generation){
-     const candidate=await creationEnrollment(projectKey,requestId);
+     const candidate=await ops.enroll(projectKey,requestId);
      ensure();
      if(candidate.chatId!==row.conversation_id||candidate.memberId!==row.member_id||candidate.generation!==row.generation)
       throw Error('employee_chat_registration_unverified');
@@ -1185,7 +1273,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
       const phase=m.state==='replacement_pending'?'awaiting_initialization':onboardingReceipts.ready(projectKey,m.id,m.generation,roleProfiles.get(projectKey,m.role)?.revision??0)?'ready':'initialization_pending';
       if(phase==='ready'&&Date.now()-row.staged_at>86400000)return [];
       return [{memberId:m.id,state:phase,expectedGeneration:row.source_generation+1,targetGeneration:row.source_generation+2,targetChatId:row.target_chat}];
-     }),chatRecoveryCards:currentMembers.map(m=>makeChatRecovery(projectKey,m)).filter(Boolean),archiveSummary,openclawExecutionWatchEnabled:!!observer,lostEmployeeChatReplacementEnabled:policy.authorized===true&&policy.allowLostEmployeeChatReplacement===true&&!!creationStart&&!!employeeInitialization,employeePersonaEnabled:process.env.OPENCLAW_EMPLOYEE_PERSONA_V1==='1',employeeEnrollmentAvailable:!!creationStart&&!!employeeInitialization&&policy.authorized===true&&policy.allowEmployeeChatCreation===true&&policy.allowEmployeeInitialization===true,managedStaffingEnabled:policy.allowManagedProjectStaffing===true,ownerWorkChatReady,ownerDmAttachmentReady,projectShortCode:chatRegistry.userProject(projectKey)?.shortCode??null,projectGit:await describeManagedGit(projectKey),chatProvision:((r)=>r?{name:r.name,state:r.state,code:r.code}:null)(chatRegistry.userProvision(projectKey)),
+     }),chatRecoveryCards:currentMembers.map(m=>makeChatRecovery(projectKey,m)).filter(Boolean),archiveSummary,openclawExecutionWatchEnabled:!!observer,replacementEnrollmentNodes:Object.fromEntries(currentMembers.filter(m=>m.state==='replacement_pending').flatMap(m=>{const pin=members.enrollmentNode(projectKey,m.id,m.generation+1);return pin?[[m.id,nodeDirectory?.nodeLabel?.(pin.nodeId)??pin.nodeId]]:[];})),employeeProviderNodeSelectionAvailable:await canUseNodeSelection(projectKey),lostEmployeeChatReplacementEnabled:policy.authorized===true&&policy.allowLostEmployeeChatReplacement===true&&!!creationStart&&!!employeeInitialization,employeePersonaEnabled:process.env.OPENCLAW_EMPLOYEE_PERSONA_V1==='1',employeeEnrollmentAvailable:!!creationStart&&!!employeeInitialization&&policy.authorized===true&&policy.allowEmployeeChatCreation===true&&policy.allowEmployeeInitialization===true,managedStaffingEnabled:policy.allowManagedProjectStaffing===true,ownerWorkChatReady,ownerDmAttachmentReady,projectShortCode:chatRegistry.userProject(projectKey)?.shortCode??null,projectGit:await describeManagedGit(projectKey),chatProvision:((r)=>r?{name:r.name,state:r.state,code:r.code}:null)(chatRegistry.userProvision(projectKey)),
      automaticChatProject:!!adapters.projectSetup?.alProjects,ownerLeadProposalEnabled:proposalEnabled,ownerLeadPending:proposalEnabled?proposedRows.filter(r=>['submitted','revision_requested'].includes(r.state)).map(r=>({
      id:r.id,revision:r.revision,...ownerLeadProposal.status(projectKey,r.id,r.revision)
     })):[],autonomousDelivery:projectAutonomousDelivery({pipeline:delivery,projectKey,policy,plans:currentPlans,requests:proposedRows}),planExecution:projectPlanExecution({plans:currentPlans,tasks:currentTasks,members:currentMembers,dispatches:currentDispatches,

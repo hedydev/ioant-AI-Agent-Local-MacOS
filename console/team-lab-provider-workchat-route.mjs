@@ -2,7 +2,7 @@
 export function createLabProviderWorkChatRoute({selection,directory,leases,operator=false,allowScope=()=>true}){
  const same=(a,b)=>a&&b&&a.nodeId===b.nodeId&&a.revision===b.revision&&a.projectId===b.projectId&&a.conversationId===b.conversationId;
  function chosen(s,write=false){
-  if(s.projectKey!=='ai-team-lab'||!allowScope(s))return null;
+  if((!operator&&s.projectKey!=='ai-team-lab')||!allowScope(s))return null;
   const pin=selection.pin(s.projectKey,s.memberId,s.generation);
   if(!pin||pin.projectId!==s.projectId||pin.conversationId!==s.conversationId)return null;
   const t=directory.workChatTransport(pin.nodeId,pin.projectId,pin.conversationId,write,operator);

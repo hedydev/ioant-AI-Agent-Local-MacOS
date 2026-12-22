@@ -182,3 +182,42 @@ test('confirmed missing employee Chat needs explicit replacement; history surviv
   assert.equal(chatRegistry.get(projectKey,old).generation,1);
  }finally{await service?.close();rmSync(root,{recursive:true,force:true});}
 });
+test('replacement create, restart recovery and strict onboarding use only persisted i7 scope',async()=>{
+ const root=realpathSync(mkdtempSync(join(tmpdir(),'team-selected-lost-chat-'))),p='ai-team-lab',projectId='g-p-'+'b'.repeat(32);
+ const primary='11111111-2222-3333-4444-777777777777',accountId='11111111-2222-3333-4444-999999999999',old='11111111-2222-3333-4444-555555555555',fresh='11111111-2222-3333-4444-666666666666';
+ const scope={nodeId:'i7',accountId,profileId:accountId,projectId};
+ const fail=async()=>{throw Error('primary_must_not_be_used');};let creation,ack,ackText,resultReady=false,offline=false,service;
+ const client={runtime:async()=>({protocolVersion:13,providerApiVersion:'1.1',ready:true,capabilities:{createConversation:true,modelModeSelection:true,modelModes:['instant'],verifiedCompletion:true,persistentRequestIds:true,jobReconciliation:true}}),
+  accounts:async()=>({accounts:[{id:accountId,profileId:accountId,authorized:true,state:'ready'}]}),
+  projects:async(a)=>{assert.equal(a,accountId);return {projects:[{id:projectId}]};},
+  projectConversations:async(a,pid)=>{assert.equal(a,accountId);assert.equal(pid,projectId);return {projectId,cursor:null,conversations:[{id:fresh,projectId}]};},
+  createEnrollmentConversation:async r=>{assert.equal(r.accountId,accountId);assert.equal(r.projectId,projectId);assert.equal(creation,undefined);creation=r.requestId;return {};},
+  postEnrollmentMessage:async r=>{assert.equal(r.accountId,accountId);assert.equal(r.conversationId,fresh);assert.equal(ack,undefined);ack=r.requestId;ackText=r.text.match(/ACK-ONBOARDING [a-f0-9-]{36} [a-f0-9]{64}/)?.[0];return {};},
+  jobByRequest:async(a,r)=>{assert.equal(a,accountId);assert.ok(r===ack||r===creation);return {job:{id:'11111111-2222-3333-4444-888888888888',accountId,requestId:r,projectId,conversationId:fresh,status:r===ack||resultReady?'complete':'streaming',projectVerified:true,submitted:true,completionVerified:r===ack||resultReady,userMessageId:'u',assistantMessageId:'v',assistantText:r===ack?ackText:'READY'}};}};
+ const options={dataRoot:join(root,'data'),workspaceRoot:join(root,'workspace'),providers:new Map(),adapters:{
+  creationClient:{jobByRequest:fail},employeeChatCreator:{authorize:fail,createConversation:fail},
+  verifyMissingEmployeeChat:async s=>s.accountId===primary&&s.conversationId===old,
+  resolveSessionEvidence:fail,employeeOnboardingTransport:{send:fail,inspect:fail},
+  policy:async k=>({authorized:k===p,paused:true,requireOnboarding:true,allowEmployeeChatCreation:true,allowEmployeeInitialization:true,allowLostEmployeeChatReplacement:true,employeeChatAccountId:primary}),
+  providerNodeSelectionEnabled:true,operatorNodeWorkChat:true,
+  providerNodeDirectory:{verifyCandidate:async()=>true, enrollmentTransport:(node,pid,pin)=>!offline&&node==='i7'&&pid===projectId&&(!pin||pin.accountId===accountId&&pin.profileId===accountId)?{scope,client}:null},
+  resolveSession:fail,resolveRepository:fail,resolveBase:fail,acquireLeases:fail,verifyLeases:fail,buildContext:fail,health:async()=>[],verifyTaskEvidence:fail,withSettlementLock:fail,verifyAcceptance:fail,revokeTaskAccess:fail}};
+ try{
+  service=openTeamService(options);await service.registerProjectType(p,'development');await service.registerChatProject(p,{alias:p,providerProjectId:projectId,projectName:'Fixture'});
+  const m=await service.createMember(p,{name:'Synthetic developer',role:'developer'}),memberId=m.id;
+  service.stores.chatRegistry.registerChat({projectKey:p,memberId,memberLabel:'developer',generation:1,url:'https://chatgpt.com/g/'+projectId+'/c/'+old,createdAt:Date.now()});
+  service.stores.chatRegistry.recordVerification(p,old,{accountId:primary,generation:1,verifiedAt:Date.now()});
+  service.stores.members.bind(p,memberId,{sessionKey:old,expectedGeneration:0});
+  const args={memberId,expectedGeneration:1,confirm:true};
+  await assert.rejects(service.prepareLostEmployeeChatReplacement(p,args),/choose_provider_required/);
+  await assert.rejects(service.prepareLostEmployeeChatReplacement(p,{...args,replacementNodeId:'offline'}),/pinned_enrollment_node_unavailable/);
+  const pending=await service.prepareLostEmployeeChatReplacement(p,{...args,replacementNodeId:'i7'});assert.equal(pending.nodeId,'i7');assert.equal(creation,undefined);
+  const started=await service.createEmployeeChat(p,{memberId,expectedGeneration:2});assert.equal(started.requestId,creation);assert.notEqual(started.state,'complete');
+  await service.close();service=openTeamService(options);assert.deepEqual({...service.stores.members.enrollmentNode(p,memberId,3)},scope);
+  offline=true;await assert.rejects(service.reconcileEmployeeChatCreation(p,creation),/pinned_enrollment_node_unavailable/);
+  offline=false;resultReady=true;assert.equal((await service.reconcileEmployeeChatCreation(p,creation)).state,'complete');
+  assert.equal((await service.advanceEmployeeChatEnrollment(p,creation)).ready,true);
+  assert.ok(ack&&ack!==creation);assert.equal(service.stores.members.get(p,memberId).session_key,fresh);assert.equal(service.stores.chatRegistry.verification(p,fresh).account_id,accountId);
+  assert.equal(service.stores.chatRegistry.verification(p,old).account_id,primary);
+ }finally{await service?.close();rmSync(root,{recursive:true,force:true});}
+});

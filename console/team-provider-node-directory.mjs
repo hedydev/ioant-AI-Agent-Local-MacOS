@@ -39,10 +39,12 @@ export function validateNodeCatalog(data){
  return {nodes,bindings};
 }
 
-export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWriteConversations=[],operatorWorkChatProjectId=null,now=Date.now}){
+export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWriteConversations=[],operatorWorkChatProjectId=null,isManagedWorkChatProject=()=>false,now=Date.now}){
  const {nodes,bindings}=validateNodeCatalog(catalog);
  const clients=new Map(),tokens=new Set();
  const writeTargets=new Set(pilotWriteConversations);
+ if(typeof isManagedWorkChatProject!=='function')throw Error('invalid_managed_work_chat_scope');
+ const allowedWorkProject=p=>project(p)&&(operatorWorkChatProjectId===p||isManagedWorkChatProject(p)===true);
  if(operatorWorkChatProjectId!==null&&!project(operatorWorkChatProjectId))throw Error('invalid_operator_work_chat_project');
  if(!Array.isArray(pilotWriteConversations)||writeTargets.size!==pilotWriteConversations.length||writeTargets.size>8||![...writeTargets].every(uuid))throw Error('invalid_pilot_write_conversations');
  for(const n of nodes.values()){
@@ -138,6 +140,26 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWr
   const proof=await readProjectChatMembership(clients.get(nodeId),{accountId:n.accountId,projectId,chatIds:[chatId]},4);
   return proof.known===true&&proof.found.has(chatId);
  }
+ async function verifySwitchCandidate(targetId,s,previousId){
+  const source=previousId?[nodes.get(previousId)]:[...nodes.values()].filter(n=>n.accountId===s.accountId);
+  if(source.length!==1||!source[0])return false;
+  for(const nodeId of new Set([source[0].id,targetId])){
+   if(await verifyCandidate(nodeId,s)!==true)return false;
+   const n=nodes.get(nodeId),client=clients.get(nodeId);
+   try{
+    const a=await client.activeJob(n.accountId,s.chatId);
+    if(a?.job!==null||a.uncertainJob||a.sendAdmission?.state!=='eligible'||a.runtime?.known!==true||a.runtime?.active!==false||
+       a.runtime?.matchesConversation!==true||a.runtime?.conversationId!==s.chatId)return false;
+   }catch{return false;}
+  }
+  return true;
+ }
+ async function enrollmentBindingHealth(pin,chatId){
+  const n=nodes.get(pin?.nodeId),client=clients.get(pin?.nodeId);
+  if(!n||n.accountId!==pin.accountId||n.profileId!==pin.profileId||!project(pin.projectId)||!uuid(chatId))return {state:'unverified'};
+  const proof=await readProjectChatMembership(client,{accountId:pin.accountId,projectId:pin.projectId,chatIds:[chatId]});
+  return proof.found.has(chatId)?{state:'verified',title:proof.titles?.get(chatId)??null}:proof.known?{state:'missing'}:{state:'unverified'};
+ }
  async function verifyMissingCandidate(nodeId,{projectId,chatId}){
   const n=nodes.get(nodeId),client=clients.get(nodeId);
   if(!n||!project(projectId)||!uuid(chatId))return false;
@@ -148,9 +170,17 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWr
    return active?.job===null&&!active.uncertainJob&&active.runtime?.active!==true;
   }catch{return false;}
  }
+ function enrollmentTransport(nodeId,projectId,pinned=null){
+  const n=nodes.get(nodeId);if(!n||!allowedWorkProject(projectId))return null;
+  const scope={nodeId,projectId,accountId:n.accountId,profileId:n.profileId};
+  if(pinned&&Object.keys(scope).some(k=>scope[k]!==pinned[k]))return null;
+  const client=createChatDockClient({baseUrl:'http://127.0.0.1:'+n.port,token:readToken(n.tokenFile),fetchImpl,timeoutMs:30000,
+   enrollmentWriteScopes:[{accountId:n.accountId,projectId}]});
+  return {scope,client};
+ }
  function workChatTransport(nodeId,projectId,conversationId,write=false,operator=false){
   const n=nodes.get(nodeId);
-  if(!n||!project(projectId)||!uuid(conversationId)||!writeTargets.has(conversationId)&&!(operator===true&&operatorWorkChatProjectId===projectId))return null;
+  if(!n||!project(projectId)||!uuid(conversationId)||!writeTargets.has(conversationId)&&!(operator===true&&allowedWorkProject(projectId)))return null;
   const c=createChatDockClient({baseUrl:'http://127.0.0.1:'+n.port,token:readToken(n.tokenFile),fetchImpl,timeoutMs:20000,
    ...(write?{ownerWorkChatWriteScopes:[{accountId:n.accountId,projectId}]}:{})});
   return {accountId:n.accountId,profileId:n.profileId,client:{
@@ -162,5 +192,5 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWr
    }}:{})
   }};
  }
- return Object.freeze({snapshot,projectBindings,resolveVerifiedBinding,verifyCandidate,verifyMissingCandidate,accountMatches:(nodeId,accountId)=>nodes.get(nodeId)?.accountId===accountId,workChatTransport});
+ return Object.freeze({snapshot,projectBindings,resolveVerifiedBinding,verifyCandidate,verifyMissingCandidate,verifySwitchCandidate,enrollmentTransport,enrollmentBindingHealth,nodeLabel:id=>nodes.get(id)?.label??null,accountMatches:(nodeId,accountId)=>nodes.get(nodeId)?.accountId===accountId,workChatTransport});
 }

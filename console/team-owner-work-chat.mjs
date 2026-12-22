@@ -56,7 +56,7 @@ export function openOwnerWorkChat(file){
   },close(){db.close();}
  };
 }
-export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,execution,allowed,resolveScope=()=>null,allowBoundChat=()=>true,allowAttachments=async()=>false,selectedNodeRoute=null,selectNodeForScope=null,ownerName='项目负责人'}){
+export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,execution,allowed,resolveScope=()=>null,allowBoundChat=()=>true,allowAttachments=async()=>false,selectedNodeRoute=null,selectNodeForScope=null,registryAccountFor=()=>null,ownerName='项目负责人'}){
  const inflight=new Set();
  const map=new Map(scopes.map(s=>[s.projectKey,Object.freeze({...s})]));
  if((!selectedNodeRoute&&typeof client?.postOwnerWorkChat!=='function')||typeof allowed!=='function'||typeof resolveScope!=='function'||map.size!==scopes.length||
@@ -69,10 +69,10 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
   if(!sc||!key(m)||!Number.isSafeInteger(g)||g<1)throw Error('owner_chat_scope_denied');
   const person=members.get(p,m);
   if(!person||!['idle','working','waiting'].includes(person.state)||person.generation!==g||!uuid(person.session_key)||allowBoundChat(p,person)!==true)throw Error('owner_chat_binding_changed');
-  const id=person.session_key,chat=chatRegistry.get(p,id),v=chatRegistry.verification(p,id);
-  if(!chat||chat.member_id!==m||chat.generation!==g||v?.account_id!==sc.accountId||v.generation!==g||
+  const id=person.session_key,chat=chatRegistry.get(p,id),v=chatRegistry.verification(p,id),accountId=registryAccountFor(p,m,g)??sc.accountId;
+  if(!chat||chat.member_id!==m||chat.generation!==g||v?.account_id!==accountId||v.generation!==g||
    chatRegistry.listProjects().find(r=>r.project_key===p)?.provider_project_id!==sc.projectId)throw Error('owner_chat_binding_unverified');
-  return {...sc,memberId:m,generation:g,conversationId:id,memberName:person.name,role:person.role};
+  return {...sc,accountId,memberId:m,generation:g,conversationId:id,memberName:person.name,role:person.role};
  };
  const route=(s,r,delivery)=>({accountId:delivery?.accountId??s.accountId,projectId:s.projectId,conversationId:s.conversationId,requestId:r.request});
  const authorize=async(p,action)=>{if(!scopeFor(p)||await allowed(p,action)!==true)throw Error('owner_chat_scope_denied');};

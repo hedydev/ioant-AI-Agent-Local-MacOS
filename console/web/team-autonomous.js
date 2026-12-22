@@ -281,31 +281,45 @@ const title=node('p','正在核验会话名称…','employee-binding-health-note
   title.dataset.liveEmployeeTitle='true';title.dataset.memberId=m.id;title.dataset.generation=String(m.generation);
     health.append(liveBindingNode(m,'badge'),liveBindingNode(m,'detail'),title);section.append(health);
    if(board?.lostEmployeeChatReplacementEnabled&&m.state==='idle'&&!m.task_id){
-    const replacement=node('div',undefined,'employee-chat-replacement'),begin=node('button','重新绑定'),confirm=node('button','确认解除失联绑定'),cancel=node('button','取消'),message=node('p'),providerChoice=node('label'),useDefault=node('input');
-    let priorNode='';
+    const replacement=node('div',undefined,'employee-chat-replacement'),begin=node('button','重新绑定'),confirm=node('button','确认解除失联绑定'),cancel=node('button','取消'),message=node('p'),providerChoice=node('label'),useDefault=node('input'),pickLabel=node('label','新会话 Provider 节点'),nodePicker=node('select');
+    let priorNode='',nodeOptions=null;
     replacement.dataset.liveEmployeeRebind='true';replacement.dataset.memberId=m.id;replacement.dataset.generation=String(m.generation);
-    replacement.hidden=true;confirm.hidden=cancel.hidden=message.hidden=providerChoice.hidden=true;
-    begin.type=confirm.type=cancel.type='button';message.setAttribute('role','status');useDefault.type='checkbox';useDefault.setAttribute('aria-label','允许用项目默认入职连接创建替代会话');providerChoice.append(useDefault,document.createTextNode('允许用项目默认入职连接创建替代会话（保留原节点的历史配置）'));replacement.append(begin,message,providerChoice,cancel,confirm);section.append(replacement);
-    if(projectKey==='ai-team-lab')void api('employeeProviderNodeOptions',{memberId:m.id,expectedGeneration:m.generation}).then(v=>{
+    replacement.hidden=true;confirm.hidden=cancel.hidden=message.hidden=providerChoice.hidden=pickLabel.hidden=true;
+    begin.type=confirm.type=cancel.type='button';message.setAttribute('role','status');useDefault.type='checkbox';useDefault.setAttribute('aria-label','允许用项目默认入职连接创建替代会话');providerChoice.append(useDefault,document.createTextNode('允许用项目默认入职连接创建替代会话（保留原节点的历史配置）'));nodePicker.setAttribute('aria-label','新会话 Provider 节点');pickLabel.append(nodePicker);replacement.append(begin,message,pickLabel,providerChoice,cancel,confirm);section.append(replacement);
+    if(board?.employeeProviderNodeSelectionAvailable||projectKey==='ai-team-lab')void api('employeeProviderNodeOptions',{memberId:m.id,expectedGeneration:m.generation}).then(v=>{
      if(current()&&v.selected?.state==='pilot_bound')priorNode=v.nodes.find(n=>n.id===v.selected.nodeId)?.label??v.selected.nodeLabel??v.selected.nodeId;
     }).catch(()=>{});
-    cancel.onclick=()=>{confirm.hidden=cancel.hidden=message.hidden=providerChoice.hidden=true;useDefault.checked=false;begin.hidden=false;};
-    begin.onclick=()=>{
-     if(!current()||busy||replacement.hidden)return;
-     begin.hidden=true;confirm.hidden=cancel.hidden=message.hidden=false;providerChoice.hidden=!priorNode;
-     message.textContent=(priorNode?'原工作聊天节点：'+priorNode+'。':'')+'先解除已失联的旧绑定，任务与历史保留。不创建会话；下一步可单独确认用项目配置的入职 Provider 创建新会话。新的工作聊天节点需重新选择。';
+    cancel.onclick=()=>{confirm.hidden=cancel.hidden=message.hidden=providerChoice.hidden=pickLabel.hidden=true;useDefault.checked=false;begin.hidden=false;};
+    nodePicker.onchange=()=>{confirm.disabled=nodeOptions?.configurable&&!nodePicker.value;};
+    begin.onclick=async()=>{
+     if(!current()||busy||replacement.hidden||begin.disabled)return;
+     begin.disabled=true;message.hidden=false;message.textContent='正在核对可用节点…';
+     try{
+      nodeOptions=await api('lostEmployeeChatNodeOptions',{memberId:m.id,expectedGeneration:m.generation});
+      if(!current())return;
+      begin.hidden=true;confirm.hidden=cancel.hidden=false;
+      pickLabel.hidden=!nodeOptions.configurable;providerChoice.hidden=nodeOptions.configurable||!priorNode;
+      if(nodeOptions.configurable){
+       nodePicker.replaceChildren(new Option('请选择节点',''),...nodeOptions.nodes.map(n=>{const o=new Option(n.label+(n.selectable?'':' · 未就绪'),n.id);o.disabled=!n.selectable;return o;}));
+       const preferred=nodeOptions.nodes.find(n=>n.id===nodeOptions.preferredNodeId);
+       if(preferred){priorNode=preferred.label;if(preferred.selectable)nodePicker.value=preferred.id;}
+       confirm.disabled=!nodePicker.value;
+      }
+      message.textContent=(priorNode?'原工作聊天节点：'+priorNode+'。':'')+'先解除已失联的旧绑定，任务和历史保留。这一步不创建会话；下一步需单独确认。';
+     }catch{if(current())message.textContent='暂时无法核对可用节点，未解除绑定。';}
+     finally{begin.disabled=false;}
     };
     confirm.onclick=async()=>{
      if(!current()||busy||replacement.hidden||confirm.disabled)return;
      confirm.disabled=cancel.disabled=true;
      try{
-      await api('prepareLostEmployeeChatReplacement',{memberId:m.id,expectedGeneration:m.generation,confirm:true,useDefaultProvider:useDefault.checked});
+      await api('prepareLostEmployeeChatReplacement',{memberId:m.id,expectedGeneration:m.generation,confirm:true,useDefaultProvider:useDefault.checked,...(nodeOptions?.configurable?{replacementNodeId:nodePicker.value}:{})});
       if(current()){await refresh();if(boardProject===projectKey&&$('#employeeDetail').open)renderEmployeeDetail(board,m.id);}
      }catch(e){if(current()){if(e.message==='lost_employee_chat_default_provider_confirmation_required')providerChoice.hidden=false;message.textContent=({lost_employee_chat_default_provider_confirmation_required:'原节点不是当前项目配置的入职连接。只有明确允许使用项目默认入职连接，才能继续。',lost_employee_chat_not_confirmed:'旧会话仍在，或 Provider 现在无法确认失联。没有解除绑定。',employee_chat_replacement_requires_idle:'员工仍有进行中或待核对的工作。请先处理原任务，不会解除绑定。'}[e.message]??'没有解除绑定，请刷新后重试。');}}
      finally{confirm.disabled=cancel.disabled=false;}
     };
    }
-  if(projectKey==='ai-team-lab'){
+  if(board?.employeeProviderNodeSelectionAvailable||projectKey==='ai-team-lab'){
    const provider=node('div'),label=node('label','Provider 节点'),select=node('select'),apply=node('button','保存节点'),out=node('p'), consent=node('label'), enable=node('input');
    select.setAttribute('aria-label','试点 Provider 节点');apply.type='button';apply.disabled=true;provider.hidden=true;
    enable.type='checkbox';enable.setAttribute('aria-label','用所选节点处理此员工的文字工作聊天');consent.append(enable,document.createTextNode('用所选节点处理此员工的文字工作聊天'));consent.hidden=true;
@@ -322,7 +336,7 @@ const title=node('p','正在核验会话名称…','employee-binding-health-note
      const o=new Option(n.label+(n.selectable?'':' · 未就绪或员工忙碌'),n.id);o.disabled=!n.selectable;return o;
     }));
     select.value=data.selected.nodeId??'';
-    out.textContent=data.selected.state==='pilot_bound'?'已绑定：'+(data.nodes.find(n=>n.id===data.selected.nodeId)?.label??data.selected.nodeLabel??data.selected.nodeId)+(data.selected.workChatEnabled?'。仅此员工的文字工作聊天使用该节点；节点不可用时不会切换。':'。工作聊天仍使用默认连接。'):'仅 Lab 使用，不会发送任务或迁移会话。';
+    out.textContent=data.selected.state==='enrollment_bound'?'入职节点：'+(data.selected.nodeLabel??data.selected.nodeId)+'。该员工默认由此节点处理文字工作聊天。':data.selected.state==='pilot_bound'?'已绑定：'+(data.nodes.find(n=>n.id===data.selected.nodeId)?.label??data.selected.nodeLabel??data.selected.nodeId)+(data.selected.workChatEnabled?'。仅此员工的文字工作聊天使用该节点；节点不可用时不会切换。':'。工作聊天仍使用默认连接。'):'仅 Lab 使用，不会发送任务或迁移会话。';
     ready();
    };
    apply.onclick=async()=>{
@@ -345,21 +359,35 @@ const title=node('p','正在核验会话名称…','employee-binding-health-note
   }).catch(()=>{});
  }
 
- if(m.state==='replacement_pending'){
+ if(['unbound','replacement_pending'].includes(m.state)){
   const action=employeeEnrollmentAction(board,m);
-  if(action?.label){
-   const create=node('button',action.label),result=node('p','保留原员工和历史。新会话会在该项目配置的入职 Provider 中创建；新会话入职后可重新选择文字工作聊天节点。');
+  if(action?.label&&(m.state==='replacement_pending'||action.retry)){
+   const target=board?.replacementEnrollmentNodes?.[m.id],where=target?'在所选节点「'+target+'」':'在项目配置的入职 Provider';
+   const create=node('button',action.label),result=node('p','保留原员工和历史。新会话将'+where+'创建并入职。');
    create.type='button';result.setAttribute('role','status');section.append(result,create);
+   let nodeOptions=null,chosenNode=null;
+   if(action.retry){
+    const options=node('label','重试使用的 Provider 节点'),choose=node('select');options.hidden=true;choose.setAttribute('aria-label','重试使用的 Provider 节点');options.append(choose);section.insertBefore(options,create);
+    create.disabled=true;result.textContent='原请求已核实未提交。选择达到 Instant 要求的节点后可重新创建。';
+    void api('lostEmployeeChatNodeOptions',{memberId:m.id,expectedGeneration:m.generation}).then(r=>{
+     if(!current())return;nodeOptions=r;
+     if(!r.configurable){create.disabled=false;return;}
+     options.hidden=false;choose.replaceChildren(new Option('请选择节点',''),...r.nodes.map(n=>{const opt=new Option(n.label,n.id);opt.disabled=!n.selectable;return opt;}));
+     if(r.preferredNodeId&&r.nodes.some(n=>n.id===r.preferredNodeId&&n.selectable))choose.value=r.preferredNodeId;
+     choose.onchange=()=>{chosenNode=r.nodes.find(n=>n.id===choose.value&&n.selectable)??null;create.disabled=!chosenNode;};choose.onchange();
+    }).catch(()=>{if(current())result.textContent='无法核对入职节点。原请求不会重新提交。';});
+   }
    create.onclick=async()=>{
     if(!current()||busy||create.disabled)return;
     create.disabled=true;
     try{
-     if(!action.requestId&&!await confirmTeamAction('在项目配置的入职 Provider 创建一个新会话并发送入职说明。旧历史不会被复制或删除，也不会自动切换工作聊天节点。',{title:'确认创建替代会话',approveLabel:'创建并重新入职'}))return;
+     const destination=chosenNode?'在所选节点「'+chosenNode.label+'」':where;
+     if((!action.requestId||action.retry)&&!await confirmTeamAction(destination+'创建一个新会话并发送入职说明（仅限已核实的 Instant）。旧历史不会被复制或删除。所选节点不可用时不会切换到其他节点。',{title:'确认创建替代会话',approveLabel:'创建并重新入职'}))return;
      if(!current()||busy)return;
-     const next=await advanceProjectEmployeeEnrollment({api,member:m,action,stillCurrent:current});
-     if(current()){result.textContent=next.ready?'已重新入职。':'正在等待原请求回执。不要重复创建。';await refresh();if(boardProject===projectKey&&$('#employeeDetail').open)renderEmployeeDetail(board,m.id);}
+     const next=await advanceProjectEmployeeEnrollment({api,member:m,action,stillCurrent:current,replacementNodeId:chosenNode?.id});
+     if(current()){result.textContent=next.ready?'已重新入职。':next.phase==='creation_not_submitted'?'Instant 模式未能核验，没有提交。请选择可用节点后重试。':'正在等待原请求回执。不要重复创建。';await refresh();if(boardProject===projectKey&&$('#employeeDetail').open)renderEmployeeDetail(board,m.id);}
     }catch(e){if(current())result.textContent='重新入职未确认，请核对原请求。';}
-    finally{create.disabled=false;}
+    finally{create.disabled=action.retry&&nodeOptions?.configurable&&!chosenNode;}
    };
   }
  }
@@ -1247,13 +1275,14 @@ function renderMembers(b){
     const p=boardProject, selector=$('#project');
     const status=$('#teamEnrollmentActionStatus');
     if(busy||board!==b||selector.value!==p)return;
+    if(enrollment.retry){openEmployeeDetail(b,m.id);return;}
     if(!enrollment.requestId&&!await confirmTeamAction('系统会在「'+(b.projectChatBinding?.providerProjectName??'当前项目关联的 ChatGPT Project')+'」中创建专属会话，并发送入职说明。不会自动派发开发任务。',{title:'为 '+m.name+' 办理入职',approveLabel:'创建并入职'}))return;
     if(busy||board!==b||selector.value!==p)return;
     void run(async()=>{
      status.textContent='正在办理 '+m.name+' 的入职…';
      try{
       const result=await advanceProjectEmployeeEnrollment({api,member:m,action:enrollment,stillCurrent:()=>boardProject===p&&selector.value===p});
-      status.textContent=result.ready?'入职已确认。':'入职尚未确认。可从该员工卡片继续核对原请求。';
+      status.textContent=result.ready?'入职已确认。':result.phase==='creation_not_submitted'?'Instant 模式未能核验，没有提交。请进入员工详情选择节点重试。':'入职尚未确认。可从该员工卡片继续核对原请求。';
      }catch(e){
       status.textContent=({managed_team_project_not_verified:'ChatDock 尚无法验证这个项目。',employee_chat_creation_disabled:'该项目未启用会话创建。',operator_access_denied:'该项目未获准办理入职。',employee_enrollment_scope_changed:'项目已切换，未继续办理入职。'}[e.message]??'入职未能确认。')+' 请刷新核对原请求，不要另外创建会话。';
      }

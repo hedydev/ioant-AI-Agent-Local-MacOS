@@ -34,7 +34,7 @@ export function createTeamEmployeeInitialization({members,execution,receipts,ver
   receipts.acknowledge(packet.employee,digest,proof.persona);
   const live=execution.get(s.projectKey,lane.id);
   if(live?.state!=='settled')execution.transition(s.projectKey,lane.id,{generation:s.generation,expectedState:live?.state,state:'settled',verified:true});
-  return result(lane,'ready',true);
+  return {...result(lane,'ready',true),...(proof.verifiedInstant?{verifiedInstant:true,actualModel:proof.actualModel??null}:{})};
  }
  return {
   async start(projectKey,{memberId,generation}){

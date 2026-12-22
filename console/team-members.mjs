@@ -11,6 +11,8 @@ export function openTeamMembers(file,{hasRole=(_p,r)=>['lead','developer','revie
  db.exec('CREATE TABLE IF NOT EXISTS team_member_releases(project_key TEXT NOT NULL,dispatch_id TEXT NOT NULL,member_id TEXT NOT NULL,task_id TEXT NOT NULL,generation INTEGER NOT NULL,PRIMARY KEY(project_key,dispatch_id))');
  db.exec('CREATE TABLE IF NOT EXISTS team_idle_replacements(project_key TEXT NOT NULL,member_id TEXT NOT NULL,generation INTEGER NOT NULL,PRIMARY KEY(project_key,member_id,generation))');
  db.exec('CREATE TABLE IF NOT EXISTS team_signed_chat_replacements(project_key TEXT NOT NULL,member_id TEXT NOT NULL,source_generation INTEGER NOT NULL,signoff_id TEXT NOT NULL UNIQUE,source_chat TEXT NOT NULL,target_chat TEXT NOT NULL UNIQUE,package_digest TEXT NOT NULL,lease_id TEXT NOT NULL,staged_at INTEGER NOT NULL,PRIMARY KEY(project_key,member_id,source_generation))');
+ db.exec('CREATE TABLE IF NOT EXISTS team_employee_enrollment_nodes(project_key TEXT NOT NULL,member_id TEXT NOT NULL,generation INTEGER NOT NULL,node_id TEXT NOT NULL,account_id TEXT NOT NULL,profile_id TEXT NOT NULL,provider_project_id TEXT NOT NULL,PRIMARY KEY(project_key,member_id,generation))');
+ const enrollmentNode=(p,id,g)=>db.prepare('SELECT node_id AS nodeId,account_id AS accountId,profile_id AS profileId,provider_project_id AS projectId FROM team_employee_enrollment_nodes WHERE project_key=? AND member_id=? AND generation=?').get(p,id,g)??null;
  const signedStage=(p,id,g)=>db.prepare('SELECT * FROM team_signed_chat_replacements WHERE project_key=? AND member_id=? AND source_generation=?').get(p,id,g)??null;
  const hasIdleReplacement=(p,id,g)=>!!db.prepare('SELECT 1 FROM team_idle_replacements WHERE project_key=? AND member_id=? AND generation=?').get(p,id,g);
  const valid=s=>typeof s==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(s);
@@ -30,7 +32,21 @@ export function openTeamMembers(file,{hasRole=(_p,r)=>['lead','developer','revie
    });
   },
   list(project){return db.prepare("SELECT * FROM team_members WHERE project_key=? AND state<>'retired' ORDER BY role,name,id").all(project);},
-  get,
+  get,enrollmentNode,
+  pinPendingEnrollment(project,id,expectedGeneration,pin){
+   return tx(()=>{
+    const m=get(project,id);
+    if(!['unbound','replacement_pending'].includes(m.state)||m.generation!==expectedGeneration||m.session_key!==null||m.task_id!==null)
+     throw Error('stale_enrollment');
+    const prior=enrollmentNode(project,id,expectedGeneration+1);
+    if(prior){
+     if(Object.keys(prior).some(k=>prior[k]!==pin[k]))throw Error('pinned_enrollment_scope_changed');
+     return prior;
+    }
+    db.prepare('INSERT INTO team_employee_enrollment_nodes VALUES (?,?,?,?,?,?,?)').run(project,id,expectedGeneration+1,pin.nodeId,pin.accountId,pin.profileId,pin.projectId);
+    return enrollmentNode(project,id,expectedGeneration+1);
+   });
+  },
   bind(project,id,{sessionKey,expectedGeneration}){
    if(!valid(sessionKey)||!Number.isSafeInteger(expectedGeneration))throw new Error('invalid_binding');
    return tx(()=>{
@@ -105,12 +121,17 @@ export function openTeamMembers(file,{hasRole=(_p,r)=>['lead','developer','revie
     return signedStage(project,id,expectedGeneration);
    });
   },
-  prepareIdleReplacement(project,id,{expectedGeneration,oldAccessRevoked}){
+  prepareIdleReplacement(project,id,{expectedGeneration,oldAccessRevoked,enrollment=null}){
    return tx(()=>{
     const row=get(project,id);
     if(row.generation!==expectedGeneration)throw Error('stale_generation');
     if(row.state!=='idle'||!row.session_key||row.task_id!==null||row.dispatch_id!==null||
      oldAccessRevoked!==true||row.generation>Number.MAX_SAFE_INTEGER-2)throw Error('handoff_required');
+    if(enrollment){
+     const uuid=s=>typeof s==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s);
+     if(!valid(enrollment.nodeId)||!uuid(enrollment.accountId)||enrollment.profileId!==enrollment.accountId||!/^g-p-[a-f0-9]{32}$/.test(enrollment.projectId??''))throw Error('invalid_enrollment_node_scope');
+     db.prepare('INSERT INTO team_employee_enrollment_nodes VALUES (?,?,?,?,?,?,?)').run(project,id,row.generation+2,enrollment.nodeId,enrollment.accountId,enrollment.profileId,enrollment.projectId);
+    }
     db.prepare('INSERT INTO team_idle_replacements VALUES (?,?,?)').run(project,id,row.generation+1);
     db.prepare("UPDATE team_members SET session_key=NULL,generation=generation+1,state='replacement_pending',updated_at=? WHERE project_key=? AND id=?").run(Date.now(),project,id);
     return get(project,id);

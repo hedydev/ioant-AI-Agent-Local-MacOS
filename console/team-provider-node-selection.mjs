@@ -7,7 +7,7 @@ const generation=n=>Number.isSafeInteger(n)&&n>0;
 const LAB='ai-team-lab';
 
 // A pilot-only association, never a write credential or dispatch route.
-export function openProviderNodeSelection(file,{directory,members,registry,active,allowWorkChat=false,now=Date.now}){
+export function openProviderNodeSelection(file,{directory,members,registry,active,allowWorkChat=false,allowProject=p=>p===LAB,now=Date.now}){
  const db=new DatabaseSync(file);
  db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS provider_node_pilot_bindings (project_key TEXT NOT NULL,member_id TEXT NOT NULL,generation INTEGER NOT NULL,project_id TEXT NOT NULL,chat_id TEXT NOT NULL,node_id TEXT NOT NULL,revision INTEGER NOT NULL CHECK(revision>0),verified_at INTEGER NOT NULL,PRIMARY KEY(project_key,member_id),UNIQUE(project_key,chat_id));');
  db.exec('CREATE TABLE IF NOT EXISTS provider_node_pilot_labels (node_id TEXT PRIMARY KEY,label TEXT NOT NULL);');
@@ -17,14 +17,14 @@ export function openProviderNodeSelection(file,{directory,members,registry,activ
  const labelSnapshot=state=>({...state,editable:true,nodes:state.nodes.map(n=>({...n,label:labelFor(n.id)??n.label}))});
  const read=db.prepare('SELECT * FROM provider_node_pilot_bindings WHERE project_key=? AND member_id=?');
  function current(p,id,g){
-  if(p!==LAB||!key(id)||!generation(g))throw Error('provider_node_scope_denied');
+  if(!allowProject(p)||!key(id)||!generation(g))throw Error('provider_node_scope_denied');
   const m=members.get(p,id);
   const c=registry.get(p,m.session_key);
   const v=registry.verification(p,m.session_key);
   const mapping=registry.listProjects().find(x=>x.project_key===p)?.provider_project_id;
   if(m.generation!==g||!chat(m.session_key)||!project(mapping)||c?.member_id!==id||c.generation!==g||
     c.chat_id!==m.session_key||v?.generation!==g)throw Error('provider_node_employee_binding_changed');
-  return {projectId:mapping,chatId:m.session_key,idle:m.state==='idle'&&m.task_id===null&&m.dispatch_id===null&&!active(p,id)};
+  return {projectId:mapping,chatId:m.session_key,accountId:v.account_id,idle:m.state==='idle'&&m.task_id===null&&m.dispatch_id===null&&!active(p,id)};
  }
  function view(row,s,g){
   if(!row)return {revision:0,nodeId:null,state:'unselected'};
@@ -33,7 +33,7 @@ export function openProviderNodeSelection(file,{directory,members,registry,activ
  }
  return {
   labelSnapshot,
-  workChatEnabled(s){if(!allowWorkChat||s.projectKey!==LAB)return false;const r=read.get(s.projectKey,s.memberId);return r?.generation===s.generation&&r.project_id===s.projectId&&r.chat_id===s.conversationId&&isEnabled(r);},
+  workChatEnabled(s){if(!allowWorkChat||!allowProject(s.projectKey))return false;const r=read.get(s.projectKey,s.memberId);return r?.generation===s.generation&&r.project_id===s.projectId&&r.chat_id===s.conversationId&&isEnabled(r);},
   pin(p,id,g){
    const s=current(p,id,g), row=read.get(p,id);
    if(!row||row.generation!==g||row.project_id!==s.projectId||row.chat_id!==s.chatId)return null;
@@ -61,6 +61,8 @@ export function openProviderNodeSelection(file,{directory,members,registry,activ
    if(!s.idle)throw Error('provider_node_employee_busy');
    if((read.get(p,memberId)?.revision??0)!==expectedRevision)throw Error('provider_node_revision_changed');
    if(await directory.verifyCandidate(nodeId,s)!==true)throw Error('provider_node_chat_unverified');
+   const previous=read.get(p,memberId);
+   if(workChatEnabled&&directory.verifySwitchCandidate&&await directory.verifySwitchCandidate(nodeId,s,isEnabled(previous)&&previous.generation===g?previous.node_id:null)!==true)throw Error('provider_node_chat_not_idle_on_both_nodes');
    if(await canWrite()!==true)throw Error('provider_node_scope_denied');
    const after=current(p,memberId,g);
    if(!after.idle||after.projectId!==s.projectId||after.chatId!==s.chatId)throw Error('provider_node_employee_binding_changed');

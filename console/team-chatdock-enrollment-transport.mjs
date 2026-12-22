@@ -105,6 +105,7 @@ export function createChatDockEnrollmentTransport({client,scopes,personaEnabled=
     if(j.accountId!==config.accountId||j.projectId!==config.projectId||j.requestId!==requestId||
        j.conversationId!==s.sessionKey||j.projectVerified!==true){report('job_scope_unverified');return null;}
     const evidence=inspectProviderJob(data,{...config,requestId,conversationId:s.sessionKey});
+    const model=j.model;if(model!==undefined&&(model.requestedMode!=='instant'||model.selectedMode!=='instant'||model.verified!==true)){report('instant_mode_unverified');return null;}
     if(!evidence.completed){
      report(j.status==='error'&&j.submissionAttempted===false&&j.submitted===false&&!j.userMessageId
       ?'not_submitted':evidence.state==='busy'?'in_progress':evidence.state==='uncertain'?'submission_unknown':'completion_unverified');
@@ -114,7 +115,7 @@ export function createChatDockEnrollmentTransport({client,scopes,personaEnabled=
     if(!onboardingMarkerMatches(j.assistantText,marker(s))&&!(personaEnabled&&optionalPersonaAck(j.assistantText,marker(s)))){report('acknowledgement_mismatch');return null;}
     if(eligiblePath(s,stores)!==config){report('scope_unverified');return null;}
     report('acknowledgement_verified');
-    return {...target(s),operationId:s.operationId,digest:s.digest,verified:true,completed:true,acknowledged:true,...(persona?{persona}:{})};
+    return {...target(s),operationId:s.operationId,digest:s.digest,verified:true,completed:true,acknowledged:true,...(model?{verifiedInstant:true,actualModel:/^[a-z0-9_.-]{1,70}$/i.test(model.actualModelSlug??'')?model.actualModelSlug:null}:{}),...(persona?{persona}:{})};
    }
   }
  };

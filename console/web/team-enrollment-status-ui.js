@@ -52,15 +52,21 @@ export function employeeEnrollmentAction(board,member){
  if(ready||(!board.employeeEnrollmentAvailable&&!board.managedStaffingEnabled))return null;
  if(!board.projectChatBinding?.providerProjectId)return member.state==='unbound'?{blocked:'请先在项目设置关联 ChatGPT Project'}:null;
  if(!board.employeeEnrollmentAvailable)return member.state==='unbound'?{blocked:'当前项目的 ChatDock 入职尚不可用'}:null;
+ if(creation?.state==='not_submitted'&&['unbound','replacement_pending'].includes(member.state))return {label:'重新创建并入职',requestId:creation.requestId,retry:true};
  if(creation&&['unbound','replacement_pending','idle'].includes(member.state))return {label:'继续入职',requestId:creation.requestId};
  return member.state==='replacement_pending'?{label:'创建新会话并重新入职'}:member.state==='unbound'?{label:'创建会话并入职'}:null;
 }
-export async function advanceProjectEmployeeEnrollment({api,member,action,stillCurrent}){
+export async function advanceProjectEmployeeEnrollment({api,member,action,stillCurrent,replacementNodeId}){
  if(!action?.label||!stillCurrent())throw Error('employee_enrollment_scope_changed');
  let requestId=action.requestId;
+ if(action.retry){
+  const r=await api('retryUnsubmittedEmployeeChat',{requestId,confirm:true,...(replacementNodeId?{replacementNodeId}:{})});
+  if(r.state!=='complete')return {ready:false,phase:r.state==='not_submitted'?'creation_not_submitted':'creation_pending'};
+  requestId=r.requestId;
+ }
  if(!requestId){
   const result=await api('createEmployeeChat',{memberId:member.id,expectedGeneration:member.generation});
-  if(result.state!=='complete')return {ready:false,phase:'creation_pending'};
+  if(result.state!=='complete')return {ready:false,phase:result.state==='not_submitted'?'creation_not_submitted':'creation_pending'};
   requestId=result.requestId;
  }
  if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requestId??'')||!stillCurrent())throw Error('employee_enrollment_scope_changed');

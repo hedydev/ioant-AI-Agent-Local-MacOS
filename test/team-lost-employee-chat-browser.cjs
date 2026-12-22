@@ -1,7 +1,7 @@
 const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const base=path.join(__dirname,'../console/web'),projectKey='ai-team-lab',memberId='synthetic',providerProjectId='g-p-'+'a'.repeat(32);
 const projectChatBinding={providerProjectId,providerProjectName:'AI-Team-Lab',projectName:'AL Lab'};
-let state='idle',generation=1,health='missing';const actions=[];
+let state='idle',generation=1,health='missing',retry=false;const actions=[];
 const member=()=>({id:memberId,role:'developer',name:'Synthetic lost Chat fixture',generation,state,chatBinding:{state:generation===1?'bound':'unbound'}});
 const server=http.createServer(async(req,res)=>{
  const u=new URL(req.url,'http://fixture');
@@ -11,13 +11,14 @@ const server=http.createServer(async(req,res)=>{
   if(q.action==='dashboard')data={projects:[{projectKey,label:'AI-Team-Lab',chatProjectLinked:true,members:[member()],scheduler:{automatic:false}}]};
   if(q.action==='talentCatalog')data={templates:[]};
   if(q.action==='teamTemplates')data={templates:[],talent:[],catalog:[]};
-  if(q.action==='board')data={projectChatBinding,members:[member()],tasks:[],scheduler:{automatic:false},operatorControls:{},productRequests:[],roleProfiles:[],onboarding:[],chatCreations:[],lostEmployeeChatReplacementEnabled:true,employeeEnrollmentAvailable:true};
+  if(q.action==='board')data={projectChatBinding,members:[member()],tasks:[],scheduler:{automatic:false},operatorControls:{},productRequests:[],roleProfiles:[],onboarding:[],chatCreations:retry?[{memberId,generation:3,state:'not_submitted',requestId:'11111111-2222-3333-4444-555555555555'}]:[],replacementEnrollmentNodes:{[memberId]:'m1 pro'},lostEmployeeChatReplacementEnabled:true,employeeEnrollmentAvailable:true};
   if(q.action==='getChatProject')data={mapping:projectChatBinding};
   if(q.action==='listEmployeeChats')data=[];
   if(q.action==='readEmployeeBindingHealth')data={projectKey,members:[{memberId,generation,state:health}]};
   if(q.action==='employeeProviderNodeOptions')data={selected:{state:'pilot_bound',nodeId:'i7',revision:1,workChatEnabled:true},nodes:[{id:'i7',label:'mac i7',selectable:true}],idle:true,workChatConfigurable:true};
+  if(q.action==='lostEmployeeChatNodeOptions')data={configurable:true,preferredNodeId:'i7',nodes:[{id:'i7',label:'mac i7',selectable:true},{id:'m1',label:'m1 pro',selectable:true},{id:'offline',label:'Offline',selectable:false}]};
   if(q.action==='prepareLostEmployeeChatReplacement'){
-   assert.equal(q.confirm,true);assert.equal(q.useDefaultProvider,true);assert.equal(q.expectedGeneration,1);assert.equal(health,'missing');state='replacement_pending';generation=2;data={memberId,generation,state,chatCreated:false};
+   assert.equal(q.confirm,true);assert.equal(q.useDefaultProvider,false);assert.equal(q.replacementNodeId,'m1');assert.equal(q.expectedGeneration,1);assert.equal(health,'missing');state='replacement_pending';generation=2;data={memberId,generation,state,chatCreated:false};
   }
   res.writeHead(200,{'content-type':'application/json'});return res.end(JSON.stringify(data));
  }
@@ -36,18 +37,27 @@ const server=http.createServer(async(req,res)=>{
    try{await page.getByRole('button',{name:'员工详情',exact:true}).click();}catch(e){console.error({errors,actions:actions.map(x=>x.action),body:(await page.locator('body').innerText()).slice(0,700)});throw e;}
    const detail=page.locator('#employeeDetail');await detail.getByRole('button',{name:'重新绑定',exact:true}).click();await detail.getByText(/原工作聊天节点：mac i7/).waitFor();
    await detail.getByRole('button',{name:'取消',exact:true}).click();assert.equal(actions.some(a=>a.action==='createEmployeeChat'),false);
-   await detail.getByRole('button',{name:'重新绑定',exact:true}).click();await detail.getByRole('checkbox',{name:'允许用项目默认入职连接创建替代会话'}).check();
+   await detail.getByRole('button',{name:'重新绑定',exact:true}).click();const chooser=detail.getByRole('combobox',{name:'新会话 Provider 节点'});await chooser.waitFor();assert.equal(await chooser.inputValue(),'i7');await chooser.selectOption('m1');
    await detail.getByRole('button',{name:'确认解除失联绑定'}).click();
    const create=detail.getByRole('button',{name:'创建新会话并重新入职',exact:true});await create.click();
-   await page.getByRole('button',{name:'创建并重新入职',exact:true}).waitFor();
+   await page.getByRole('button',{name:'创建并重新入职',exact:true}).waitFor();await page.getByText(/在所选节点「m1 pro」创建一个新会话/).waitFor();
    assert.equal(actions.some(a=>a.action==='createEmployeeChat'),false);assert.deepEqual(errors,[]);await page.close();
   }
   generation=1;state='idle';health='unverified';const page=await browser.newPage();await page.goto('http://127.0.0.1:'+server.address().port+'/autonomous?project='+projectKey+'#people');
   await page.getByRole('button',{name:'员工详情',exact:true}).click();
   await page.locator('#employeeDetail').getByText('暂无法核验',{exact:true}).waitFor();
   assert.equal(await page.locator('#employeeDetail').getByRole('button',{name:'重新绑定',exact:true}).count(),0);
+  await page.close();generation=2;state='replacement_pending';retry=true;
+  const retryPage=await browser.newPage({viewport:{width:390,height:844}});
+  await retryPage.goto('http://127.0.0.1:'+server.address().port+'/autonomous?project='+projectKey+'#people');
+  await retryPage.getByRole('button',{name:'员工详情',exact:true}).click();
+  await retryPage.getByRole('combobox',{name:'重试使用的 Provider 节点'}).selectOption('m1');
+  await retryPage.locator('#employeeDetail').getByRole('button',{name:'重新创建并入职',exact:true}).click();
+  await retryPage.getByRole('button',{name:'创建并重新入职',exact:true}).waitFor();
+  assert.equal(actions.some(a=>a.action==='retryUnsubmittedEmployeeChat'),false);
+  await retryPage.close();
   assert.equal(actions.filter(a=>a.action==='prepareLostEmployeeChatReplacement').length,2);
-  console.log('PASS: lost Chat action, prior i7/default consent, separate creation confirmation, unknown hides action; desktop/mobile');
+  console.log('PASS: lost Chat action, node choice/preselection, distinct retry consent, unknown hides action; desktop/mobile');
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close();});
 
