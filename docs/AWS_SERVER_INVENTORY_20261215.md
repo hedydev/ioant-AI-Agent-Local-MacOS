@@ -114,3 +114,15 @@ bash scripts/dev-env.sh exec node --test test/server-inventory.test.mjs test/tun
 launchctl kickstart -k gui/$(id -u)/com.ioant.openclaw.aws-inventory
 open http://127.0.0.1:18519/servers
 ```
+
+## Local / standalone SSH inventory
+
+A registered SSH target may explicitly declare `kind: local` for a non-AWS host.
+Existing records remain AWS by default and cannot be converted via registration.
+Local inspection uses the same fixed read-only probe and strict existing host
+fingerprint, but does not depend on AWS CLI authorization. The UI presents local
+cards separately, with observed hostname, addresses, OS, architecture, CPU,
+memory, root disk, load and primary services. Costs and traffic remain AWS-only;
+SSH observations are timestamped and stale results are not represented as live.
+The operator enrolls the SSH alias using an already authorized key and separately
+verified host key; credentials and actual inventory records remain local.

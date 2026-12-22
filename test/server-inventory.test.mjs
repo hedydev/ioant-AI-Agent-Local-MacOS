@@ -49,3 +49,17 @@ test('schedule is persisted, defaults off and rejects unsupported intervals',asy
  await assert.rejects(saveAwsSchedule({refreshHours:1},{dir}),/invalid_aws_schedule/);
  }finally{await rm(dir,{recursive:true});}
 });
+
+test('local SSH registration is isolated from AWS auth and kind cannot change',async()=>{
+ const dir=await realpath(await mkdtemp(join(tmpdir(),'local-servers-'))),calls=[];
+ const command=async(f,args)=>{calls.push([f,args]);return {ok:f==='/usr/bin/ssh',stdout:JSON.stringify({cpuCount:4,services:['sshd.service'],memory:{MemTotal:2147483648},rootDisk:{totalBytes:17179869184},osName:'Debian GNU/Linux',addresses:['192.168.64.3']})};};
+ try{
+ const local=await inventoryTool('openclaw_server_register',{server_id:'local-vm',name:'Local VM',ssh_target:'local-vm',kind:'local'},{dir});assert.equal(local.server.kind,'local');
+ assert.equal((await inventoryTool('openclaw_server_register',{server_id:'local-vm',name:'Local VM',ssh_target:'local-vm',kind:'aws'},{dir})).state,'blocked');
+ assert.equal((await inventoryTool('openclaw_server_register',{server_id:'aws-dev',name:'AWS',ssh_target:'aws-dev'},{dir})).server.kind,'aws');
+ assert.equal((await inventoryTool('openclaw_server_register',{server_id:'aws-dev',name:'AWS',ssh_target:'aws-dev',kind:'local'},{dir})).state,'blocked');
+ const seen=await inventoryTool('openclaw_server_inspect',{server_id:'local-vm'},{dir,command});assert.equal(seen.state,'server_observed');assert.equal(seen.server.availability,'reachable');assert.equal(seen.server.observation.cpuCount,4);assert.equal(calls.length,1);assert.equal(calls[0][0],'/usr/bin/ssh');assert.ok(calls[0][1].includes('-oStrictHostKeyChecking=yes'));
+ const aws=await inventoryTool('openclaw_server_inspect',{server_id:'aws-dev'},{dir,command});assert.equal(aws.state,'login_required');assert.equal(calls.length,2);
+ assert.equal((await inventoryTool('openclaw_server_register',{server_id:'bad-kind',name:'Bad',ssh_target:'bad',kind:'anything'},{dir})).state,'blocked');
+ }finally{await rm(dir,{recursive:true});}
+});
