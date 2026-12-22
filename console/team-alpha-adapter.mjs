@@ -27,7 +27,7 @@ export async function createTeamConfiguration(){
  const rawNodePilot=process.env.OPENCLAW_TEAM_LAB_NODE_CHAT_SCOPE;
  const nodeChatPilot=rawNodePilot&&process.env.OPENCLAW_TEAM_LAB_NODE_SELECTION==='1'?JSON.parse(rawNodePilot):null;
  const id=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
- if(rawNodePilot&&(!nodeChatPilot||process.env.OPENCLAW_ENABLE_OWNER_WORK_CHAT==='1'||
+ if(rawNodePilot&&(!nodeChatPilot||
     projects.size!==1||!projects.has('ai-team-lab')||!process.env.OPENCLAW_CHATDOCK_NODE_CATALOG||
     !id(nodeChatPilot.registryAccountId)||!/^g-p-[a-f0-9]{32}$/.test(nodeChatPilot.projectId??'')||
     !Array.isArray(nodeChatPilot.conversationIds)||!nodeChatPilot.conversationIds.length||
@@ -67,6 +67,7 @@ export async function createTeamConfiguration(){
  if(ownerEnabled&&(!token||!ownerScopes.length))throw Error('chatdock_owner_proposal_config_required');
  const ownerAllowed=p=>ownerScopes.some(s=>s.projectKey===p);
  const ownerChatScopes=process.env.OPENCLAW_ENABLE_OWNER_WORK_CHAT==='1'?ownerScopes.filter(s=>s.projectKey==='ai-team-lab'):[];
+ if(nodeChatPilot&&process.env.OPENCLAW_ENABLE_OWNER_WORK_CHAT==='1'&&!ownerChatScopes.some(s=>s.projectKey==='ai-team-lab'&&s.accountId===nodeChatPilot.registryAccountId&&s.projectId===nodeChatPilot.projectId))throw Error('mixed_lab_owner_scope_mismatch');
  const ownerChatAllowed=p=>nodeChatPilot&&p==='ai-team-lab'||ownerChatScopes.some(s=>s.projectKey===p);
  const ownerChatActions=new Set(['listOwnerWorkChat','sendOwnerWorkChat','reconcileOwnerWorkChat','promoteOwnerWorkChatToRequest']);
  const reviewAndOwner=new Map(reviewScopes.map(s=>[s.projectKey,s]));

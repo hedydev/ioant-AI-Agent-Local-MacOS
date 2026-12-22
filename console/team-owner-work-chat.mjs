@@ -19,16 +19,18 @@ export function openOwnerWorkChat(file){
  db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS team_owner_work_chat(project TEXT NOT NULL,id TEXT NOT NULL,member TEXT NOT NULL,generation INTEGER NOT NULL,account TEXT NOT NULL,provider_project TEXT NOT NULL,conversation TEXT NOT NULL,request TEXT NOT NULL UNIQUE,owner_name TEXT NOT NULL,member_name TEXT NOT NULL,role TEXT NOT NULL,body TEXT NOT NULL,state TEXT NOT NULL,reply TEXT,created_at INTEGER NOT NULL,submitted_at INTEGER,replied_at INTEGER,PRIMARY KEY(project,id)); CREATE INDEX IF NOT EXISTS team_owner_work_chat_thread ON team_owner_work_chat(project,member,generation,created_at)");
  db.exec('CREATE TABLE IF NOT EXISTS team_owner_dm_attachment_manifest(project TEXT NOT NULL,id TEXT NOT NULL,manifest TEXT NOT NULL,PRIMARY KEY(project,id))');
  db.exec('CREATE TABLE IF NOT EXISTS team_owner_reply_origin(project TEXT NOT NULL,id TEXT NOT NULL,adapter TEXT NOT NULL,model TEXT,PRIMARY KEY(project,id))');
- const rows='SELECT d.*,m.manifest AS attachment_manifest,o.adapter AS reply_adapter,o.model AS reply_model FROM team_owner_work_chat d LEFT JOIN team_owner_dm_attachment_manifest m ON d.project=m.project AND d.id=m.id LEFT JOIN team_owner_reply_origin o ON d.project=o.project AND d.id=o.id';
+ db.exec('CREATE TABLE IF NOT EXISTS team_owner_work_chat_route(project TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(project,id))');
+ const rows='SELECT d.*,r.id IS NOT NULL AS selected_route,m.manifest AS attachment_manifest,o.adapter AS reply_adapter,o.model AS reply_model FROM team_owner_work_chat d LEFT JOIN team_owner_dm_attachment_manifest m ON d.project=m.project AND d.id=m.id LEFT JOIN team_owner_reply_origin o ON d.project=o.project AND d.id=o.id LEFT JOIN team_owner_work_chat_route r ON d.project=r.project AND d.id=r.id';
  const get=(p,id)=>db.prepare(rows+' WHERE d.project=? AND d.id=?').get(p,id)??null;
  const fits=(r,s)=>r?.account===s.accountId&&r.provider_project===s.projectId&&r.conversation===s.conversationId&&r.member===s.memberId&&r.generation===s.generation;
  return {get,fits,
-  create(s,id,body,owner,manifest=[]){
+  create(s,id,body,owner,manifest=[],selected=false){
    const encoded=JSON.stringify(manifest);
    db.exec('BEGIN IMMEDIATE');
    try{
     const changed=db.prepare("INSERT OR IGNORE INTO team_owner_work_chat(project,id,member,generation,account,provider_project,conversation,request,owner_name,member_name,role,body,state,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'queued',?)").run(s.projectKey,id,s.memberId,s.generation,s.accountId,s.projectId,s.conversationId,randomUUID(),owner,s.memberName,s.role,body,Date.now());
     if(changed.changes===1&&manifest.length)db.prepare('INSERT INTO team_owner_dm_attachment_manifest(project,id,manifest) VALUES(?,?,?)').run(s.projectKey,id,encoded);
+    if(changed.changes===1&&selected)db.prepare('INSERT INTO team_owner_work_chat_route VALUES (?,?)').run(s.projectKey,id);
     const row=get(s.projectKey,id);
     if(!fits(row,s)||row.body!==body||row.owner_name!==owner||(row.attachment_manifest??'[]')!==encoded)throw Error('owner_chat_request_conflict');
     db.exec('COMMIT');
@@ -54,13 +56,14 @@ export function openOwnerWorkChat(file){
   },close(){db.close();}
  };
 }
-export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,execution,allowed,resolveScope=()=>null,allowBoundChat=()=>true,allowAttachments=async()=>false,selectedNodeRoute=null,ownerName='项目负责人'}){
+export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,execution,allowed,resolveScope=()=>null,allowBoundChat=()=>true,allowAttachments=async()=>false,selectedNodeRoute=null,selectNodeForScope=null,ownerName='项目负责人'}){
  const inflight=new Set();
  const map=new Map(scopes.map(s=>[s.projectKey,Object.freeze({...s})]));
  if((!selectedNodeRoute&&typeof client?.postOwnerWorkChat!=='function')||typeof allowed!=='function'||typeof resolveScope!=='function'||map.size!==scopes.length||
   scopes.some(s=>!key(s.projectKey)||!uuid(s.accountId)||!projectId(s.projectId))||
   new Set(scopes.map(s=>s.accountId+'|'+s.projectId)).size!==scopes.length)throw Error('owner_chat_provider_scope_required');
  const scopeFor=p=>map.get(p)??resolveScope(p);
+ const selectedFor=s=>selectNodeForScope===null?selectedNodeRoute!==null:selectNodeForScope(s)===true;
  const pin=(p,m,g)=>{
   const sc=scopeFor(p);
   if(!sc||!key(m)||!Number.isSafeInteger(g)||g<1)throw Error('owner_chat_scope_denied');
@@ -96,17 +99,18 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
    await authorize(p,'send');
    if(!uuid(messageId)||typeof body!=='string'||!body.trim()||body.length>4000||body.includes('\0'))throw Error('owner_chat_invalid_message');
    const s=pin(p,memberId,expectedGeneration);
-   if(fileBatch&&(selectedNodeRoute||typeof client.postOwnerWorkChatAttachments!=='function'||await allowAttachments(s)!==true))
+   const selected=selectedFor(s);
+   if(fileBatch&&(selected||typeof client?.postOwnerWorkChatAttachments!=='function'||await allowAttachments(s)!==true))
     throw Error('owner_chat_attachments_disabled');
    const text='这是项目内与负责人之间的普通聊天，不派工、不审批、不授予工具权限。请用文字回复。\n'+
     formatWorkChatMessage({from:{name:ownerName,role:'owner'},to:{name:s.memberName,role:s.role},body});
-   const {row,created}=store.create(s,messageId,body.trim(),ownerName,fileBatch?.manifest);
+   const {row,created}=store.create(s,messageId,body.trim(),ownerName,fileBatch?.manifest,selected);
    if(!created)return rowView(row);
    const inFlightKey=p+':'+messageId;inflight.add(inFlightKey);
    try{
    let lane, delivery, transport=client;
    try{
-    if(selectedNodeRoute){delivery=await selectedNodeRoute.prepare(s,row.request);transport=delivery.client;}
+    if(selected){if(!selectedNodeRoute)throw Error('pilot_node_route_unavailable');delivery=await selectedNodeRoute.prepare(s,row.request);transport=delivery.client;}
     const provider=await transport.runtime();
     const runtime=inspectProviderRuntime(provider);
     if(fileBatch&&provider?.capabilities?.ownerDmAttachmentsV1!==true)throw Error('owner_chat_attachments_disabled');
@@ -149,11 +153,11 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
   health(p,m,g){
    try{return store.latestHealth(pin(p,m,g));}catch{return {latest:null,lastConfirmedAt:null};}
   },
-  async availability(p,m,g){try{await authorize(p,'list');const s=pin(p,m,g);return !selectedNodeRoute||selectedNodeRoute.available(s);}catch{return false;}},
+  async availability(p,m,g){try{await authorize(p,'list');const s=pin(p,m,g);return !selectedFor(s)||selectedNodeRoute?.available(s)===true;}catch{return false;}},
   async attachmentAvailability(p,m,g,provider){
    try{
     await authorize(p,'send');const s=pin(p,m,g);
-    return !selectedNodeRoute&&typeof client.postOwnerWorkChatAttachments==='function'&&provider?.capabilities?.ownerDmAttachmentsV1===true&&
+    return !selectedFor(s)&&typeof client?.postOwnerWorkChatAttachments==='function'&&provider?.capabilities?.ownerDmAttachmentsV1===true&&
      await allowAttachments(s)===true;
    }catch{return false;}
   },
@@ -185,10 +189,11 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
    if(!['sending','uncertain'].includes(r.state))return rowView(r);
    if(!lane||lane.kind!=='instruction'||!['running','uncertain','settled'].includes(lane.state))return rowView(r);
    // Provider receipt is keyed by immutable request; reconciling never invokes POST.
-   const pinned=selectedNodeRoute?.original(s,r.request);
-   if(selectedNodeRoute&&!pinned)return rowView(r);
+   const selected=r.selected_route===1||(client==null&&selectedNodeRoute!==null);
+   const pinned=selected?selectedNodeRoute?.original(s,r.request):null;
+   if(selected&&!pinned)return rowView(r);
    let result;
-   try{result=await (pinned?.client??client).jobByRequest(pinned?.accountId??s.accountId,r.request);}catch(e){if(selectedNodeRoute||e.message==='chatdock_http_404')return rowView(r);throw e;}
+   try{result=await (pinned?.client??client).jobByRequest(pinned?.accountId??s.accountId,r.request);}catch(e){if(selected||e.message==='chatdock_http_404')return rowView(r);throw e;}
    await current(s,'reconcile');
    return complete(s,r,lane,result,pinned);
   }

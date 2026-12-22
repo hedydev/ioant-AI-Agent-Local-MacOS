@@ -6,10 +6,10 @@ import {openEmployeeExecution} from '../console/team-employee-execution.mjs';
 import {openProviderNodeLeases} from '../console/team-provider-node-leases.mjs';
 import {createLabProviderWorkChatRoute} from '../console/team-lab-provider-workchat-route.mjs';
 
-function rig(t){
+function rig(t,{mixed=false,initialSelected=true,missingRoute=false}={}){
  const projectKey='ai-team-lab',projectId='g-p-'+'a'.repeat(32),conversationId=randomUUID(),accountId=randomUUID(),i7Account=randomUUID();
  const member={id:'lab-developer-a',name:'Dev A · synthetic',role:'developer',generation:1,session_key:conversationId,state:'idle'};
- const state={nodeId:'i7',revision:1,lose:true,wrong:false,disconnect:false,writes:[],polls:[]};
+ const state={nodeId:'i7',revision:1,lose:true,wrong:false,disconnect:false,writes:[],polls:[],primaryWrites:[],primaryPolls:[],selected:initialSelected};
  const store=openOwnerWorkChat(':memory:'),execution=openEmployeeExecution(':memory:'),leases=openProviderNodeLeases(':memory:');
  t.after(()=>{store.close();execution.close();leases.close();});
  const a=id=>id==='i7'?i7Account:accountId;
@@ -41,7 +41,15 @@ function rig(t){
  }
  const selection={pin:()=>({nodeId:state.nodeId,revision:state.revision,projectId,conversationId})};
  const selectedNodeRoute=createLabProviderWorkChatRoute({selection,directory,leases});
- const api=createOwnerWorkChat({selectedNodeRoute,scopes:[{projectKey,accountId,projectId}],store,
+ const primary=directory.workChatTransport('m1',projectId,conversationId,true).client;
+ const client={...primary,postOwnerWorkChat:async payload=>{
+  state.primaryWrites.push(payload.requestId);
+  if(state.lose)throw Error('primary_connection_closed');
+  return {job:receipt('m1',payload.requestId)};
+ },jobByRequest:async(account,requestId)=>{
+  assert.equal(account,accountId);state.primaryPolls.push(requestId);return {job:receipt('m1',requestId)};
+ }};
+ const api=createOwnerWorkChat({selectedNodeRoute:missingRoute?null:selectedNodeRoute,...(mixed?{client,selectNodeForScope:()=>state.selected}:{}),scopes:[{projectKey,accountId,projectId}],store,
   members:{get:()=>member},execution,chatRegistry:{get:()=>({member_id:member.id,generation:1}),verification:()=>({account_id:accountId,generation:1}),
    listProjects:()=>[{project_key:projectKey,provider_project_id:projectId}]},allowed:async p=>p===projectKey});
  return {api,projectKey,leases,state,i7Account,input:{memberId:member.id,expectedGeneration:1,messageId:randomUUID(),body:'Synthetic QA only; reply in text without tools.'}};
@@ -72,4 +80,44 @@ test('offline selected node stops before submission and does not fall back',asyn
  assert.equal((await f.api.send(f.projectKey,f.input)).state,'not_sent');
  assert.deepEqual(f.state.writes,[]);
  assert.deepEqual(f.state.polls,[]);
+});
+
+test('mixed chat mode keeps an in-flight selected request on i7 after rollout flag changes', async t=>{
+ const {api,projectKey,input,state}=rig(t,{mixed:true});
+ assert.equal((await api.send(projectKey,input)).state,'uncertain');
+ assert.equal(state.writes.length,1);
+ state.selected=false;
+ assert.equal((await api.reconcile(projectKey,input)).state,'complete');
+ assert.deepEqual(state.polls,['i7']);
+ assert.equal(state.primaryPolls.length,0);
+ assert.equal(state.primaryWrites.length,0);
+ state.lose=false;
+ assert.equal((await api.send(projectKey,{...input,messageId:randomUUID()})).state,'complete');
+ assert.equal(state.primaryWrites.length,1);
+ assert.equal(state.writes.length,1);
+ assert.equal((await api.list(projectKey,input)).messages.length,2);
+});
+test('mixed chat mode keeps a primary receipt on its original path after selecting i7', async t=>{
+ const {api,projectKey,input,state}=rig(t,{mixed:true,initialSelected:false});
+ assert.equal((await api.send(projectKey,input)).state,'uncertain');
+ assert.equal(state.primaryWrites.length,1);
+ state.selected=true;
+ assert.equal((await api.reconcile(projectKey,input)).state,'complete');
+ assert.deepEqual(state.primaryPolls,state.primaryWrites);
+ assert.equal(state.writes.length,0);
+ assert.equal(state.polls.length,0);
+});
+test('mixed chat mode does not fall back to the primary node when an intended i7 send is blocked', async t=>{
+ const {api,projectKey,input,state}=rig(t,{mixed:true});
+ state.disconnect=true;
+ assert.equal((await api.send(projectKey,input)).state,'not_sent');
+ assert.equal(state.writes.length,0);
+ assert.equal(state.primaryWrites.length,0);
+});
+
+test('configured selected scope fails closed when the directory cannot create a route', async t=>{
+ const {api,projectKey,input,state}=rig(t,{mixed:true,missingRoute:true});
+ assert.equal(await api.availability(projectKey,input.memberId,1),false);
+ assert.equal((await api.send(projectKey,input)).state,'not_sent');
+ assert.equal(state.primaryWrites.length,0);
 });

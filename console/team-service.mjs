@@ -273,15 +273,16 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    inspect:r=>r.step==='implement'&&nativeImplementation?nativeImplementation.inspect(r):deliveryAdapter.inspect(r,stores)
   }):null;
   const pilotChat=adapters.nodeChatPilot;
-  const pilotRoute=pilotChat&&nodeSelection&&typeof nodeDirectory?.workChatTransport==='function'&&!adapters.ownerWorkChat?
+  const pilotRoute=pilotChat&&nodeSelection&&typeof nodeDirectory?.workChatTransport==='function'?
    createLabProviderWorkChatRoute({selection:nodeSelection,directory:nodeDirectory,leases:open(openProviderNodeLeases,'provider-node-pilot-chat-leases')}):null;
-  const ownerWorkChat=pilotRoute?createOwnerWorkChat({selectedNodeRoute:pilotRoute,
+  const ownerWorkChat=pilotRoute&&!adapters.ownerWorkChat?createOwnerWorkChat({selectedNodeRoute:pilotRoute,
     scopes:[{projectKey:'ai-team-lab',accountId:pilotChat.registryAccountId,projectId:pilotChat.projectId}],
     store:open(openOwnerWorkChat,'owner-work-chat-node-pilot'),members,chatRegistry,execution,
     allowBoundChat:(p,m)=>p==='ai-team-lab'&&pilotChat.conversationIds.includes(m.session_key),
     allowed:async p=>!closed&&await canUseNodeSelection(p)
    }):adapters.ownerWorkChat?createOwnerWorkChat({...adapters.ownerWorkChat,
    store:open(openOwnerWorkChat,'owner-work-chat'),members,chatRegistry,execution,
+   selectedNodeRoute:pilotRoute,selectNodeForScope:s=>s.projectKey==='ai-team-lab'&&s.projectId===pilotChat?.projectId&&s.accountId===pilotChat?.registryAccountId&&pilotChat.conversationIds.includes(s.conversationId),
    allowAttachments:adapters.ownerWorkChat.allowAttachments,
    allowBoundChat:(p,m)=>!members.signedStage(p,m.id,m.generation-2)||
     onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
