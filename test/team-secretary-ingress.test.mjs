@@ -67,3 +67,13 @@ test('employee MCP communication tools expose a review request, not execution po
  assert.equal((await tools.call('openclaw_team_secretary_status',{id:row.id},'verified')).state,'queued');
  generation=2;await assert.rejects(tools.call('openclaw_team_secretary_status',{id:row.id},'verified'),/stale/);
 });
+
+test('global secretary dashboard lists only individually authorized projects and no worker authority',async()=>{
+ const calls=[];const principal={kind:'local-console'};
+ const service={listProjects:async()=>[{projectKey:'lab',label:'Lab'},{projectKey:'private',label:'Private'},{projectKey:'offline',label:'Offline'}],secretaryList:async p=>{calls.push(p);if(p==='offline')throw Error('private diagnostic');return {rows:[{id:'fixture',state:'awaiting_review'}]};}};
+ const execute=createTeamOperator({service,authorize:async(p,s)=>p===principal&&s.action==='secretaryList'&&['lab','offline'].includes(s.projectKey)});
+ await assert.rejects(execute({kind:'employee'},{action:'secretaryDashboard'}),/operator_access_denied/);
+ await assert.rejects(execute(principal,{action:'secretaryDashboard',projectKey:'private'}),/operator_access_denied/);
+ const result=await execute(principal,{action:'secretaryDashboard'});
+ assert.deepEqual(calls,['lab','offline']);assert.deepEqual(result.projects,[{projectKey:'lab',label:'Lab',rows:[{id:'fixture',state:'awaiting_review'}]},{projectKey:'offline',label:'Offline',unavailable:true,rows:[]}]);
+});

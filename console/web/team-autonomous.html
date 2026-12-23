@@ -21,6 +21,7 @@
    <a data-view="dashboard" href="#dashboard">全局概览</a>
    <a data-view="projects" href="#projects">项目管理</a>
    <a data-view="talent" href="#talent">人才中心</a>
+   <a data-view="secretary" href="#secretary">全局秘书</a>
    <a data-view="providers" href="#providers">AI Providers</a>
    <a data-view="runtime" href="#runtime">执行节点</a>
    <h2>当前项目</h2>
@@ -83,6 +84,11 @@
       <div class="actions"><button id="reloadProjectSetup" type="button">刷新选项</button><label>项目初始团队<select id="setupTeamStart"><option value="lead">先添加 Leader</option><option value="template">选团队模板</option><option value="later">暂不组队</option></select></label><button type="submit" id="createStandaloneProject" disabled>创建项目</button></div>
      </form>
     </dialog>
+   </section>
+   <section data-panel="secretary" hidden aria-labelledby="secretaryHeading">
+    <div class="projects-head"><h2 id="secretaryHeading" data-module-icon="secretary">Dot · 任务收件箱</h2><button id="refreshSecretary" type="button">刷新</button></div>
+    <p class="muted">一个秘书服务于所有已授权项目。员工提出的复杂任务需要审核；固定查询仍由 MCP 执行。执行回执不等于独立验收。</p>
+    <p id="secretaryStatus" role="status"></p><div id="secretaryRows"></div>
    </section>
    <section data-panel="talent" hidden><div class="projects-head"><h2 data-module-icon="talent" data-icon-tone="info">人力资源中心</h2><button id="newTalent">＋ 新建职业</button></div><div class="team-tabs" role="group" aria-label="人才分类"><button id="talentRoleTab" aria-pressed="true">职业人才库</button><button id="talentTeamTab" aria-pressed="false">团队模板</button></div><div id="talentRolePanel"><p class="muted">模板可复用，员工归属各自项目。</p><p id="talentStatus" role="status"></p><div id="talentCards" class="talent-grid"></div></div><div id="talentTeamPanel" hidden><p id="teamTemplateStatus" role="status"></p><div id="teamTemplateCards" class="talent-grid"></div></div></section>
    <section data-panel="work-chat" class="work-chat" hidden>

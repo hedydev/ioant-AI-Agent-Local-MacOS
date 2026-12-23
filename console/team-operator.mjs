@@ -56,6 +56,16 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
    }
    return {projects,readOnly:true};
   }
+  if(action==='secretaryDashboard'){
+   if(principal?.kind!=='local-console'||Object.keys(request).some(k=>k!=='action'))throw Error('operator_access_denied');
+   const projects=[];
+   for(const p of await service.listProjects()){
+    if(await authorize(principal,{projectKey:p.projectKey,action:'secretaryList'})!==true)continue;
+    try{const {rows}=await service.secretaryList(p.projectKey);projects.push({projectKey:p.projectKey,label:projectLabels.get(p.projectKey)??p.label??p.projectKey,rows});}
+    catch{projects.push({projectKey:p.projectKey,label:projectLabels.get(p.projectKey)??p.label??p.projectKey,unavailable:true,rows:[]});}
+   }
+   return {projects,observedAt:Date.now()};
+  }
   if(action==='dashboard'){
    if(Object.keys(request).some(k=>k!=='action'))throw Error('invalid_operator_action');
    const projects=await service.listProjects();const rows=[];

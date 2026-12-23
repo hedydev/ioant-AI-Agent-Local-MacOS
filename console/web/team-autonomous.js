@@ -1,3 +1,4 @@
+import {bindSecretaryInbox} from './team-secretary-ui.js';
 import {bindOfficeStereo} from './team-office-stereo-ui.js';
 import {employeeBindingStatus,paintEmployeeBindingHealth} from './team-employee-binding-health-ui.js';
 import {bindServiceHealth,bindServiceHealthDialog} from './team-service-health-ui.js';
@@ -1508,7 +1509,7 @@ const picker=$('#project'), links=[...document.querySelectorAll('[data-view]')]
 const panels=[...document.querySelectorAll('[data-panel]')]
 let projects=[],ready=false
 const view=()=>leadShortcutAvailable()&&location.hash==='#leader'?'work-chat':['#messages','#history'].includes(location.hash)?'overview':['#organization','#roles'].includes(location.hash)?'people':links.find(a=>a.hash===location.hash)?.dataset.view||'dashboard'
-const globalView=()=>['dashboard','projects','talent','providers','runtime'].includes(view())
+const globalView=()=>['dashboard','projects','talent','providers','runtime','secretary'].includes(view())
 function menu(open){
  document.body.classList.toggle('drawer',open)
  $('#menu').setAttribute('aria-expanded',String(open))
@@ -1604,7 +1605,7 @@ function clearProject(){
  ++documentsCycle;closeProjectDocument();
  planRoomUI.reset();setMobileChatThread(false);pendingDraft=null;directChatState=null;showTaskTab('execution');
  board=null;boardProject=null;chatMember=null;chatSignature='';chatRosterSignature='';clearTimeout(chatTimer);chatCycle++;hireCounts.clear();pendingHire=[];$('#hireDetails').close();$('#employeeDetail').close();
- for(const panel of panels.filter(p=>!['dashboard','talent','providers','runtime','office'].includes(p.dataset.panel))){
+ for(const panel of panels.filter(p=>!['dashboard','talent','providers','runtime','office','secretary'].includes(p.dataset.panel))){
   for(const el of panel.querySelectorAll('input,textarea'))el.value=el.id==='type'?'development':''
   for(const el of panel.querySelectorAll('select'))if(!['grantKind','taskState'].includes(el.id))el.replaceChildren();else if(el.id==='taskState')el.value=''
   for(const el of panel.querySelectorAll('div[id],p[id],h2[id]'))if(!el.querySelector('[id]'))el.replaceChildren()
@@ -1629,6 +1630,7 @@ function navigate(){
  if(!ready||busy)return
  if(view()==='providers')void refreshProviderSettings()
  else if(view()==='talent')run(refreshTalent,true)
+ else if(view()==='secretary')void secretaryInbox.refresh()
  else if(globalView())renderProjects()
  else if(picker.value&&boardProject!==picker.value)run(async()=>{await refreshTalent();await refresh();})
 }
@@ -1747,6 +1749,7 @@ async function refreshDashboard(){
  renderProjects()
  ready=true
 }
+const secretaryInbox=bindSecretaryInbox({request:teamSession,confirm:confirmTeamAction});
 $('#refreshDashboard').onclick=()=>run(refreshDashboard).then(navigate)
 showView()
 run(refreshDashboard).then(navigate)
