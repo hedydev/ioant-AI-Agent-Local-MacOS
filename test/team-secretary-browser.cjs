@@ -3,7 +3,7 @@ const base=path.join(__dirname,'../console/web');const calls=[];let state='await
 const server=http.createServer(async(req,res)=>{
  const u=new URL(req.url,'http://fixture');if(u.pathname==='/api/team/operator'){
   let input='';for await(const c of req)input+=c;const q=JSON.parse(input);calls.push(q);let data={};
-  if(q.action==='dashboard')data={projects:[{projectKey:'lab',label:'Lab',members:[],secretaryAvailable:true}]};
+  if(q.action==='dashboard')data={projects:[{projectKey:'lab',label:'Lab',members:[],assistantAvailable:true}]};
   if(q.action==='secretaryDashboard')data={projects:[{projectKey:'lab',label:'Lab',settings:flags,rows:[{...row,state}]}]};
   if(q.action==='secretarySettings')data=flags;
   if(q.action==='board')data={members:[],tasks:[],operatorControls:{},scheduler:{automatic:false},productRequests:[]};

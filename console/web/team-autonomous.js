@@ -1751,7 +1751,7 @@ async function refreshDashboard(){
  ready=true
 }
 const secretaryInbox=bindSecretaryInbox({request:teamSession,confirm:confirmTeamAction});
-function refreshProjectSecretary(){const p=projects.find(p=>p.projectKey===picker.value);return secretaryInbox.refreshProject(p?.secretaryAvailable===true?p:null);}
+function refreshProjectSecretary(){const p=projects.find(p=>p.projectKey===picker.value);return secretaryInbox.refreshProject(p?.assistantAvailable===true?p:null);}
 $('#refreshDashboard').onclick=()=>run(refreshDashboard).then(navigate)
 showView()
 run(refreshDashboard).then(navigate)
