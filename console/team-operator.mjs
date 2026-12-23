@@ -93,7 +93,7 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
    const projects=[];
    for(const p of await service.listProjects()){
     if(await authorize(principal,{projectKey:p.projectKey,action:'secretaryList'})!==true)continue;
-    try{const {rows,settings}=await service.secretaryList(p.projectKey);projects.push({projectKey:p.projectKey,label:projectLabels.get(p.projectKey)??p.label??p.projectKey,rows,...(settings?{settings}: {})});}
+    try{const {rows,settings,incidents}=await service.secretaryList(p.projectKey);projects.push({projectKey:p.projectKey,label:projectLabels.get(p.projectKey)??p.label??p.projectKey,rows,...(settings?{settings}: {}),...(incidents?{incidents}:{})});}
     catch{projects.push({projectKey:p.projectKey,label:projectLabels.get(p.projectKey)??p.label??p.projectKey,unavailable:true,rows:[]});}
    }
    return {projects,observedAt:Date.now()};

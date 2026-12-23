@@ -1,0 +1,116 @@
+import {DatabaseSync} from 'node:sqlite';
+import {createHash} from 'node:crypto';
+
+const valid=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,160}$/.test(v);
+const allowedCodes=new Set(['message_not_submitted','message_receipt_unverified','execution_receipt_unverified','dispatch_receipt_unverified','provider_node_unavailable']);
+const terminal=new Set(['receipt_verified','not_submitted_verified','node_recovered']);
+const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+
+// Only locally derived BR recovery facts are accepted. Text from an employee or
+// an ordinary Chat never becomes evidence, a recipient or an action here.
+export function openSecretaryIncidents(file,{now=Date.now}={}){
+ const db=new DatabaseSync(file);
+ db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
+ CREATE TABLE IF NOT EXISTS secretary_incidents(
+ project TEXT NOT NULL,id TEXT NOT NULL,member TEXT NOT NULL,generation INTEGER NOT NULL,
+ source TEXT NOT NULL,reference TEXT NOT NULL,code TEXT NOT NULL,state TEXT NOT NULL,
+ first_at INTEGER NOT NULL,last_at INTEGER NOT NULL,checked_at INTEGER,attempts INTEGER NOT NULL DEFAULT 0,last_result TEXT,
+ PRIMARY KEY(project,id));
+ CREATE TABLE IF NOT EXISTS secretary_incident_events(project TEXT NOT NULL,id TEXT NOT NULL,at INTEGER NOT NULL,kind TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS secretary_incident_project ON secretary_incidents(project,last_at DESC);
+ CREATE TABLE IF NOT EXISTS secretary_incident_scan(project TEXT PRIMARY KEY,checked_at INTEGER NOT NULL,status TEXT NOT NULL);`);
+ const get=db.prepare('SELECT * FROM secretary_incidents WHERE project=? AND id=?');
+ const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}};
+ return {
+  observe(p,m,g,f){
+   if(![p,m,f?.reference].every(valid)||!Number.isSafeInteger(g)||g<1||!allowedCodes.has(f.code)||
+    !['owner_work_chat','execution','dispatch','provider_node'].includes(f.source))throw Error('incident_scope_invalid');
+   const id=digest([p,m,g,f.source,f.reference,f.code]),at=now();
+   return tx(()=>{
+    if(!get.get(p,id)){
+     db.prepare("INSERT INTO secretary_incidents VALUES(?,?,?,?,?,?,?,'open',?,?,NULL,0,NULL)").run(p,id,m,g,f.source,f.reference,f.code,at,at);
+     db.prepare("INSERT INTO secretary_incident_events VALUES(?,?,?,'detected')").run(p,id,at);
+    }else db.prepare('UPDATE secretary_incidents SET last_at=? WHERE project=? AND id=?').run(at,p,id);
+    return get.get(p,id);
+   });
+  },
+  nodeHealth(p,m,g,node,state){
+   if(!['unreachable','not_ready','incompatible','account_unverified','verified'].includes(state))return;
+   const id=digest([p,m,g,'provider_node',node,'provider_node_unavailable']);
+   if(state!=='verified'){
+    const row=this.observe(p,m,g,{source:'provider_node',reference:node,code:'provider_node_unavailable'});
+    if(row.state==='node_recovered')tx(()=>{
+     db.prepare("UPDATE secretary_incidents SET state='open',last_at=?,checked_at=NULL WHERE project=? AND id=?").run(now(),p,id);
+     db.prepare("INSERT INTO secretary_incident_events VALUES(?,?,?,'detected_again')").run(p,id,now());
+    });
+   }else if(get.get(p,id)?.state==='open')tx(()=>{
+    db.prepare("UPDATE secretary_incidents SET state='node_recovered',checked_at=? WHERE project=? AND id=?").run(now(),p,id);
+    db.prepare("INSERT INTO secretary_incident_events VALUES(?,?,?,'node_recovered')").run(p,id,now());
+   });
+  },
+  checked(p,id,result){
+   if(!['unverified','read_failed','receipt_verified','not_submitted_verified'].includes(result))throw Error('incident_result_invalid');
+   return tx(()=>{const r=get.get(p,id);if(!r||terminal.has(r.state))return r;
+    const at=now(),state=terminal.has(result)?result:'open';
+    db.prepare('UPDATE secretary_incidents SET state=?,checked_at=?,attempts=attempts+1,last_result=? WHERE project=? AND id=?').run(state,at,result,p,id);
+    if(r.last_result!==result)db.prepare('INSERT INTO secretary_incident_events VALUES(?,?,?,?)').run(p,id,at,result);
+    return get.get(p,id);
+   });
+  },
+  scan(p,status){
+   if(!['checked','unavailable'].includes(status))throw Error('incident_scan_invalid');
+   db.prepare('INSERT INTO secretary_incident_scan VALUES(?,?,?) ON CONFLICT(project) DO UPDATE SET checked_at=excluded.checked_at,status=excluded.status').run(p,now(),status);
+  },
+  list(p){return {rows:db.prepare("SELECT * FROM secretary_incidents WHERE project=? ORDER BY CASE state WHEN 'open' THEN 0 ELSE 1 END,last_at DESC,id LIMIT 100").all(p),scan:db.prepare('SELECT checked_at,status FROM secretary_incident_scan WHERE project=?').get(p)??null};},
+  close(){db.close();}
+ };
+}
+
+// One exact original-receipt query per sweep. No send, retry, recruitment,
+// rebinding or task transfer methods are accepted by this interface.
+export function createSecretaryIncidentWatch({projects,enabled,members,recovery,incidents,reconcileOriginal,observeNodes=async()=>[],now=Date.now,minCheckMs=60000,onError=()=>{}}){
+ let pending=null,stopped=false,cursor=0;
+ async function run(){
+  const list=[...new Set(projects)];
+  if(!list.length||stopped)return;
+  const p=list[cursor++%list.length];
+  try{
+   if(!await enabled(p)||stopped)return;
+   const candidates=[];
+   let nodes=[],scanStatus='checked';
+   try{nodes=await observeNodes(p);}catch(e){scanStatus='unavailable';onError(e);}
+   if(!stopped&&await enabled(p))for(const n of nodes){
+    if(![n.memberId,n.nodeId].every(valid)||!Number.isSafeInteger(n.generation)||n.generation<1)continue;
+    incidents.nodeHealth(p,n.memberId,n.generation,n.nodeId,n.state);
+   }
+
+   for(const m of members(p)){
+    if(stopped||!await enabled(p))return;
+    if(!m.session_key||!['idle','working','waiting'].includes(m.state))continue;
+    const card=recovery(p,m);
+    if(!card||card.projectKey!==p||card.memberId!==m.id||card.generation!==m.generation)continue;
+    for(const f of card.findings){
+     if(!allowedCodes.has(f.code))continue;
+     const row=incidents.observe(p,m.id,m.generation,f);
+     if(f.source==='owner_work_chat'&&f.code==='message_receipt_unverified'&&row.state==='open'&&
+        (row.checked_at===null||now()-row.checked_at>=minCheckMs))candidates.push({m,row});
+    }
+   }
+   const next=candidates.sort((a,b)=>(a.row.checked_at??0)-(b.row.checked_at??0)||a.row.first_at-b.row.first_at)[0];
+   if(next&&!stopped&&await enabled(p)){
+    const {row,m}=next;let outcome='unverified';
+    try{
+     const result=await reconcileOriginal(p,m.id,m.generation,row.reference);
+     if(result?.id===row.reference&&result.memberId===m.id&&result.generation===m.generation){
+      if(result.state==='complete')outcome='receipt_verified';
+      else if(result.state==='not_sent')outcome='not_submitted_verified';
+     }
+    }catch{outcome='read_failed';}
+    incidents.checked(p,row.id,outcome);
+   }
+   if(!stopped&&await enabled(p))incidents.scan(p,scanStatus);
+  }catch(e){if(!stopped)try{if(await enabled(p))incidents.scan(p,'unavailable');}catch{};onError(e);}
+ }
+ return {poll(){if(stopped)return Promise.resolve();if(!pending)pending=run().finally(()=>{pending=null;});return pending;},
+  async close(){stopped=true;await pending;}};
+}

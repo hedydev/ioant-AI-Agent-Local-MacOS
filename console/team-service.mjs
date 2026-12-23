@@ -1,3 +1,4 @@
+import {openSecretaryIncidents,createSecretaryIncidentWatch} from './team-secretary-incident-watch.mjs';
 import {openTeamSecretaryIngress,writeSecretaryWorkerGrant} from './team-secretary-ingress.mjs';
 import {projectBrowserBindingRows} from './team-browser-binding-display.mjs';
 import {boundEmployeeModelEvidence} from './team-chatdock-verification.mjs';
@@ -324,6 +325,32 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     dispatches:dispatches.unsettled(projectKey).filter(d=>visibleIds.has(d.task_id)),ownerChat:health?.latest,lastConfirmedAt:health?.lastConfirmedAt});
    return card?{...card,reviewedAt:chatRecoveryReviews.find(card)}:null;
   };
+  const secretaryIncidents=secretary?open(openSecretaryIncidents,'secretary-incidents'):null;
+  const incidentEnabled=async p=>!closed&&secretary?.isEnabled(p)===true&&
+   (await adapters.policy(p))?.authorized===true&&(await secretary.ownerSettings(p)).teamEnabled===true;
+  const secretaryIncidentWatch=secretaryIncidents?createSecretaryIncidentWatch({
+   projects:secretaryProjects,enabled:incidentEnabled,members:p=>members.list(p),
+   recovery:makeChatRecovery,incidents:secretaryIncidents,
+   observeNodes:async p=>{
+    if(!nodeDirectory||!await incidentEnabled(p))return [];
+    const pins=members.list(p).filter(m=>m.session_key&&['idle','working','waiting'].includes(m.state)).flatMap(m=>{
+     try{const scope=chatRegistryScope(p,m.id,m.generation);return scope?.writerNodeId?[scope]:[];}catch{return [];}
+    });
+    if(!pins.length)return [];
+    const snapshot=await nodeDirectory.snapshot();
+    if(!await incidentEnabled(p))return [];
+    return pins.flatMap(scope=>{
+     let current;try{current=chatRegistryScope(p,scope.memberId,scope.generation);}catch{return [];}
+     if(JSON.stringify(current)!==JSON.stringify(scope))return [];
+     const node=snapshot?.nodes?.find(n=>n.id===scope.writerNodeId);
+     return node?[{memberId:scope.memberId,generation:scope.generation,nodeId:node.id,state:node.state}]:[];
+    });
+   },
+   reconcileOriginal:async(p,memberId,expectedGeneration,messageId)=>{
+    if(!ownerWorkChat||!await incidentEnabled(p))return null;
+    return ownerWorkChat.reconcileOriginal(p,{memberId,expectedGeneration,messageId});
+   },onError:adapters.onError
+  }):null;
   const chatHandoffAcks=open(openChatHandoffAcks,'chat-handoff-acks');
   const makeHandoffSignoff=readPackage=>createChatHandoffSignoff({store:chatHandoffAcks,async readScope(args){
    ensure();const policy=await adapters.policy(args.projectKey);ensure();
@@ -1067,7 +1094,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    },
    createDevelopmentTools(options={}){ensure();return createTeamDevelopmentRuntime({...options,members,dispatches,workspaces,git,authorizeCapability});},
    async secretarySubmit(p,request){return requireSecretary(p).ownerSubmit(p,request);},
-   async secretaryList(p){return {rows:await requireSecretary(p).ownerList(p),settings:await requireSecretary(p).ownerSettings(p)};},
+   async secretaryList(p){return {rows:await requireSecretary(p).ownerList(p),settings:await requireSecretary(p).ownerSettings(p),incidents:secretaryIncidents?.list(p)};},
    async secretarySettings(p){return requireSecretary(p).ownerSettings(p);},
    async updateSecretarySettings(p,input){return requireSecretary(p).ownerUpdateSettings(p,input);},
    async secretaryStatus(p,id){return requireSecretary(p).ownerStatus(p,id);},
@@ -1443,7 +1470,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
      id:r.id,revision:r.revision,...ownerLeadProposal.status(projectKey,r.id,r.revision)
     })):[],autonomousDelivery:projectAutonomousDelivery({pipeline:delivery,projectKey,policy,plans:currentPlans,requests:proposedRows}),planExecution:projectPlanExecution({plans:currentPlans,tasks:currentTasks,members:currentMembers,dispatches:currentDispatches,
      paused:policy.paused===true,executionEnabled:policy.allowHierarchicalPlanExecution===true}),hierarchicalExecutionEnabled:policy.allowHierarchicalPlanExecution===true,leadPlanDraftEnabled:!!leadDraft&&policy.allowPlanInvitations===true,leadPlanDrafts:leadDraft&&policy.allowPlanInvitations===true?proposedRows.filter(r=>r.state==='approved'&&!r.task_plan).flatMap(r=>{const receipt=leadDraft.status(projectKey,{id:r.id,requestRevision:r.revision});return receipt?[{id:r.id,revision:r.revision,...receipt}]:[];}):[],taskPlanReviews:currentPlans,recentBehavior:behavior.list(projectKey,{limit:5}).rows,enrollmentIncidentTracking:policy.trackEnrollmentIncidents!==false,leaderEnrollmentInbox:enrollmentIncidents.listOpen(projectKey),chatCreations:creationRows.map(creationSummary),developmentPolicy:employeeDevelopmentPolicy(),scheduler:runtime.status(projectKey),readiness:inspectTeamReadiness({adapters,providers,policy,responseEnabled,messageEnabled}),onboarding:currentMembers.map(m=>({memberId:m.id,generation:m.generation,persona:onboardingReceipts.persona(projectKey,m.id,m.generation),ready:onboardingReceipts.ready(projectKey,m.id,m.generation,roleProfiles.get(projectKey,m.role)?.revision??0)})),staffingRequests:staffing.list(projectKey),messageWaits:waits.list(projectKey),recentMessages:mailbox.recent(projectKey),employeeScreenshotReceipts:screenshotTransfers&&policy.allowEmployeeScreenshotTransfer===true?screenshotTransfers.list(projectKey,mailbox.recent(projectKey).map(m=>m.id)):[],productAttention:productAttention({requests:proposedRows,reports:visibleReports(projectKey),tasks:currentTasks}),productReports:visibleReports(projectKey),productRequests:proposalEnabled?proposedRows.map(r=>({...r,dialogue:productRequests.dialogue(projectKey,r.id)})):proposedRows,productProgress:proposedRows.map(r=>productProgress(r,currentTasks)),leaderDeliveryEnabled:leaderEnabled&&policy.allowLeaderDelivery===true,leaderQueue:inspectLeaderQueue({requests:visibleLeaderRequests,members,execution,projectKey}),responseProtectionEnabled:responseEnabled,messageDeliveryEnabled:messageEnabled,responseLanes:currentMembers.map(m=>execution.active(projectKey,m.id)).filter(Boolean),organization:organization.list(projectKey),capabilityGrants:grants.list(projectKey),skills:skills.list(projectKey),staffingCapacity:{max:policy.maxMembers??12,reserved:staffing.reserved(projectKey)},projectType:projectTypes.typeOf(projectKey),roles:projectTypes.listRoles(projectKey),roleProfiles:roleProfiles.list(projectKey),tasks:currentTasks,members:currentMembers,dispatches:currentDispatches,workspaces:workspaces.list(projectKey),recoveryRequired:currentDispatches.filter(d=>['reserved','sending','uncertain'].includes(d.state)).map(d=>({dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,state:d.state,updatedAt:d.updated_at}))};},
-   async close(){if(closed)return;closed=true;clearInterval(enrollmentTimer);clearInterval(successionTimer);await succession.drain();await enrollmentContinuation.drain();await observer?.close();clearInterval(deliveryTimer);clearInterval(screenshotTimer);await screenshotTransfers?.drain();await delivery?.drain();await deliveryAdapter?.close?.();await Promise.allSettled([...active].map(p=>runtime.stop(p)));await runtime.drain();for(const s of opened.reverse())s.close();}
+   async close(){if(closed)return;closed=true;clearInterval(secretaryIncidentTimer);await secretaryIncidentWatch?.close();clearInterval(enrollmentTimer);clearInterval(successionTimer);await succession.drain();await enrollmentContinuation.drain();await observer?.close();clearInterval(deliveryTimer);clearInterval(screenshotTimer);await screenshotTransfers?.drain();await delivery?.drain();await deliveryAdapter?.close?.();await Promise.allSettled([...active].map(p=>runtime.stop(p)));await runtime.drain();for(const s of opened.reverse())s.close();}
   };
   const enrollmentContinuation=createEnrollmentContinuation({store:chatCreations,advance:async request=>{
    ensure();
@@ -1488,6 +1515,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    try{await succession.poll();}catch(e){adapters.onError?.(e);}finally{pollingSuccession=false;}
   },5000):null;
   successionTimer?.unref?.();
+  const secretaryIncidentTimer=secretaryIncidentWatch?setInterval(()=>{void secretaryIncidentWatch.poll();},30000):null;
+  secretaryIncidentTimer?.unref?.();
   return service;
  }catch(e){for(const s of opened.reverse())s.close();throw e;}
 }

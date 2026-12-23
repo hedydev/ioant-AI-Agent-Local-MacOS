@@ -182,7 +182,18 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
    if(scope.role!=='lead'||!store.fits(row,scope)||row.state!=='complete'||manifestOf(row).length)throw Error('owner_chat_promotion_not_allowed');
    return row.body;
   },
-  async reconcile(p,{memberId,expectedGeneration,messageId}){
+  async reconcileOriginal(p,{memberId,expectedGeneration,messageId}){
+   await authorize(p,'reconcile');if(!uuid(messageId))throw Error('owner_chat_invalid_message');
+   const s=pin(p,memberId,expectedGeneration),r=store.get(p,messageId);
+   if(!store.fits(r,s))throw Error('owner_chat_scope_changed');
+   // A background observer never cancels a queued reservation or competes
+   // with a live sender. Its only action is the original receipt GET.
+   if(inflight.has(p+':'+messageId)||!['sending','uncertain'].includes(r.state))return rowView(r);
+   return reconcileReceipt(p,{memberId,expectedGeneration,messageId});
+  },
+  reconcile:reconcileReceipt
+ };
+ async function reconcileReceipt(p,{memberId,expectedGeneration,messageId}){
    await authorize(p,'reconcile');if(!uuid(messageId))throw Error('owner_chat_invalid_message');
    const s=pin(p,memberId,expectedGeneration),r=store.get(p,messageId);
    if(!store.fits(r,s))throw Error('owner_chat_scope_changed');
@@ -203,6 +214,5 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
    try{result=await (pinned?.client??client).jobByRequest(pinned?.accountId??s.accountId,r.request);}catch(e){if(selected||e.message==='chatdock_http_404')return rowView(r);throw e;}
    await current(s,'reconcile');
    return complete(s,r,lane,result,pinned);
-  }
- };
+ }
 }

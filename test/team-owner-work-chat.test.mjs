@@ -57,10 +57,10 @@ test('unknown result cannot be resent; only an exact readback settles it',async 
  const uncertain=await f.api.send(f.projectKey,f.input);
  assert.equal(uncertain.state,'uncertain');assert.equal(uncertain.replySource,undefined);
  f.mismatch(true);
- assert.equal((await f.api.reconcile(f.projectKey,f.input)).state,'uncertain');
+ assert.equal((await f.api.reconcileOriginal(f.projectKey,f.input)).state,'uncertain');
  assert.equal((await f.api.send(f.projectKey,f.input)).state,'uncertain');
  f.mismatch(false);
- assert.equal((await f.api.reconcile(f.projectKey,f.input)).state,'complete');
+ assert.equal((await f.api.reconcileOriginal(f.projectKey,f.input)).state,'complete');
  assert.equal(f.requests.length,1);
 });
 test('pending accepted work stays reserved for its member until verified receipt',async t=>{
@@ -82,6 +82,8 @@ test('recovery of pre-send crash never starts a new provider job',async t=>{
  const f=fixture(t);
  f.store.create({...f.scope,memberId:f.member.id,generation:1,conversationId:f.conversationId,memberName:'Dev A',role:'developer'},f.input.messageId,f.input.body,'项目负责人');
  f.execution.reserve({projectKey:f.projectKey,memberId:f.member.id,generation:1,kind:'instruction',workKey:'owner-chat:'+f.input.messageId});
+ assert.equal((await f.api.reconcileOriginal(f.projectKey,f.input)).state,'queued');
+ assert.equal(f.execution.active(f.projectKey,f.member.id).state,'reserved');
  assert.equal((await f.api.reconcile(f.projectKey,f.input)).state,'not_sent');
  assert.equal(f.execution.active(f.projectKey,f.member.id),null);
  assert.equal(f.requests.length,0);
