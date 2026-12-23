@@ -40,6 +40,16 @@ cargo tauri icon launcher/robot.svg --output src-tauri/icons >/dev/null
 cfg="$out/tauri-release-ios.json"
 printf '{"version":"%s","identifier":"com.ioant.openclaw.aiteam.mobile","bundle":{"iOS":{"bundleVersion":"%s","minimumSystemVersion":"16.0"}}}\n' "$version" "$build" > "$cfg"
 cargo tauri ios init --ci --skip-targets-install --config "$cfg"
+# Xcode 27 requires an explicit UIKit scene lifecycle declaration. The
+# updated Tao runtime supports single-scene apps and owns the delegate.
+python3 - <<'PYSCENE'
+from pathlib import Path
+import plistlib
+plists=list(Path("src-tauri/gen/apple").glob("*_iOS/Info.plist")); assert len(plists)==1
+p=plists[0]; data=plistlib.loads(p.read_bytes())
+data["UIApplicationSceneManifest"]={"UIApplicationSupportsMultipleScenes":False,"UISceneConfigurations":{"UIWindowSceneSessionRoleApplication":[{"UISceneConfigurationName":"Default Configuration","UISceneDelegateClassName":"TaoSceneDelegate"}]}}
+p.write_bytes(plistlib.dumps(data))
+PYSCENE
 generated="$(find src-tauri/gen/apple -type d -name 'AppIcon.appiconset' -print -quit)"
 [[ -n "$generated" && -f "$generated/Contents.json" ]] || { echo "generated AppIcon set is missing" >&2; exit 1; }
 python3 -c 'import json,pathlib,shutil,sys; out=pathlib.Path(sys.argv[1]); src=pathlib.Path("src-tauri/icons/ios"); names={x["filename"] for x in json.loads((out/"Contents.json").read_text())["images"] if "filename" in x}; assert names; [shutil.copyfile(src/n,out/n) for n in names]' "$generated"
@@ -102,6 +112,8 @@ else
  lane=ios-simulator; distribution=simulator; sdk=iphonesimulator
 fi
 plist="$app/Info.plist"
+/usr/libexec/PlistBuddy -c 'Print :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName' "$plist" | grep -qx 'TaoSceneDelegate'
+/usr/libexec/PlistBuddy -c 'Print :UIApplicationSceneManifest:UIApplicationSupportsMultipleScenes' "$plist" | grep -qx 'false'
 for entry in "CFBundleIdentifier|com.ioant.openclaw.aiteam.mobile" "CFBundleVersion|$build" "CFBundleShortVersionString|$version" "DTPlatformName|$sdk"; do
  key="${entry%%|*}"; expected="${entry#*|}"
  [[ "$(/usr/libexec/PlistBuddy -c "Print :$key" "$plist")" == "$expected" ]]

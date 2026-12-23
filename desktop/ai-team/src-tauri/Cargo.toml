@@ -9,12 +9,12 @@ name = "black_relay"
 crate-type = ["staticlib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "=2.6.3", features = [] }
-tauri-codegen = "=2.6.3"
-tauri-utils = "=2.9.3"
+tauri-build = { version = "=2.7.6", features = [] }
+tauri-codegen = "=2.7.6"
+tauri-utils = "=2.10.4"
 
 [dependencies]
-tauri = { version = "=2.11.5", features = [] }
-tauri-macros = "=2.6.3"
-tauri-runtime = "=2.11.3"
-tauri-runtime-wry = "=2.11.4"
+tauri = { version = "=2.12.5", features = [] }
+tauri-macros = "=2.7.6"
+tauri-runtime = "=2.12.4"
+tauri-runtime-wry = "=2.12.5"
