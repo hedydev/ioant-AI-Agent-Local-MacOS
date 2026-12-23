@@ -8,14 +8,15 @@ const known={
  unconfigured:['未配置','neutral'],
  unknown:['未检查','neutral']
 };
-const reasons={authorization_failed:['授权失败','danger'],connection_failed:['连接失败','danger'],account_check_unknown:['账号未核对','warning'],browser_session_error:['浏览器不可用','danger'],profile_mismatch:['账号不匹配','danger'],profile_not_ready:['账号未就绪','warning']};
+const reasons={authorization_failed:['授权失败','danger'],connection_failed:['连接失败','danger'],account_check_unknown:['账号未核对','warning'],browser_session_error:['浏览器不可用','danger'],profile_mismatch:['账号不匹配','danger'],profile_not_ready:['账号未就绪','warning'],connection_timeout:['连接超时','danger'],login_required:['需要重新登录','danger']};
+export function providerHealthReason(reason){return Object.hasOwn(reasons,reason)?reasons[reason]:null;}
 
 export function providerHealthRows(data,{stale=false}={}){
  const checkedAt=Number.isSafeInteger(data?.checkedAt)?data.checkedAt:null;
  const raw=Array.isArray(data?.nodes)&&data.nodes.length?data.nodes:[{id:'providers',label:'AI Providers',state:data?.state}];
  return [{id:'black-relay',label:'Black Relay',state:data&&!stale?'verified':'unknown'},{id:'default-provider',label:'默认连接',...(data?.primary??{state:'unknown'})},...raw].map(n=>{
   const write=n.writeState==='reconciliation_required'?['写入待核对','danger']:n.writeState==='busy'?['正在执行','warning']:null;
-  const [status,tone]=stale?known.unknown:n.state==='verified'&&write?write:(reasons[n.reason]??known[n.state]??known.unknown);
+  const [status,tone]=stale?known.unknown:n.state==='verified'&&write?write:(providerHealthReason(n.reason)??(Object.hasOwn(known,n.state)?known[n.state]:known.unknown));
   return {id:n.id??n.label,name:typeof n.label==='string'?n.label:'AI Providers',status,tone,checkedAt};
  });
 }
@@ -61,15 +62,18 @@ export function bindServiceHealth({root,request,icon,now=Date.now,intervalMs=300
   }
   strip.replaceChildren(...chips);
  }
- function accept(data){
+ function accept(data,directBase=undefined){
   if(!Array.isArray(data?.nodes))throw Error('invalid_status');
-  if(last&&Number(data.checkedAt)<Number(last.checkedAt))return;
+  // A fresh, sole polling request can establish a new clock baseline after
+  // rollback. Delayed detail requests cannot overwrite a newer observation.
+  if(last&&Number(data.checkedAt)<Number(last.checkedAt)&&directBase!==last)return;
   last=data;render(last);
  }
  async function refresh(scheduled=false){
-  if(root.hidden||running||(!scheduled&&now()-checked<intervalMs))return;
-  running=true;checked=now();
-  try{accept(await request({action:'providerNodeSignals'}));}
+  const age=now()-checked;
+  if(root.hidden||running||(!scheduled&&age>=0&&age<intervalMs))return;
+  running=true;checked=now();const directBase=last;
+  try{accept(await request({action:'providerNodeSignals'}),directBase);}
   catch{render(last,true);}
   finally{running=false;}
  }

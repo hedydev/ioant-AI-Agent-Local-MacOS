@@ -1,6 +1,6 @@
 const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const base=path.join(__dirname,'../console/web');
-const id='fixture',memberId='qa';let good=true,defaultGood=true,writeBlocked=false;const requests=[];
+const id='fixture',memberId='qa';let good=true,defaultGood=true,writeBlocked=false,badReason="browser_session_error",clockOffset=0;const requests=[];
 const members=[{id:memberId,name:'Archived acknowledgment',state:'idle',role:'developer',generation:3,chatBinding:{state:'bound'},enrollmentStatus:{state:'ready'}}];
 const native=http.createServer(async(req,res)=>{
  const u=new URL(req.url,'http://fixture');
@@ -11,9 +11,9 @@ const native=http.createServer(async(req,res)=>{
   if(q.action==='board')data={members,tasks:[],operatorControls:{},productRequests:[],roleProfiles:[],onboarding:[{ready:true,memberId,generation:3}],
    chatCreations:[{state:'complete',memberId,generation:3}],ownerWorkChatReady:{qa:true},ownerDmAttachmentReady:{}};
   const primary=defaultGood?{state:'verified',...(writeBlocked?{writeState:'reconciliation_required'}:{})}:{state:'unreachable',reason:'authorization_failed'};
-  const nodes=[{id:'m1',label:'m1 pro',state:good?'verified':'account_unverified',...(!good?{reason:'browser_session_error'}:writeBlocked?{writeState:'reconciliation_required'}:{})},{id:'i7',label:'mac i7',state:'verified'}];
-  if(q.action==='providerNodeSignals')data={checkedAt:Date.now(),nodes,primary};
-  if(q.action==='providerConnectionStatus')data={checkedAt:Date.now(),configured:true,reachable:defaultGood,compatible:defaultGood,ready:defaultGood,primary,providerNodes:{nodes,checkedAt:Date.now()}};
+  const nodes=[{id:'m1',label:'m1 pro',state:good?'verified':'account_unverified',...(!good?{reason:badReason}:writeBlocked?{writeState:'reconciliation_required'}:{})},{id:'i7',label:'mac i7',state:'verified'}];
+  if(q.action==='providerNodeSignals')data={checkedAt:Date.now()+clockOffset,nodes,primary};
+  if(q.action==='providerConnectionStatus')data={checkedAt:Date.now()+clockOffset,configured:true,reachable:defaultGood,compatible:defaultGood,ready:defaultGood,primary,providerNodes:{nodes,checkedAt:Date.now()+clockOffset}};
   if(q.action==='readEmployeeBindingHealth')data={projectKey:id,checkedAt:Date.now(),members:[{memberId,generation:3,state:good?'verified':'unverified'}]};
   if(q.action==='listOwnerWorkChat')data={messages:[]};
   if(q.action==='talentCatalog'||q.action==='teamTemplates')data={templates:[]};
@@ -28,7 +28,7 @@ const native=http.createServer(async(req,res)=>{
  await new Promise(r=>native.listen(0,'127.0.0.1',r));const browser=await chromium.launch({executablePath:process.env.QA_CHROME_EXECUTABLE});
  try{
   for(const width of [1200,390]){
-   good=true;defaultGood=true;writeBlocked=false;const page=await browser.newPage({viewport:{width,height:844}});
+   good=true;defaultGood=true;writeBlocked=false;badReason="browser_session_error";clockOffset=0;const page=await browser.newPage({viewport:{width,height:844}});
    await page.clock.install();await page.goto('http://127.0.0.1:'+native.address().port+'/autonomous?project=fixture#people');
    const strip=page.getByRole('navigation',{name:'服务健康状态'}),notice=page.locator('#serviceHealthNotice');
    const m1=strip.locator('a',{hasText:'m1 pro'});
@@ -70,6 +70,16 @@ const native=http.createServer(async(req,res)=>{
    await m1.getByText('正常',{exact:true}).waitFor();await notice.getByText(/m1 pro 已恢复/).waitFor();
    assert.equal(await draft.inputValue(),'保留这条测试草稿');
    assert.equal(requests.filter(x=>x.action==='sendOwnerWorkChat').length,0);
+   // A real health poll on a rolled-back wall clock must not keep showing green.
+   good=false;badReason='login_required';clockOffset=-60000;await page.clock.fastForward(31000);
+   await m1.getByText('需要重新登录',{exact:true}).waitFor();await notice.getByText(/m1 pro · 需要重新登录/).waitFor();
+   assert.equal(await strip.locator('a',{hasText:'mac i7'}).getByText('正常',{exact:true}).count(),1);
+   await page.evaluate(()=>location.hash='providers');await page.locator('#checkChatDock').click();
+   await page.locator('#providerNodesList').getByText('m1 pro · 需要重新登录',{exact:true}).waitFor();
+   badReason='connection_timeout';await page.locator('#checkChatDock').click();
+   await page.locator('#providerNodesList').getByText('m1 pro · 连接超时',{exact:true}).waitFor();
+   await m1.getByText('连接超时',{exact:true}).waitFor();
+   good=true;await page.locator('#checkChatDock').click();await m1.getByText('正常',{exact:true}).waitFor();
    const box=await strip.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width+1,JSON.stringify({box,width}));
    await page.close();
   }

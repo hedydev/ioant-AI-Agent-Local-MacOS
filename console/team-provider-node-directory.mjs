@@ -61,7 +61,8 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWr
  }
  let healthPromise=null,latest=null;
  async function snapshot(){
-  if(latest&&now()-latest.checkedAt<4000)return latest;
+  const age=latest?now()-latest.checkedAt:NaN;
+  if(latest&&age>=0&&age<4000)return latest;
   if(healthPromise)return healthPromise;
   healthPromise=Promise.all([...nodes.values()].map(async n=>{
    const profile={id:n.id,label:n.label};const client=clients.get(n.id);
@@ -74,8 +75,8 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWr
     const exact=accounts.filter(a=>a?.id===n.accountId&&a.profileId===n.profileId);
     const a=exact.length===1?exact[0]:null;
     return a?.authorized===true&&a?.state==='ready'?{...profile,state:'verified'}:
-      {...profile,state:'account_unverified',reason:!a?'profile_mismatch':a.state==='error'?'browser_session_error':'profile_not_ready'};
-   }catch{return {...profile,state:'unreachable'};}
+      {...profile,state:'account_unverified',reason:!a?'profile_mismatch':a.state==='error'?'browser_session_error':['login_required','expired','logged_out'].includes(a.state)?'login_required':'profile_not_ready'};
+   }catch(error){const reason=['chatdock_http_401','chatdock_http_403'].includes(error?.message)?'authorization_failed':error?.name==='AbortError'||error?.name==='TimeoutError'?'connection_timeout':'connection_failed';return {...profile,state:'unreachable',reason};}
   })).then(rows=>latest={state:nodes.size?'observing':'unconfigured',readOnly:true,checkedAt:now(),nodes:rows}).finally(()=>{healthPromise=null;});
   return healthPromise;
  }

@@ -70,3 +70,30 @@ test('independent Provider HTTP endpoints render through the authenticated Black
   await close(server);await Promise.all(servers.filter(x=>x.listening).map(close));
  }
 });
+
+// Real independent loopback servers: authorization, login state, timeout,
+// recovery and rollback of wall clock must never poison the healthy peer.
+test('isolates real node faults and distinguishes auth, login, timeout and recovery',async()=>{
+ let now=10000,mode='healthy';const tracked=[];
+ const servers=[0,1].map(i=>createServer((req,res)=>{
+  const path=new URL(req.url,'http://127.0.0.1').pathname;tracked.push({i,path,method:req.method});
+  if(req.method!=='GET'||req.headers.authorization!=='Bearer fixture-node-'+i)return res.writeHead(403).end('{}');
+  if(i===1&&mode==='auth')return res.writeHead(401).end('{}');
+  if(i===1&&mode==='timeout')return; // real abort, not a mocked response
+  const payload=path==='/v1/provider/runtime'?{protocolVersion:13,providerApiVersion:'1.1',ready:true}:path==='/v1/provider/accounts'?{accounts:[{id:uid(i+1),profileId:uid(i+1),state:i===1&&mode==='login'?'login_required':'ready',authorized:!(i===1&&mode==='login') }]}:null;
+  res.writeHead(payload?200:404,{'content-type':'application/json'}).end(JSON.stringify(payload??{}));
+ }));
+ try{
+  const ports=await Promise.all(servers.map(start));
+  const nodes=ports.map((port,i)=>({id:'node-'+i,label:'Fixture '+i,port,accountId:uid(i+1),profileId:uid(i+1),tokenFile:'/fixture/'+i}));
+  const dir=createProviderNodeDirectory({catalog:{schemaVersion:1,nodes,bindings:[]},readToken:file=>'fixture-node-'+file.at(-1),now:()=>now});
+  const read=async(expected,reason)=>{const rows=(await dir.snapshot()).nodes;assert.equal(rows[0].state,'verified');assert.equal(rows[1].state,expected);assert.equal(rows[1].reason,reason);assert.ok(!JSON.stringify(rows).includes('fixture-node-'));};
+  await read('verified',undefined);
+  const baseline=tracked.length;mode='auth';now-=1000; // no stale good result after backward clock jump
+  await read('unreachable','authorization_failed');assert.ok(tracked.length>baseline);
+  mode='login';now+=5000;await read('account_unverified','login_required');
+  mode='timeout';now+=5000;await read('unreachable','connection_timeout');
+  mode='healthy';now+=5000;const readsBefore=tracked.length;const rows=await Promise.all([dir.snapshot(),dir.snapshot(),dir.snapshot()]);assert.deepEqual(rows[0],rows[1]);assert.equal(tracked.length-readsBefore,4);await read('verified',undefined);
+  assert.ok(tracked.every(r=>r.method==='GET'));
+ }finally{await Promise.all(servers.filter(x=>x.listening).map(close));}
+});

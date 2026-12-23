@@ -17,3 +17,13 @@ test('connected node with explicit write reconciliation requirement is danger an
  const rows=providerHealthRows({checkedAt:1,primary:{state:'verified',writeState:'reconciliation_required'},nodes:[{id:'m1',label:'M1',state:'verified',writeState:'reconciliation_required'},{id:'i7',label:'i7',state:'verified',writeState:'eligible'}]});
  assert.equal(rows.find(r=>r.id==='m1').status,'写入待核对');assert.equal(rows.find(r=>r.id==='m1').tone,'danger');assert.equal(rows.find(r=>r.id==='default-provider').tone,'danger');assert.equal(rows.find(r=>r.id==='i7').tone,'success');
 });
+
+test('node authorization, expired login and timeout are distinct visible danger states',()=>{
+ const rows=providerHealthRows({checkedAt:100,nodes:[{id:'a',label:'M1',state:'unreachable',reason:'authorization_failed'},{id:'b',label:'i7',state:'account_unverified',reason:'login_required'},{id:'c',label:'timeout',state:'unreachable',reason:'connection_timeout'}]});
+ assert.deepEqual(rows.slice(2).map(r=>[r.status,r.tone]),[['授权失败','danger'],['需要重新登录','danger'],['连接超时','danger']]);
+});
+
+test('unexpected status reason cannot crash or pretend known health',()=>{
+ const rows=providerHealthRows({checkedAt:100,nodes:[{id:'a',label:'M1',state:'unreachable',reason:'constructor'},{id:'b',label:'i7',state:'__proto__',reason:'__proto__'}]});
+ assert.deepEqual(rows.slice(2).map(r=>[r.status,r.tone]),[['未连接','danger'],['未检查','neutral']]);
+});
