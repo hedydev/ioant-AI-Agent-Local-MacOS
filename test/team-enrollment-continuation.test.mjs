@@ -53,3 +53,13 @@ test('polling resumes after reload by existing creation/ACK receipts; UI opts in
  await advanceProjectEmployeeEnrollment({api,member,action:{label:'create'},stillCurrent:()=>true});
  assert.deepEqual(calls,[['createEmployeeChat',{memberId,expectedGeneration:1,continueEnrollment:true}]]);
 });
+
+
+test('new employee generation has opaque unique creation reference; retry preserves request and original prompt',async()=>{
+ const s=openTeamCreationStore(':memory:');const prompts=[];
+ try{const client={jobByRequest:async()=>{throw Error('receipt not yet available')}};
+ const start=createTeamSessionCreation({store:s,members:{get:()=>({role:'developer',state:'unbound',generation:0,session_key:null,task_id:null})},creator:{authorize:async()=>true,createConversation:async p=>{prompts.push(p.text);throw Error('uncertain')}},inspection:client,authorizeScope:async()=>true});
+ const base={projectKey,expectedGeneration:0,accountId,projectId};const a=await start({...base,memberId});await assert.rejects(start({...base,memberId}),/receipt not yet available/);await start({...base,memberId:'other-member'});
+ assert.equal(prompts.length,2); assert.match(prompts[0],/Enrollment reference: [a-f0-9]{32}\./);assert.notEqual(prompts[0],prompts[1]);assert.equal(s.list(projectKey).find(x=>x.member_id===memberId).request_id,a.request_id);
+ }finally{s.close();}
+});

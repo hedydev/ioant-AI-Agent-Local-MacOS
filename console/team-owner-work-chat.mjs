@@ -118,12 +118,19 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
      !runtime.jobReconciliation||!runtime.instantSelectionSupported||!(await verifyChatDockMembership(transport,{...s,accountId:delivery?.accountId??s.accountId})).verified)throw Error('owner_chat_provider_not_ready');
     lane=execution.reserve({projectKey:p,memberId,generation:s.generation,kind:'instruction',workKey:laneKey(messageId)});
     const activity=await transport.activeJob(delivery?.accountId??s.accountId,s.conversationId), observed=inspectProviderActivity(activity);
+     const guardedCapabilities=provider?.capabilities;
+     // An exact registered target can rely on the Provider's explicit
+     // guarded target navigation/submit contract. Unknown alone is not idle.
+     const verifyTextOnSubmit=!fileBatch&&observed==='unknown'&&activity?.job===null&&!activity.uncertainJob&&
+      activity.runtime?.known===false&&activity.runtime?.matchesConversation===false&&activity.runtime?.active===false&&activity.runtime?.state==='unknown'&&
+      activity.sendAdmission?.state==='eligible'&&activity.sendAdmission.browserCheckOnSubmit===true&&
+      ['targetBoundSubmit','serializedBrowserOperations','committedNavigation','singleActiveGeneration','safeStartupConversationRecovery'].every(k=>guardedCapabilities?.[k]===true);
      const verifyInIsolatedTab=fileBatch&&provider?.capabilities?.ownerScopedLocalFilesV1===true&&observed==='unknown'&&!activity.job&&!activity.uncertainJob&&activity.sendAdmission?.state==='eligible'&&activity.sendAdmission.browserCheckOnSubmit===true;
 
-     if(delivery&&(activity?.job!==null||activity.uncertainJob||activity.sendAdmission?.state!=='eligible'||
-      activity.runtime?.matchesConversation!==true||activity.runtime?.conversationId!==s.conversationId||activity.runtime?.active!==false))
+     if(delivery&&(activity?.job!==null||activity.uncertainJob||activity.sendAdmission?.state!=='eligible'||activity.runtime?.active!==false||
+      (!verifyTextOnSubmit&&(activity.runtime?.matchesConversation!==true||activity.runtime?.conversationId!==s.conversationId))))
       throw Error('pilot_node_active_state_unverified');
-     if(lane.state!=='reserved'||(observed!=='idle'&&!verifyInIsolatedTab))throw Error('owner_chat_member_busy');
+     if(lane.state!=='reserved'||(observed!=='idle'&&!verifyInIsolatedTab&&!verifyTextOnSubmit))throw Error('owner_chat_member_busy');
     await current(s,'send');
     if(fileBatch&&await allowAttachments(s)!==true)throw Error('owner_chat_attachments_disabled');
     delivery?.start();

@@ -6,7 +6,7 @@ import {openEmployeeExecution} from '../console/team-employee-execution.mjs';
 import {parseOwnerDmAttachments} from '../console/team-owner-dm-attachments.mjs';
 import {createChatDockClient} from '../console/team-chatdock-client.mjs';
 
-function fixture(t,{delay=false,busy=false,attachmentScope=false,attachmentCapability=false}={}){
+function fixture(t,{delay=false,busy=false,attachmentScope=false,attachmentCapability=false,closed=false,guarded=false,uncertain=false}={}){
  const projectKey='ai-team-lab',accountId=randomUUID(),conversationId=randomUUID(),projectId='g-p-'+'a'.repeat(32);
  const scope={projectKey,accountId,projectId};
  const member={id:'dev-a',role:'developer',name:'Dev A',session_key:conversationId,state:'idle',generation:1};
@@ -20,11 +20,11 @@ function fixture(t,{delay=false,busy=false,attachmentScope=false,attachmentCapab
    attachmentsAccepted:attachmentProof==='wrong'?[]:parseOwnerDmAttachments(sent.attachments).manifest
  }: {})}});
  const client={
-  runtime:async()=>({protocolVersion:13,providerApiVersion:'1.1',ready:true,capabilities:{modelModeSelection:true,modelModes:['instant'],verifiedCompletion:true,persistentRequestIds:true,jobReconciliation:true,ownerDmAttachmentsV1:attachmentCapability}}),
+  runtime:async()=>({protocolVersion:13,providerApiVersion:'1.1',ready:true,capabilities:{modelModeSelection:true,modelModes:['instant'],verifiedCompletion:true,persistentRequestIds:true,jobReconciliation:true,ownerDmAttachmentsV1:attachmentCapability,targetBoundSubmit:guarded,serializedBrowserOperations:guarded,committedNavigation:guarded,singleActiveGeneration:guarded,safeStartupConversationRecovery:guarded}}),
   accounts:async()=>({accounts:[{id:accountId,profileId:accountId,authorized:true,state:'ready'}]}),
   projects:async()=>({projects:[{id:projectId}]}),
   projectConversations:async()=>({projectId,conversations:[{id:conversationId,projectId}],cursor:null}),
-  activeJob:async()=>({runtime:{known:true,state:busy?'busy':'idle'}}),
+  activeJob:async()=>closed?{job:null,uncertainJob:uncertain,runtime:{known:false,active:false,matchesConversation:false,state:'unknown'},sendAdmission:{state:'eligible',browserCheckOnSubmit:true}}:({runtime:{known:true,state:busy?'busy':'idle'}}),
   async postOwnerWorkChat(request){requests.push(request);sent=request;if(lost)throw Error('lost_ack');return delay?{job:{...data().job,status:'streaming',completionVerified:false}}:data();},
   async postOwnerWorkChatAttachments(request){
    requests.push(request);sent=request;
@@ -154,4 +154,11 @@ test('file MIME, extension, metadata and bytes cannot contradict one another',()
  for(const files of [[sample('../test.txt')],[sample('a.txt'),sample('A.txt')],[{...sample(),mime:'image/png'}],
   [{...sample(),size:1}],[{...sample(),url:'https://example.com'}],[{...sample(),dataBase64:'%%%%'}],
   [sample('camera.mp4')],[{...sample('fake.png'),mime:'image/png'}]])assert.throws(()=>parseOwnerDmAttachments(files),/invalid_attachments/);
+});
+
+
+test('exact registered closed chat uses guarded target navigation, not guessed idle',async t=>{
+ const good=fixture(t,{closed:true,guarded:true});assert.equal((await good.api.send(good.projectKey,good.input)).state,'complete');assert.equal(good.requests.length,1);
+ const missing=fixture(t,{closed:true});assert.equal((await missing.api.send(missing.projectKey,missing.input)).state,'not_sent');assert.equal(missing.requests.length,0);
+ const uncertain=fixture(t,{closed:true,guarded:true,uncertain:true});assert.equal((await uncertain.api.send(uncertain.projectKey,uncertain.input)).state,'not_sent');assert.equal(uncertain.requests.length,0);
 });

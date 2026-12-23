@@ -13,7 +13,7 @@ const a={id:'mac-a',label:'Mac A',port:38490,accountId:id(1),profileId:id(1),tok
 const b={id:'mac-b',label:'Mac B',port:38491,accountId:id(2),profileId:id(2),tokenFile:'/no/token-b'};
 const assignment=(node,memberId,conversationId,generation=1)=>({projectKey:'lab',memberId,generation,providerProjectId:proj,conversationId,nodeId:node.id,accountId:node.accountId,profileId:node.profileId});
 const src={schemaVersion:1,nodes:[a,b],bindings:[assignment(a,'dev-a',id(11)),assignment(b,'dev-b',id(12))]};
-function fixture({notReady,profileMismatch,pageBad,hook,document=src,upstream,activities}={}){
+function fixture({notReady,profileMismatch,pageBad,hook,document=src,upstream,activities,guarded=false,userIds}={}){
  const calls=[];
  const members=new Map(document.bindings.map(x=>[x.memberId,{id:x.memberId,state:'idle',generation:x.generation,session_key:x.conversationId}]));
  const chatRegistry={
@@ -27,8 +27,8 @@ function fixture({notReady,profileMismatch,pageBad,hook,document=src,upstream,ac
   assert.equal(url.hostname,'127.0.0.1');assert.equal(options.headers.authorization,'Bearer local-secret-'+node.tokenFile);
   calls.push([node.id,url.pathname,url.searchParams.get('accountId')]);
   const payload={
-   '/v1/provider/runtime':()=>({protocolVersion:13,providerApiVersion:'1.1',ready:node.id!==notReady}),
-   '/v1/provider/accounts':()=>({accounts:[{id:node.accountId,profileId:node.id===profileMismatch?id(4):node.profileId,state:'ready',authorized:true,...(upstream?.[node.id]?{upstreamAccountId:upstream[node.id]}:{})}]}),
+   '/v1/provider/runtime':()=>({protocolVersion:13,providerApiVersion:'1.1',ready:node.id!==notReady,...(guarded?{capabilities:{targetBoundSubmit:true,serializedBrowserOperations:true,committedNavigation:true,singleActiveGeneration:true,safeStartupConversationRecovery:true}}:{})}),
+   '/v1/provider/accounts':()=>({accounts:[{id:node.accountId,profileId:node.id===profileMismatch?id(4):node.profileId,state:'ready',authorized:true,...(upstream?.[node.id]?{upstreamAccountId:upstream[node.id],userId:userIds?.[node.id]||'same-user'}:{})}]}),
    '/v1/provider/projects':()=>({projects:[{id:proj}]}),
    ['/v1/provider/conversations/'+id(11)+'/active-job']:()=>{
     assert.equal(url.searchParams.get('accountId'),node.accountId);
@@ -143,4 +143,15 @@ test('configured default reads only the matching pinned node reference and fails
   chmodSync(tokenFile,0o644);
   assert.throws(()=>resolveDefaultProviderToken(options),/private_file_required/);
  }finally{rmSync(path,{recursive:true,force:true});}
+});
+
+
+test('explicit node transfer requires same upstream identity and positive original idle; guarded target may be off-page',async()=>{
+ const source={job:null,uncertainJob:false,runtime:{known:true,active:false,state:'idle',matchesConversation:true,conversationId:id(11)},sendAdmission:{state:'eligible'}};
+ const target={job:null,uncertainJob:false,runtime:{known:false,active:false,state:'unknown',matchesConversation:false},sendAdmission:{state:'eligible',browserCheckOnSubmit:true}};
+ const scope={projectId:proj,chatId:id(11),accountId:a.accountId};const both={upstream:{[a.id]:'same',[b.id]:'same'},activities:{[a.id]:source,[b.id]:target},guarded:true};
+ assert.equal(await fixture(both).dir.verifySwitchCandidate(b.id,scope,a.id),true);
+ assert.equal(await fixture({...both,userIds:{[a.id]:'u1',[b.id]:'u2'}}).dir.verifySwitchCandidate(b.id,scope,a.id),false);
+ assert.equal(await fixture({...both,guarded:false}).dir.verifySwitchCandidate(b.id,scope,a.id),false);
+ assert.equal(await fixture({...both,activities:{...both.activities,[a.id]:target}}).dir.verifySwitchCandidate(b.id,scope,a.id),false);
 });

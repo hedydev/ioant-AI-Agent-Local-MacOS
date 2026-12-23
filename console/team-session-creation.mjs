@@ -21,9 +21,17 @@ export function createTeamSessionCreation({store,members,creator,inspection,auth
    throw Error('session_creation_scope_invalid');
   const member=eligible(projectKey,memberId,expectedGeneration);
   if(!member)throw Error('session_creation_employee_not_eligible');
-  const plan={accountId,projectId,modelMode:'instant',
+  const legacyPlan={accountId,projectId,modelMode:'instant',
    text:'Application enrollment only. You are the assigned project employee for the '+member.role+' role. Do not call tools, assign work or take external actions. Reply: READY.'};
-  const digest=createHash('sha256').update(JSON.stringify(plan)).digest('hex');
+  // Stable opaque correlation for a new employee generation; the same role
+  // across different employees cannot accidentally share the same prompt hash.
+  // A legacy durable reservation keeps its original digest on recovery.
+  const reference=createHash('sha256').update(JSON.stringify([projectKey,memberId,expectedGeneration+1,accountId,projectId])).digest('hex').slice(0,32);
+  const correlatedPlan={...legacyPlan,text:legacyPlan.text+' Enrollment reference: '+reference+'.'};
+  const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const existing=store.list?.(projectKey).find(row=>row.member_id===memberId&&row.generation===expectedGeneration+1);
+  const plan=existing?.payload_digest===hash(legacyPlan)?legacyPlan:correlatedPlan;
+  const digest=hash(plan);
   const scope={project_key:projectKey,member_id:memberId,generation:expectedGeneration+1,account_id:accountId,project_id:projectId};
   if(await authorizeScope(projectKey,scope)!==true||await creator.authorize({...scope})!==true)
    throw Error('session_creation_not_authorized');

@@ -144,14 +144,26 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWr
  }
  async function verifySwitchCandidate(targetId,s,previousId){
   const source=previousId?[nodes.get(previousId)]:[...nodes.values()].filter(n=>n.accountId===s.accountId);
-  if(source.length!==1||!source[0])return false;
+  if(source.length!==1||!source[0]||!nodes.has(targetId))return false;
+  // A project can be shared across different upstream accounts. Moving the
+  // writer requires exact authenticated account AND user equality, not just
+  // project visibility. Original node must positively observe the target idle.
+  let identity=null;
   for(const nodeId of new Set([source[0].id,targetId])){
    if(await verifyCandidate(nodeId,s)!==true)return false;
    const n=nodes.get(nodeId),client=clients.get(nodeId);
    try{
-    const a=await client.activeJob(n.accountId,s.chatId);
-    if(a?.job!==null||a.uncertainJob||a.sendAdmission?.state!=='eligible'||a.runtime?.known!==true||a.runtime?.active!==false||
-       a.runtime?.matchesConversation!==true||a.runtime?.conversationId!==s.chatId)return false;
+    const [runtime,accounts,a]=await Promise.all([client.runtime(),client.accounts(),client.activeJob(n.accountId,s.chatId)]);
+    const profiles=accounts.accounts?.filter(x=>x.id===n.accountId&&x.profileId===n.profileId&&x.authorized===true&&x.state==='ready');
+    const profile=profiles?.length===1?profiles[0]:null;
+    if(!profile?.upstreamAccountId||!profile.userId)return false;
+    const exactIdentity=JSON.stringify([profile.upstreamAccountId,profile.userId]);
+    if(identity&&exactIdentity!==identity)return false;identity=exactIdentity;
+    if(a?.job!==null||a.uncertainJob||a.sendAdmission?.state!=='eligible'||a.runtime?.active!==false)return false;
+    const exactIdle=a.runtime.known===true&&a.runtime.state==='idle'&&a.runtime.matchesConversation===true&&a.runtime.conversationId===s.chatId;
+    const guardedTarget=nodeId!==source[0].id&&a.runtime.known===false&&a.runtime.matchesConversation===false&&a.runtime.state==='unknown'&&a.sendAdmission.browserCheckOnSubmit===true&&
+     ['targetBoundSubmit','serializedBrowserOperations','committedNavigation','singleActiveGeneration','safeStartupConversationRecovery'].every(k=>runtime?.capabilities?.[k]===true);
+    if(!exactIdle&&!guardedTarget)return false;
    }catch{return false;}
   }
   return true;
