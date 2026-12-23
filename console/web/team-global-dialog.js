@@ -1,7 +1,7 @@
 // App-wide dialog chrome and asynchronous confirmation.
 const selector='dialog';
 const closePattern=/^(?:关闭(?:弹窗)?|取消)$/u;
-let initialized=false,confirmation=null,pending=null;
+let initialized=false,confirmation=null,pending=null,scrollLock=null,touchY=null,modalStack=[];
 function appClose(d){
  if(!d?.open)return;
  if(typeof d.requestClose==='function'){d.requestClose();return;}
@@ -24,6 +24,43 @@ function chrome(d){
  close.dataset.teamDialogClose='true';
  if(!close.getAttribute('aria-label'))close.setAttribute('aria-label','关闭弹窗');
  close.title='关闭';
+ const stickClose=()=>d.style.setProperty('--team-dialog-scroll-top',Math.max(0,d.scrollTop)+'px');
+ d.addEventListener('scroll',stickClose,{passive:true});stickClose();
+}
+function openDialogs(){return [...document.querySelectorAll('dialog[open]')].filter(d=>d.isConnected);}
+function synchronizeModalViewport(){
+ const root=document.documentElement,v=window.visualViewport;
+ if(!modalStack.length||!v||v.scale!==1||!Number.isFinite(v.height)||v.height<=0){
+  for(const name of ['--team-modal-visible-height','--team-modal-visible-top','--team-modal-visible-bottom','--team-modal-top-clearance'])root.style.removeProperty(name);
+  return;
+ }
+ root.style.setProperty('--team-modal-visible-height',Math.floor(v.height)+'px');
+ root.style.setProperty('--team-modal-visible-top',Math.max(0,Math.round(v.offsetTop||0))+'px');
+ root.style.setProperty('--team-modal-visible-bottom',Math.max(0,Math.round(window.innerHeight-v.height-(v.offsetTop||0)))+'px');
+ const keyboard=window.matchMedia('(max-width:700px)').matches&&document.activeElement?.matches('input:not([type=checkbox]):not([type=radio]),textarea,[contenteditable=true]')&&v.height<screen.height*.76;
+ root.style.setProperty('--team-modal-top-clearance',keyboard?'64px':'12px');
+}
+function synchronizeModalLock(){
+ const open=openDialogs();modalStack=modalStack.filter(d=>open.includes(d));for(const d of open)if(!modalStack.includes(d))modalStack.push(d);
+ if(open.length&&!scrollLock){
+  scrollLock={x:window.scrollX,y:window.scrollY};
+  document.documentElement.style.setProperty('--team-modal-scroll-y',String(-scrollLock.y)+'px');
+  document.documentElement.classList.add('team-modal-open');
+ }else if(!open.length&&scrollLock){
+  const saved=scrollLock;scrollLock=null;touchY=null;document.documentElement.classList.remove('team-modal-open');document.documentElement.style.removeProperty('--team-modal-scroll-y');window.scrollTo(saved.x,saved.y);
+ }
+ synchronizeModalViewport();
+}
+function scrollWithinDialog(event,delta){
+ const d=modalStack.at(-1);if(!d||!d.open||!delta)return;
+ let node=event.target instanceof Element?event.target:null;
+ if(!node||!(node===d||d.contains(node))){if(event.cancelable)event.preventDefault();return;}
+ while(node){
+  const style=getComputedStyle(node),scrollable=/(auto|scroll)/.test(style.overflowY)&&node.scrollHeight-node.clientHeight>1;
+  if(scrollable&&((delta<0&&node.scrollTop>0)||(delta>0&&node.scrollTop+node.clientHeight<node.scrollHeight-1)))return;
+  if(node===d)break;node=node.parentElement;
+ }
+ if(event.cancelable)event.preventDefault();
 }
 export function installTeamDialogs(){
  if(initialized)return;initialized=true;
@@ -34,7 +71,15 @@ export function installTeamDialogs(){
    if(n.matches(selector))chrome(n);
    n.querySelectorAll(selector).forEach(chrome);
   }
- }).observe(document.body,{childList:true,subtree:true});
+  synchronizeModalLock();
+ }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});
+ document.addEventListener('close',synchronizeModalLock,true);
+ window.visualViewport?.addEventListener('resize',synchronizeModalViewport);window.visualViewport?.addEventListener('scroll',synchronizeModalViewport);window.addEventListener('resize',synchronizeModalViewport);
+ document.addEventListener('wheel',e=>{if(modalStack.length)scrollWithinDialog(e,e.deltaY);},{capture:true,passive:false});
+ document.addEventListener('touchstart',e=>{touchY=e.touches.length===1?e.touches[0].clientY:null;},{capture:true,passive:true});
+ document.addEventListener('touchmove',e=>{if(touchY===null||e.touches.length!==1)return;const y=e.touches[0].clientY,delta=touchY-y;touchY=y;if(modalStack.length)scrollWithinDialog(e,delta);},{capture:true,passive:false});
+ document.addEventListener('touchend',()=>{touchY=null;},{capture:true,passive:true});
+ synchronizeModalLock();
  let press=null;
  document.addEventListener('pointerdown',e=>{
   const d=e.target;

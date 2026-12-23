@@ -7,20 +7,61 @@ export function bindSecretaryInbox({request,confirm}){
  const root=document.querySelector('#secretaryRows'),status=document.querySelector('#secretaryStatus'),refreshButton=document.querySelector('#refreshSecretary');
  let busy=false,projectCycle=0;
  const projectRoot=document.querySelector('#projectSecretaryCard');
- function settingsCard(project,flags,onSaved){
-  const box=el('article',undefined,'card secretary-settings');box.append(el('h3','Dot · CEO 助理'));
+ const capabilityDetails=[
+  ['teamEnabled','项目 CEO 助理','允许本项目员工向 CEO 助理申请复杂问题分析、交付复核和异常协调；项目故障巡检随此项启用。实际任务仍遵循项目授权和审核。'],
+  ['mcpEnabled','MCP 复杂任务委派','允许已认证的项目 MCP 提案进入 CEO 助理工作队列，复杂分析可由助理协助。固定查询和原有 MCP 功能仍走原通道，不会自动扩大权限。']
+ ];
+ let capabilityDialog=null,capabilityPending=null,focusProject='';
+ function ensureCapabilityDialog(){
+  if(capabilityDialog)return capabilityDialog;
+  const d=el('dialog',undefined,'secretary-capabilities-dialog');d.id='secretaryCapabilities';d.setAttribute('aria-labelledby','secretaryCapabilityTitle');
+  const close=el('button','关闭');close.type='button';close.dataset.teamDialogClose='true';close.setAttribute('aria-label','关闭弹窗');close.onclick=()=>{if(!capabilityPending?.saving)d.close('cancelled');};
+  const title=el('h2','CEO 助理能力设置');title.id='secretaryCapabilityTitle';
+  const subtitle=el('p','','muted'),form=el('form'),fields={};
+  for(const [key,name,hint] of capabilityDetails){
+   const row=el('label',undefined,'secretary-capability-option'),check=el('input');check.type='checkbox';check.name=key;
+   const copy=el('span',undefined,'secretary-capability-copy');copy.append(el('strong',name),el('small',hint,'muted'));row.append(check,copy);form.append(row);fields[key]=check;
+  }
+  const note=el('p','取消或关闭弹框不会改变设置。关闭能力会禁止新任务领取，已执行结果仍可回执。','muted');
+  const message=el('p',undefined,'secretary-capability-message');message.setAttribute('role','status');
+  const actions=el('div',undefined,'actions secretary-capability-actions'),cancel=el('button','取消'),save=el('button','确认保存');
+  cancel.type='button';save.type='submit';cancel.onclick=()=>{if(!capabilityPending?.saving)d.close('cancelled');};actions.append(cancel,save);form.append(note,message,actions);d.append(close,title,subtitle,form);document.body.append(d);
+  d.addEventListener('cancel',e=>{if(capabilityPending?.saving)e.preventDefault();});
+  d.addEventListener('close',()=>{const p=capabilityPending;capabilityPending=null;if(p?.trigger?.isConnected)p.trigger.focus({preventScroll:true});});
+  window.addEventListener('hashchange',()=>{if(d.open&&!capabilityPending?.saving&&location.hash!=='#secretary')d.close('scope_changed');});
+  form.onsubmit=async event=>{
+   event.preventDefault();const p=capabilityPending;if(!p||p.saving||location.hash!=='#secretary')return;
+   const next={teamEnabled:fields.teamEnabled.checked,mcpEnabled:fields.mcpEnabled.checked};
+   if(next.teamEnabled===p.flags.teamEnabled&&next.mcpEnabled===p.flags.mcpEnabled){d.close('unchanged');return;}
+   p.saving=true;save.disabled=cancel.disabled=close.disabled=true;for(const c of Object.values(fields))c.disabled=true;message.textContent='正在保存…';
+   try{
+    await request({action:'updateSecretarySettings',projectKey:p.project.projectKey,expectedRevision:p.flags.revision,...next});
+    d.close('saved');await p.onSaved();
+   }catch{
+    p.saving=false;message.textContent='保存结果未确认，请关闭后刷新，再核对当前权限。';save.disabled=true;cancel.disabled=close.disabled=false;
+   }
+  };
+  capabilityDialog={d,subtitle,form,fields,message,save,cancel,close};return capabilityDialog;
+ }
+ function openCapabilities(project,flags,onSaved,trigger){
+  const v=ensureCapabilityDialog();if(v.d.open||location.hash!=='#secretary')return;
+  capabilityPending={project,flags,onSaved,trigger,saving:false};
+  v.subtitle.textContent='项目：'+(project.label??project.projectKey);
+  for(const [key,c] of Object.entries(v.fields)){c.checked=flags[key]===true;c.disabled=false;}
+  v.message.textContent='';v.save.disabled=v.cancel.disabled=v.close.disabled=false;v.d.showModal();v.fields.teamEnabled.focus({preventScroll:true});
+ }
+ function settingsCard(project,flags,onSaved,{editable=false}={}){
+  const box=el('div',undefined,'secretary-settings');box.dataset.secretaryProject=project.projectKey;
+  const header=el('div',undefined,'secretary-settings-header');header.append(el('h3','Dot · CEO 助理'));
+  const button=el('button',editable?'配置能力':(flags.teamEnabled||flags.mcpEnabled?'查看助理':'开启助理'),'secretary-status-button');button.type='button';
+  if(editable){button.setAttribute('aria-haspopup','dialog');button.onclick=()=>openCapabilities(project,flags,onSaved,button);}
+  else button.onclick=()=>{focusProject=project.projectKey;location.hash='#secretary';};
+  header.append(button);box.append(header);
+  const chips=el('div',undefined,'secretary-setting-chips');
+  for(const [key,title] of capabilityDetails){const chip=el('span',title+'：'+(flags[key]===true?'已开启':'未开启'),'secretary-setting-chip');chip.dataset.enabled=String(flags[key]===true);chips.append(chip);}box.append(chips);
   const worker=flags.workerState==='recent'?'近期轮询已确认':flags.workerState==='stale'?'轮询已超时':'尚未观察到轮询';
-  box.append(el('p',worker+(flags.lastPollAt?' · '+new Date(flags.lastPollAt).toLocaleTimeString():''),'muted'));
-  const counts=flags.counts??{};box.append(el('p',`待审 ${counts.awaiting_review??0} · 排队 ${counts.queued??0} · 执行 ${counts.running??0} · 不确定 ${counts.uncertain??0}`));
-  const status=el('p',undefined,'muted');status.setAttribute('role','status');
-  for(const [key,title,hint] of [['teamEnabled','项目 CEO 助理','允许本项目员工提出助理任务。'],['mcpEnabled','MCP 复杂任务委派','允许项目内认证 MCP 提案；固定 MCP 功能保留原路径。']]){
-   const line=el('div',undefined,'actions'),label=el('label'),toggle=el('input');toggle.type='checkbox';toggle.checked=flags[key]===true;toggle.setAttribute('role','switch');label.append(toggle,document.createTextNode(title));line.append(label,el('small',hint,'muted'));box.append(line);
-   toggle.onchange=async()=>{const wanted=toggle.checked;toggle.checked=flags[key]===true;toggle.disabled=true;
-    if(!await confirm(`${wanted?'开启':'关闭'} ${project.label??project.projectKey} 的${title}？关闭将禁止新任务领取，已经执行的结果仍可回执。`,{title:'项目 CEO 助理权限',approveLabel:wanted?'开启':'关闭'})){toggle.disabled=false;return;}
-    try{await request({action:'updateSecretarySettings',projectKey:project.projectKey,expectedRevision:flags.revision,teamEnabled:key==='teamEnabled'?wanted:flags.teamEnabled,mcpEnabled:key==='mcpEnabled'?wanted:flags.mcpEnabled});await onSaved();}
-    catch{status.textContent='未确认设置结果，请刷新后再操作。';toggle.disabled=false;}
-   };
-  }box.append(status);return box;
+  const counts=flags.counts??{};const meta=el('p',worker+(flags.lastPollAt?' · '+new Date(flags.lastPollAt).toLocaleTimeString():'')+` · 待审 ${counts.awaiting_review??0} · 排队 ${counts.queued??0} · 执行 ${counts.running??0} · 不确定 ${counts.uncertain??0}`,'muted secretary-setting-meta');box.append(meta);
+  return box;
  }
  async function refreshProject(project){
   const current=++projectCycle;if(!projectRoot)return;
@@ -37,7 +78,7 @@ export function bindSecretaryInbox({request,confirm}){
    const projects=Array.isArray(snapshot?.projects)?snapshot.projects:[];
    if(!projects.length)root.append(el('p','当前没有已启用的CEO 助理项目。','muted'));
    for(const p of projects){
-    const section=el('section',undefined,'card');section.append(el('h3',p.label??p.projectKey));if(p.settings)section.append(settingsCard(p,p.settings,refresh));
+    const section=el('section',undefined,'card');section.append(el('h3',p.label??p.projectKey));if(p.settings)section.append(settingsCard(p,p.settings,refresh,{editable:true}));
     if(p.incidents){
      const block=el('div',undefined,'secretary-incidents');block.append(el('h4','员工异常巡检'));
      const scan=p.incidents.scan;
@@ -79,6 +120,7 @@ export function bindSecretaryInbox({request,confirm}){
     }root.append(section);
    }
    status.textContent='已更新 · '+new Date(snapshot?.observedAt??Date.now()).toLocaleTimeString();
+   if(focusProject){const target=[...root.querySelectorAll('[data-secretary-project]')].find(n=>n.dataset.secretaryProject===focusProject);target?.scrollIntoView({block:'nearest'});target?.querySelector('button')?.focus({preventScroll:true});focusProject='';}
   }catch{status.textContent='读取失败，保留上次内容。请刷新重试。';}
   finally{busy=false;refreshButton.disabled=false;}
  }

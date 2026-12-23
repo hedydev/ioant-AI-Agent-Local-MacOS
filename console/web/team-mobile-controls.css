@@ -12,3 +12,12 @@
   white-space: normal;
   text-align: left;
 }
+
+/* BR11: app-wide modal scroll isolation and visual viewport safe clearance. */
+html.team-modal-open{overflow:hidden;overscroll-behavior:none}
+html.team-modal-open body{overscroll-behavior:none}
+.autonomous dialog[data-team-dialog][open]{overscroll-behavior:contain;max-height:min(88dvh,calc(var(--team-modal-visible-height,100dvh) - 24px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)));max-width:calc(100vw - 24px);overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+@media(pointer:coarse){html.team-modal-open body{position:fixed;top:var(--team-modal-scroll-y,0px);left:0;right:0;width:100%;overflow:hidden}}
+@media(max-width:700px){.autonomous dialog[data-team-dialog][open]{position:fixed;inset:calc(max(var(--team-modal-top-clearance,12px),env(safe-area-inset-top,0px)) + var(--team-modal-visible-top,0px)) max(12px,env(safe-area-inset-right,0px)) calc(max(12px,env(safe-area-inset-bottom,0px)) + var(--team-modal-visible-bottom,0px)) max(12px,env(safe-area-inset-left,0px));margin:auto;max-width:calc(100vw - 24px);width:min(100%,540px);height:max-content;max-height:min(calc(100dvh - 24px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)),calc(var(--team-modal-visible-height,100dvh) - var(--team-modal-top-clearance,12px) - 12px));padding:18px;overflow-y:auto;overscroll-behavior-y:contain}}
+
+.autonomous dialog[data-team-dialog][open] [data-team-dialog-close]{transform:translateY(var(--team-dialog-scroll-top,0px));background:var(--panel);z-index:5}
