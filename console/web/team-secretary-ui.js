@@ -18,13 +18,14 @@ export function bindSecretaryInbox({request,confirm}){
     else if(!p.rows?.length)section.append(el('p','暂无任务。','muted'));
     for(const row of p.rows??[]){
      const box=el('article',undefined,'card');box.append(el('h4',types[row.action]??'任务'),el('p',states[row.state]??'未知状态','muted'),el('p',row.summary??''),el('small',`任务：${row.task_ref??'—'} · ${row.actor_kind==='owner'?'负责人':'员工'} ${row.actor_kind==='employee'?row.actor_id:''}`));
+     if(row.input_text){const material=el('details');material.append(el('summary','审核输入材料'),el('pre',row.input_text),el('small',row.input_digest,'muted'));box.append(material);}
      if(row.report)box.append(el('p',row.report),el('small',`证据摘要：${row.evidence_digest??'—'}`,'muted'));
      if(row.state==='awaiting_review'){
       const actions=el('div',undefined,'actions');
       for(const [approve,label] of [[true,'批准任务'],[false,'拒绝']]){
        const button=el('button',label);button.type='button';
        button.onclick=async()=>{
-        if(busy||!await confirm(`${label}「${p.label??p.projectKey}」中的申请？\n${row.summary}`,{title:'秘书任务审核',approveLabel:label}))return;
+        if(busy||!await confirm(`${label}「${p.label??p.projectKey}」中的申请？\n${row.summary}${row.input_text?'\n输入材料已绑定至此申请，审核前请查看。':''}`,{title:'秘书任务审核',approveLabel:label}))return;
         if(busy)return;busy=true;button.disabled=true;refreshButton.disabled=true;status.textContent='正在提交审核…';
         try{await request({action:'secretaryReview',projectKey:p.projectKey,id:row.id,expectedRevision:row.revision,requestDigest:row.request_digest,approve});}
         catch{status.textContent='未确认审核结果，请刷新状态后再操作。';button.disabled=false;refreshButton.disabled=false;busy=false;return;}

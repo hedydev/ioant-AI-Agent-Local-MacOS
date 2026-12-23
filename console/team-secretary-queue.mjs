@@ -25,6 +25,7 @@ export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRe
  PRIMARY KEY(project,id),UNIQUE(project,actor_kind,actor_id,generation,request_key));
  CREATE INDEX IF NOT EXISTS secretary_ready ON secretary_jobs(project,state,created_at);
  CREATE TABLE IF NOT EXISTS secretary_events(project TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,kind TEXT NOT NULL,at INTEGER NOT NULL,actor_kind TEXT NOT NULL,actor_id TEXT NOT NULL,PRIMARY KEY(project,id,revision));`);
+ if(!db.prepare('PRAGMA table_info(secretary_jobs)').all().some(c=>c.name==='input_text'))db.exec('ALTER TABLE secretary_jobs ADD COLUMN input_text TEXT');
  const get=(p,id)=>db.prepare('SELECT * FROM secretary_jobs WHERE project=? AND id=?').get(p,id)??null;
  const view=row=>row?Object.fromEntries(Object.entries(row).filter(([k])=>!['claim_digest'].includes(k))):null;
  const event=(row,kind,actor)=>db.prepare('INSERT INTO secretary_events VALUES (?,?,?,?,?,?,?)').run(row.project,row.id,row.revision,kind,now(),actor.kind,actor.id);
@@ -43,15 +44,19 @@ export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRe
  return {
   async submit(principal,project,request){
    const actor=await actorFor(principal,project,'submit',['owner','employee']);
-   if(!fields(request,['requestKey','action','taskRef','summary','inputDigest'])||typeof request.requestKey!=='string'||!KEY.test(request.requestKey)||!ACTIONS.has(request.action)||typeof request.taskRef!=='string'||!KEY.test(request.taskRef)||!clean(request.summary,1500)||typeof request.inputDigest!=='string'||!DIGEST.test(request.inputDigest))throw Error('secretary_request_invalid');
+   if(!(fields(request,['requestKey','action','taskRef','summary','inputDigest'])||fields(request,['requestKey','action','taskRef','summary','inputDigest','inputText']))||typeof request.requestKey!=='string'||!KEY.test(request.requestKey)||!ACTIONS.has(request.action)||typeof request.taskRef!=='string'||!KEY.test(request.taskRef)||!clean(request.summary,1500)||typeof request.inputDigest!=='string'||!DIGEST.test(request.inputDigest))throw Error('secretary_request_invalid');
    const normalized={requestKey:request.requestKey,action:request.action,taskRef:request.taskRef,summary:request.summary.trim(),inputDigest:request.inputDigest};
+   if(Object.hasOwn(request,'inputText')){
+    if(request.action!=='reason.text'||!clean(request.inputText,8000)||digest(request.inputText)!==request.inputDigest)throw Error('secretary_input_digest_conflict');
+    normalized.inputText=request.inputText;
+   }
    const requestDigest=digest(JSON.stringify(normalized));
    if(await verifyTaskRef(actor,normalized)!==true)throw Error('secretary_task_scope_denied');
    return tx(()=>{
     const old=db.prepare('SELECT * FROM secretary_jobs WHERE project=? AND actor_kind=? AND actor_id=? AND generation=? AND request_key=?').get(project,actor.kind,actor.id,actor.generation,normalized.requestKey);
     if(old){if(old.request_digest!==requestDigest)throw Error('secretary_request_id_conflict');return {created:false,row:view(old)};}
     const id=randomUUID(),t=now(),state=actor.kind==='owner'?'queued':'awaiting_review';
-    db.prepare('INSERT INTO secretary_jobs VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?,NULL,NULL,NULL,NULL,?,?)').run(project,id,normalized.requestKey,actor.kind,actor.id,actor.generation,normalized.action,normalized.taskRef,normalized.summary,normalized.inputDigest,requestDigest,state,t,t);
+    db.prepare('INSERT INTO secretary_jobs (project,id,request_key,actor_kind,actor_id,generation,action,task_ref,summary,input_digest,request_digest,revision,state,worker_id,claim_digest,report,evidence_digest,created_at,updated_at,input_text) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?,NULL,NULL,NULL,NULL,?,?,?)').run(project,id,normalized.requestKey,actor.kind,actor.id,actor.generation,normalized.action,normalized.taskRef,normalized.summary,normalized.inputDigest,requestDigest,state,t,t,normalized.inputText??null);
     const row=get(project,id);event(row,'submitted',actor);return {created:true,row:view(row)};
    });
   },

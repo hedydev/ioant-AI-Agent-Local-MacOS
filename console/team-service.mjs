@@ -131,7 +131,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   if(!Array.isArray(secretaryProjects))throw Error('secretary_pilot_invalid');
   // Default production is unchanged; explicit operator-selected project
   // scope only. Revoking the pilot replaces the local grant with no projects.
-  const secretary=secretaryProjects.length?openTeamSecretaryIngress({root:secretaryRoot,projects:secretaryProjects,policy:adapters.policy,members,tasks,verifyEvidence:adapters.verifySecretaryEvidence}):null;
+  const secretary=secretaryProjects.length?openTeamSecretaryIngress({root:secretaryRoot,projects:secretaryProjects,policy:adapters.policy,members,tasks,verifyEvidence:adapters.verifySecretaryEvidence,requireBoundText:adapters.secretaryRequireBoundText===true}):null;
   if(secretary)opened.push(secretary);
   else if(existsSync(join(secretaryRoot,'worker-grant.json')))writeSecretaryWorkerGrant(secretaryRoot,[]);
   const requireSecretary=p=>{ensure();if(!secretary?.isEnabled(p))throw Error('secretary_project_denied');return secretary;};

@@ -6,7 +6,7 @@ export function createTeamCommunicationTools({members,profiles,organization,mail
  if(typeof enrollmentFollowups==='function')specs.my_enrollment_followups={};
  if(waits){specs.message_wait={messageId:str,timeoutMs:{type:'integer',minimum:1000,maximum:86400000}};specs.my_waits={};}
  if(staffing){specs.staffing_request={requestKey:str,role:str,count:{type:'integer',minimum:1,maximum:100},reason:str};specs.my_staffing_requests={};}
- if(secretary){specs.secretary_request={requestKey:str,action:str,taskRef:str,summary:str,inputDigest:str};specs.secretary_status={id:str};}
+ if(secretary){specs.secretary_request={requestKey:str,action:str,taskRef:str,summary:str,inputDigest:str,inputText:{type:'string',maxLength:8000}};specs.secretary_status={id:str};}
  const required={message_send:['recipient','requestKey','type','body'],message_ack:['id'],message_wait:['messageId'],staffing_request:['requestKey','role','count','reason'],secretary_request:['requestKey','action','taskRef','summary','inputDigest'],secretary_status:['id']};
  return {
   catalog:()=>Object.entries(specs).map(([k,properties])=>({name:prefix+k,description:'Authenticated employee '+k,inputSchema:{type:'object',additionalProperties:false,properties,required:required[k]??[]}})),

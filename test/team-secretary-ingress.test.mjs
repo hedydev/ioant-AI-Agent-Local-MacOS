@@ -77,3 +77,15 @@ test('global secretary dashboard lists only individually authorized projects and
  const result=await execute(principal,{action:'secretaryDashboard'});
  assert.deepEqual(calls,['lab','offline']);assert.deepEqual(result.projects,[{projectKey:'lab',label:'Lab',rows:[{id:'fixture',state:'awaiting_review'}]},{projectKey:'offline',label:'Offline',unavailable:true,rows:[]}]);
 });
+
+test('production text pilot requires actual bounded input tied to approved digest',async t=>{
+ const root=realpathSync(mkdtempSync(join(tmpdir(),'secretary-text-pilot-')));
+ const ingress=openTeamSecretaryIngress({root,projects:['lab'],policy:async()=>({authorized:true}),members:{get:()=>null},tasks:{get:()=>null},requireBoundText:true});
+ t.after(()=>{ingress.close();rmSync(root,{recursive:true,force:true});});
+ await assert.rejects(ingress.ownerSubmit('lab',req('lab')),/scope_denied/);
+ await assert.rejects(ingress.ownerSubmit('lab',req('lab',{inputText:'different'})),/digest_conflict/);
+ await assert.rejects(ingress.ownerSubmit('lab',req('lab',{action:'reason.visual'})),/scope_denied/);
+ const inputText='Bound synthetic diagnostics: three active jobs';
+ const {row}=await ingress.ownerSubmit('lab',req('lab',{inputText,inputDigest:sha(inputText)}));
+ assert.equal(row.input_text,inputText);assert.equal(worker(root,'lab','list')[0].input_text,inputText);
+});
