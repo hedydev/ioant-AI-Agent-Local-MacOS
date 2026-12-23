@@ -6,6 +6,20 @@ import {developmentRoles} from './team-project-types.mjs';
 // Authority comes only from an explicitly scoped console action. A Lead may
 // narrow the request or stop it. No text can choose the role, project or tools.
 const text=(value,n)=>redactExecutionOutput(String(value??'')).slice(0,n);
+// ChatDock's actual provider may wrap a complete message in one escape
+// envelope (or fence structured JSON). Unwrap only the whole verified
+// receipt, never select a marker or JSON fragment from arbitrary text.
+function replyBody(value){
+ if(typeof value!=='string')return '';
+ let s=value.trim();
+ const wrapper=s.match(/^<escape>\s*([\s\S]*?)\s*<\/escape>$/);
+ if(wrapper)s=wrapper[1].trim();
+ return /<\/?escape>/i.test(s)?'':s;
+}
+function leadReviewReply(value){
+ const s=replyBody(value),fence=s.match(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i);
+ try{return JSON.parse((fence?fence[1]:s).trim());}catch{return null;}
+}
 const active=['lead_review','lead_pending','recruiting','enrolling','receiving','receipt_pending','reporting','report_pending'];
 const watch=[...active,'needs_reconciliation','creation_not_sent'];
 const retryable=['lead_hold','lead_not_sent','no_capacity'];
@@ -154,7 +168,7 @@ export function createLeadSuccession({store,members,visibleTasks,execution,chat,
    if(!result)return store.change(r,r.state);
    if(result.state==='not_sent')return store.change(r,'lead_not_sent');
    if(result.state!=='complete')return store.change(r,'lead_pending');
-   let review;try{review=JSON.parse(result.reply);}catch{}
+   const review=leadReviewReply(result.reply);
    if(review?.decision!=='prepare'||typeof review.next!=='string'||!review.next.trim()||review.next.length>500||
     Object.keys(review).length!==2)return store.change(r,'lead_hold');
    await check(r);
@@ -200,7 +214,7 @@ export function createLeadSuccession({store,members,visibleTasks,execution,chat,
   if(receipt.state!=='complete')return store.change(r,'receipt_pending');
   await check(r);
   verifyTarget(r,source);
-  const [marker,...rest]=String(receipt.reply).trim().split(/\r?\n/);
+  const [marker,...rest]=replyBody(receipt.reply).split(/\r?\n/);
   if(marker!=='ACK-HANDOFF '+r.new_msg||!rest.join('').trim())return store.change(r,'ack_unverified');
   return store.change(r,'reporting',text(rest.join('\n').trim(),750));
  }

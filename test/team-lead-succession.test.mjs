@@ -36,8 +36,10 @@ function setup(t,opts={}){
   async postOwnerWorkChat(request){
    posts.push(request);
    const ack=request.text.match(/ACK-HANDOFF [a-f0-9-]{36}/)?.[0];
-   const assistantText=ack?(opts.badAck?'ACK':ack+'\n先检查手机视图'):request.text.includes('接替员工已签收')?'收到':
+   let assistantText=ack?(opts.badAck?'ACK':ack+'\n先检查手机视图'):request.text.includes('接替员工已签收')?'收到':
     JSON.stringify(opts.review??{decision:'prepare',next:'验证小屏布局'});
+   if(opts.wrapped)assistantText='<escape>\n'+(!ack&&!request.text.includes('接替员工已签收')?'```json\n'+assistantText+'\n```':assistantText)+'\n</escape>';
+   if(opts.malformedEnvelope)assistantText='<escape>'+assistantText+'</escape> trailing unsolicited text';
    const result={job:{...request,id:randomUUID(),status:'complete',submitted:true,projectVerified:true,completionVerified:true,
     assistantText,userMessageId:'user',assistantMessageId:'assistant',model:{actualModelSlug:'instant_fallback'},submittedAt:1234,assistantMessageCreatedAt:1240}};
    jobs.set(request.requestId,result);
@@ -147,4 +149,14 @@ test('summary report reuses its own request after lost reply, with no extra hire
  const f=setup(t,{lost:3});await f.start();await f.poll(6);
  assert.equal(f.status().state,'report_pending');f.restart();await f.poll(4);
  assert.equal(f.status().state,'received');assert.equal(f.posts.length,3);assert.equal(f.creates.length,1);
+});
+
+
+test('actual ChatDock outer escape envelope and exact structured fence preserve verified succession receipts',async t=>{
+ const f=setup(t,{wrapped:true});await f.start();await f.poll(12);
+ assert.equal(f.status().state,'received');assert.equal(f.posts.length,3);assert.equal(f.creates.length,1);
+});
+test('arbitrary text after a provider envelope cannot trigger recruitment',async t=>{
+ const f=setup(t,{malformedEnvelope:true});await f.start();await f.poll(6);
+ assert.equal(f.status().state,'lead_hold');assert.equal(f.creates.length,0);assert.equal(f.posts.length,1);
 });
