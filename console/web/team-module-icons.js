@@ -1,4 +1,5 @@
 const iconPaths={
+ secretary:'M4 18v-8a8 8 0 0 1 16 0v8M4 12H2v5h4v-5zm14 0h4v5h-4zM18 18v2h-6M10 20h2',
  office:'M3 20V6h18v14M3 12h18M8 6v14M16 12v8',
  completed:'M20 11v1a8 8 0 1 1-4.7-7.3 M8.5 11.5l3 3L21 5',clock:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 7v5l3 2',review:'M7 4h10v16H7z M10 4h4v3h-4z M10 12h4 M10 15h4',
  talent:'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h4',projects:'M3 6h7l2 2h9v12H3z M3 10h18',

@@ -44,7 +44,8 @@ const server=http.createServer(async(req,res)=>{
   await page.goto('http://127.0.0.1:'+server.address().port+'/autonomous?project=fixture#people');
   const detail=page.locator('#employeeDetail'),editor=page.locator('.role-skill-editor');
   const card=n=>page.locator('.employee-card').filter({hasText:n});
-  await card('Dev A').getByRole('button',{name:'员工详情'}).click();
+  async function expandSkills(){const section=detail.locator('details.employee-detail-extra').filter({has:page.locator('summary').filter({hasText:'能力与技能'})});await section.waitFor();if(!await section.evaluate(e=>e.open))await section.locator('summary').first().click();}
+  await card('Dev A').getByRole('button',{name:'员工详情'}).click();await expandSkills();
   await detail.getByRole('button',{name:'配置岗位技能'}).click();
   assert.match(await editor.textContent(),/同岗位的 2 名员工/);
   assert.equal(await editor.getByRole('checkbox',{name:'inactive'}).count(),0);
@@ -56,11 +57,11 @@ const server=http.createServer(async(req,res)=>{
   await doc.getByRole('button',{name:'关闭'}).click();
   await editor.getByRole('checkbox',{name:'example'}).check();
   await editor.getByRole('button',{name:'保存岗位技能'}).click();
-  await editor.waitFor({state:'hidden'});
+  await editor.waitFor({state:'hidden'});await expandSkills();
   await detail.getByText('example',{exact:true}).waitFor();
   assert.deepEqual(writes,[{projectKey:'fixture',action:'saveRoleSkills',role:'developer',expectedRevision:1,skillIds:['example']}]);
   await detail.getByRole('button',{name:'关闭'}).click();
-  await card('Dev B').getByRole('button',{name:'员工详情'}).click();
+  await card('Dev B').getByRole('button',{name:'员工详情'}).click();await expandSkills();
   await detail.getByText('example',{exact:true}).waitFor();
   await detail.getByRole('button',{name:'打开项目技能库'}).click();
   await page.getByText('登记 Markdown 版本').click();
@@ -69,7 +70,7 @@ const server=http.createServer(async(req,res)=>{
   assert.ok(!actions.includes('registerSkill'));
   await page.locator('#project').selectOption('other');
   await page.evaluate(()=>{location.hash='people';});
-  await card('Dev A').getByRole('button',{name:'员工详情'}).click();
+  await card('Dev A').getByRole('button',{name:'员工详情'}).click();await expandSkills();
   assert.equal(await detail.getByRole('button',{name:'配置岗位技能'}).count(),0);
   await detail.getByText('此项目只读。').waitFor();
   assert.equal(writes.length,1);assert.deepEqual(errors,[]);

@@ -21,6 +21,7 @@
    <a data-view="dashboard" href="#dashboard">全局概览</a>
    <a data-view="projects" href="#projects">项目管理</a>
    <a data-view="talent" href="#talent">人才中心</a>
+   <a data-view="secretary" href="#secretary">CEO 助理</a>
    <a data-view="providers" href="#providers">AI Providers</a>
    <a data-view="runtime" href="#runtime">执行节点</a>
    <h2>当前项目</h2>
@@ -83,6 +84,11 @@
       <div class="actions"><button id="reloadProjectSetup" type="button">刷新选项</button><label>项目初始团队<select id="setupTeamStart"><option value="lead">先添加 Leader</option><option value="template">选团队模板</option><option value="later">暂不组队</option></select></label><button type="submit" id="createStandaloneProject" disabled>创建项目</button></div>
      </form>
     </dialog>
+   </section>
+   <section data-panel="secretary" hidden aria-labelledby="secretaryHeading">
+    <div class="projects-head"><h2 id="secretaryHeading" data-module-icon="secretary">CEO 助理 · 任务收件箱</h2><button id="refreshSecretary" type="button">刷新</button></div>
+    <p class="muted">CEO 助理服务于所有已授权项目，协助 CEO 协调团队。员工提出的复杂任务需要审核；固定查询仍由 MCP 执行。执行回执不等于独立验收。</p>
+    <p id="secretaryStatus" role="status"></p><div id="secretaryRows"></div>
    </section>
    <section data-panel="talent" hidden><div class="projects-head"><h2 data-module-icon="talent" data-icon-tone="info">人力资源中心</h2><button id="newTalent">＋ 新建职业</button></div><div class="team-tabs" role="group" aria-label="人才分类"><button id="talentRoleTab" aria-pressed="true">职业人才库</button><button id="talentTeamTab" aria-pressed="false">团队模板</button></div><div id="talentRolePanel"><p class="muted">模板可复用，员工归属各自项目。</p><p id="talentStatus" role="status"></p><div id="talentCards" class="talent-grid"></div></div><div id="talentTeamPanel" hidden><p id="teamTemplateStatus" role="status"></p><div id="teamTemplateCards" class="talent-grid"></div></div></section>
    <section data-panel="work-chat" class="work-chat" hidden>
@@ -194,7 +200,7 @@
     </details>
    </section>
    <section hidden data-panel="permissions"><h2 data-module-icon="permissions" data-icon-tone="neutral">工具权限</h2><p>使用工具须同时符合岗位、项目、任务和当前会话授权。</p><div id="grantInventory"></div><p id="grantReadOnly" class="muted" hidden>当前项目只允许查看授权。</p><details id="grantEditor" hidden><summary>修改工具授权</summary><p>选择范围和目标，再确认变更。会话权限只对该员工的当前绑定版本有效。</p><label>范围 <select id="grantKind"><option value="project">项目规则</option><option value="task">单个任务</option><option value="session">员工当前会话</option></select></label><label>目标 <select id="grantSubject"></select></label><fieldset id="grantOptions"><legend>本层允许的工具</legend></fieldset><p id="grantEditHint" class="muted"></p><button id="saveGrant" type="button">确认授权变更</button></details></section>
-   <section hidden data-panel="people"><div class="projects-head"><h2 data-module-icon="people" data-icon-tone="info">项目员工</h2><button id="openHire">＋ 招聘员工</button></div><div id="members"></div><dialog id="hireDetails"><div class="projects-head"><h2>招聘员工</h2><button id="closeHire">关闭</button></div><p>选择职业与招聘数量，员工归属于当前项目。</p><div id="hireCards" class="talent-grid"></div><p id="hireStatus" role="status" aria-live="polite"></p><div class="hire-footer"><p id="hireTotal"></p><div class="actions"><button id="discardHire" hidden>放弃剩余计划</button><button id="hireBatch">确认招聘</button></div></div></dialog><div hidden><button id="bindMember" type="button"></button><select id="bindMemberId"></select><input id="bindSessionKey"></div></section>
+   <section hidden data-panel="people"><div class="projects-head"><h2 data-module-icon="people" data-icon-tone="info">项目员工</h2><button id="openHire">＋ 招聘员工</button></div><div id="projectSecretaryCard" hidden></div><div id="members"></div><dialog id="hireDetails"><div class="projects-head"><h2>招聘员工</h2><button id="closeHire">关闭</button></div><p>选择职业与招聘数量，员工归属于当前项目。</p><div id="hireCards" class="talent-grid"></div><p id="hireStatus" role="status" aria-live="polite"></p><div class="hire-footer"><p id="hireTotal"></p><div class="actions"><button id="discardHire" hidden>放弃剩余计划</button><button id="hireBatch">确认招聘</button></div></div></dialog><div hidden><button id="bindMember" type="button"></button><select id="bindMemberId"></select><input id="bindSessionKey"></div></section>
    <section hidden data-panel="providers" class="provider-settings">
     <div class="projects-head"><div><h2 data-module-icon="providers" data-icon-tone="accent">模型连接</h2></div></div>
     <article class="lobby-panel">

@@ -11,7 +11,7 @@ const fixture=http.createServer(async(req,res)=>{
   if(q.action==='dashboard')data={projects:[{projectKey,label:'办公动画测试',members}]};
   else if(q.action==='board')data={members,tasks:[{id:'build',memberId:'a',state:'running',title:'编辑器'}],scheduler:{automatic:false},operatorControls:{},productRequests:[],responseLanes:conversing?lanes:[],recentMessages:conversing?msg:[],messageDeliveryEnabled:true};
   else if(q.action==='talentCatalog'||q.action==='teamTemplates')data={templates:[]};
-  else if(!/^(read|list|projectSetupOptions|providerConnectionStatus)/.test(q.action)){unexpected.push(q.action);return res.writeHead(403).end();}
+  else if(!/^(read|list|projectSetupOptions|providerConnectionStatus|providerNodeSignals|openclawExecutionStatus)/.test(q.action)){unexpected.push(q.action);return res.writeHead(403).end();}
   return res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify(data));
  }
  const name=u.pathname==='/autonomous'?'team-autonomous.html':path.basename(u.pathname),file=path.join(base,name);
@@ -27,10 +27,11 @@ const fixture=http.createServer(async(req,res)=>{
   for(const reduced of [false,true]){
    conversing=false;
    const page=await browser.newPage({viewport:{width:reduced?375:1240,height:820},reducedMotion:reduced?'reduce':'no-preference'});
+   page.setDefaultTimeout(10000);await page.route('**/team-office-three-runtime.js',route=>route.abort());
    await page.clock.install();
-   await page.goto('http://127.0.0.1:'+fixture.address().port+'/autonomous?project='+projectKey+'#overview');
-   await page.locator('#officeGameMode').click();
-   const canvas=page.locator('#projectOfficeMode canvas'),summary=page.locator('[data-office-summary]');
+   await page.goto('http://127.0.0.1:'+fixture.address().port+'/autonomous?project='+projectKey+'#office');
+   await page.waitForFunction(()=>document.querySelector('.office-stage')?.dataset.officeRenderer==='two');
+   const canvas=page.locator('#projectOfficeMode canvas[aria-label^="2D 项目办公室"]'),summary=page.locator('[data-office-summary]');
    const sample=()=>canvas.evaluate(el=>el.toDataURL());
    await page.waitForFunction(()=>document.querySelector('[data-office-summary]')?.textContent.includes('0 组'));
    const desk=await sample();await page.clock.runFor(175);
@@ -42,15 +43,15 @@ const fixture=http.createServer(async(req,res)=>{
    const arrivedAtStart=await canvas.evaluate(async el=>{
     const {officeDestinations,officeLayout}=await import('/team-office-scene.js');
     const a={id:'a',role:'developer',inConversation:true},b={id:'b',role:'lead',inConversation:true};
-    const targets=officeDestinations(officeLayout(el.clientWidth,2,1),[a,b],[{from:a,to:b}]);
-    const x=Math.round(targets[0].x),y=Math.round(targets[0].y-2);
+    const targets=officeDestinations(officeLayout(el.clientWidth,2,1,{minHeight:el.parentElement.clientHeight,extra:100}),[a,b],[{from:a,to:b}]);
+    const ratio=el.width/el.clientWidth;const x=Math.round(targets[0].x*ratio),y=Math.round((targets[0].y-2)*ratio);
     const rgb=el.getContext('2d').getImageData(x,y,1,1).data;
     return rgb[0]===168&&rgb[1]===194&&rgb[2]===237;
    });
    assert.equal(arrivedAtStart,reduced,'normal mode walks toward the meeting; reduced motion snaps there');
    await page.clock.runFor(1800);const meeting=await sample();await page.clock.runFor(175);
    assert.equal((await sample())===meeting,reduced,'speaking gesture and speech dots follow motion preference');
-   await page.locator('#projectOfficeMode summary').click();
+   await page.locator('#officeDirectoryButton').click();
    await page.getByRole('button',{name:/Dev A · 沟通中/}).waitFor();
    assert.match(await summary.textContent(),/1 组内部沟通/);
    await page.close();

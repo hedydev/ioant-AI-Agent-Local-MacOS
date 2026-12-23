@@ -17,9 +17,10 @@ test('team Console serves assets and protects operator endpoint',async()=>{
  assert.match(html,/<select id="project"/);
  assert.match(html,/id="viewTitle"/);
  const views=[...html.matchAll(/data-view="([^"]+)"/g)].map(m=>m[1]);
- assert.deepEqual(views,['dashboard','projects','talent','providers','runtime','overview','office','approvals','work-chat','tasks','people','knowledge','behavior','leader','skills','execution','permissions','settings']);
+ assert.deepEqual(views,['dashboard','projects','talent','secretary','providers','runtime','overview','office','approvals','work-chat','tasks','people','knowledge','behavior','leader','skills','execution','permissions','settings']);
  assert.doesNotMatch(html,/<section(?![^>]*hidden)[^>]*data-panel="(?!dashboard)/);
  const js=await fetch(origin+'/team-autonomous.js');assert.equal(js.status,200);
+ const secretary=await fetch(origin+'/team-secretary-ui.js');assert.equal(secretary.status,200);assert.match(await secretary.text(),/bindSecretaryInbox/);
  const post=headers=>fetch(origin+'/api/team/operator',{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify({action:'board',projectKey:'fixture'})});
  assert.equal((await post({})).status,403);
  assert.equal((await post({'x-console-token':token,origin:'https://example.invalid'})).status,403);

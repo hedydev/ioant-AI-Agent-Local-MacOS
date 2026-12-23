@@ -1,4 +1,5 @@
 import {renderSuccession} from './team-succession.js';
+import {bindSecretaryInbox} from './team-secretary-ui.js';
 import {bindOfficeStereo} from './team-office-stereo-ui.js';
 import {employeeBindingStatus,paintEmployeeBindingHealth} from './team-employee-binding-health-ui.js';
 import {bindServiceHealth,bindServiceHealthDialog} from './team-service-health-ui.js';
@@ -71,7 +72,7 @@ async function refresh(){
  $('#advancedRoleDefaults').hidden=view()!=='permissions'||b.operatorControls?.saveRoleProfile!==true;
  fillRoles('#bindMemberId',(b.members??[]).filter(m=>['unbound','idle'].includes(m.state)&&!m.task_id).map(m=>({role:m.id,label:m.name+' / g'+m.generation})));
  renderMembers(b);renderHire(b);
- if(view()==='people')void updateEmployeeBindingHealth(b);
+ if(view()==='people'){void updateEmployeeBindingHealth(b);void refreshProjectSecretary();}
  renderOpenEnrollmentIssues({container:$('#enrollmentIssues'),members:b.members??[],node});
  const memberName=id=>b.members?.find(m=>m.id===id)?.name??id;
  render('#readiness',b.readiness?.checks,c=>c.id+' · '+(c.configured?'已配置':'未配置'));
@@ -1525,7 +1526,7 @@ const picker=$('#project'), links=[...document.querySelectorAll('[data-view]')]
 const panels=[...document.querySelectorAll('[data-panel]')]
 let projects=[],ready=false
 const view=()=>leadShortcutAvailable()&&location.hash==='#leader'?'work-chat':['#messages','#history'].includes(location.hash)?'overview':['#organization','#roles'].includes(location.hash)?'people':links.find(a=>a.hash===location.hash)?.dataset.view||'dashboard'
-const globalView=()=>['dashboard','projects','talent','providers','runtime'].includes(view())
+const globalView=()=>['dashboard','projects','talent','providers','runtime','secretary'].includes(view())
 function menu(open){
  document.body.classList.toggle('drawer',open)
  $('#menu').setAttribute('aria-expanded',String(open))
@@ -1577,7 +1578,7 @@ function showView(){
  renderProjectPickerIcon();
  const current=$('#activeProjectName');current.hidden=true;current.textContent='';
  $('#projectScopeBar').hidden=global;
- if(key==='people'&&board&&boardProject===picker.value)void updateEmployeeBindingHealth(board);
+ if(key==='people'&&board&&boardProject===picker.value){void updateEmployeeBindingHealth(board);void refreshProjectSecretary();}
  $('#projectListHeadingText').textContent=home?'全部项目概况':'项目列表';
  $('#leaderShortcut').hidden=true;
  const actionCount=board&&boardProject===picker.value?listOwnerActions(board,memberRole).length:0;
@@ -1613,6 +1614,7 @@ function showView(){
  $('#notice').textContent=note
 }
 function clearProject(){
+ void secretaryInbox.refreshProject(null);
  officeWorkspace.sync(false);officeTaskDialog.close();if(officeMode.isActive()){officeStereo.stop();officeStereo.close();}officeMode.reset();
  chatInput.stop();rememberChatDraft();
  permissionSettings.close();
@@ -1621,7 +1623,7 @@ function clearProject(){
  ++documentsCycle;closeProjectDocument();
  planRoomUI.reset();setMobileChatThread(false);pendingDraft=null;directChatState=null;showTaskTab('execution');
  board=null;boardProject=null;chatMember=null;chatSignature='';chatRosterSignature='';clearTimeout(chatTimer);chatCycle++;hireCounts.clear();pendingHire=[];$('#hireDetails').close();$('#employeeDetail').close();
- for(const panel of panels.filter(p=>!['dashboard','talent','providers','runtime','office'].includes(p.dataset.panel))){
+ for(const panel of panels.filter(p=>!['dashboard','talent','providers','runtime','office','secretary'].includes(p.dataset.panel))){
   for(const el of panel.querySelectorAll('input,textarea'))el.value=el.id==='type'?'development':''
   for(const el of panel.querySelectorAll('select'))if(!['grantKind','taskState'].includes(el.id))el.replaceChildren();else if(el.id==='taskState')el.value=''
   for(const el of panel.querySelectorAll('div[id],p[id],h2[id]'))if(!el.querySelector('[id]'))el.replaceChildren()
@@ -1646,6 +1648,7 @@ function navigate(){
  if(!ready||busy)return
  if(view()==='providers')void refreshProviderSettings()
  else if(view()==='talent')run(refreshTalent,true)
+ else if(view()==='secretary')void secretaryInbox.refresh()
  else if(globalView())renderProjects()
  else if(picker.value&&boardProject!==picker.value)run(async()=>{await refreshTalent();await refresh();})
 }
@@ -1764,6 +1767,8 @@ async function refreshDashboard(){
  renderProjects()
  ready=true
 }
+const secretaryInbox=bindSecretaryInbox({request:teamSession,confirm:confirmTeamAction});
+function refreshProjectSecretary(){const p=projects.find(p=>p.projectKey===picker.value);return secretaryInbox.refreshProject(p?.assistantAvailable===true?p:null);}
 $('#refreshDashboard').onclick=()=>run(refreshDashboard).then(navigate)
 showView()
 run(refreshDashboard).then(navigate)
@@ -1771,12 +1776,12 @@ setInterval(()=>{
  if(!document.hidden&&view()==='dashboard'&&!busy&&!document.activeElement.closest('#dashboardProjects,#dashboardAttention,#project'))run(refreshDashboard,true).then(navigate)
 },15000)
 setInterval(()=>{
- if(document.hidden||view()!=='overview'||busy)return;
+ if(document.hidden||!['overview','office'].includes(view())||busy)return;
  if(officeMode.isActive()&&boardProject===picker.value){
   if(!document.querySelector('dialog[open]')&&!document.activeElement?.closest('#officeChatDrawer textarea,#officeChatDrawer input,#project'))void run(refresh,true);
   return;
  }
- if(!['planned','observing','ready'].includes(board?.autonomousDelivery?.state))return;
+ if(view()!=='overview'||!['planned','observing','ready'].includes(board?.autonomousDelivery?.state))return;
  if(document.activeElement?.closest('#overviewDelivery,#project'))return;
  const delivery=board.autonomousDelivery;
  if(delivery.state==='ready'&&delivery.expiresAt>Date.now())return;
