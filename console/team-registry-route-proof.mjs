@@ -1,0 +1,23 @@
+import {constants,closeSync,fstatSync,openSync,readFileSync} from 'node:fs';
+const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const PROJECT=/^g-p-[0-9a-f]{32}$/;
+const KEY=/^[a-zA-Z0-9_-]{1,128}$/;
+function privateText(file){
+ if(typeof file!=='string'||!file.startsWith('/'))throw Error('registry_proof_private_path_required');
+ const fd=openSync(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);try{const st=fstatSync(fd);if(!st.isFile()||st.uid!==process.getuid()||st.mode&0o077||st.size<1||st.size>4096)throw Error('registry_proof_private_file_required');return readFileSync(fd,'utf8').trim();}finally{closeSync(fd);}
+}
+/** Optional isolated pilot client; it cannot make a Provider write or choose a new node. */
+export function createRegistryRouteProofClient({baseUrl,tokenFile,nodeMap,fetchImpl=fetch,now=Date.now}){
+ const root=new URL(baseUrl);if(root.protocol!=='http:'||!['127.0.0.1','[::1]','localhost'].includes(root.hostname)||root.pathname!=='/'||root.username||root.password||root.search||root.hash)throw Error('registry_proof_loopback_required');
+ if(!Array.isArray(nodeMap)||nodeMap.length<1||nodeMap.length>16)throw Error('invalid_registry_node_mapping');const nodes=new Map(),registryIds=new Set();
+ for(const x of nodeMap){if(!x||Object.keys(x).length!==2||typeof x.nodeId!=='string'||!KEY.test(x.nodeId)||typeof x.registryNodeId!=='string'||!UUID.test(x.registryNodeId)||nodes.has(x.nodeId)||registryIds.has(x.registryNodeId))throw Error('invalid_registry_node_mapping');nodes.set(x.nodeId,x.registryNodeId);registryIds.add(x.registryNodeId);}
+ return Object.freeze({async verify(pin){
+  const registryNodeId=nodes.get(pin?.nodeId);if(!registryNodeId||typeof pin.profileId!=='string'||!UUID.test(pin.profileId)||pin.accountId!==pin.profileId||typeof pin.providerProjectId!=='string'||!PROJECT.test(pin.providerProjectId)||typeof pin.conversationId!=='string'||!UUID.test(pin.conversationId))return null;
+  const started=now();try{const token=privateText(tokenFile);if(!/^[a-f0-9]{64}$/.test(token))return null;
+   const response=await fetchImpl(new URL('/v1/registry/verify-route',root),{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({profileId:pin.profileId,projectId:pin.providerProjectId,conversationId:pin.conversationId}),redirect:'error',signal:AbortSignal.timeout(17000)});if(!response.ok)return null;
+   const proof=await response.json(),at=now();
+   if(proof?.mode!=='shadow'||proof.verified!==true||proof.dispatchAuthorized!==false||proof.provider!=='session_manager'||proof.nodeId!==registryNodeId||proof.profileId!==pin.profileId||proof.projectId!==pin.providerProjectId||proof.conversationId!==pin.conversationId||!Number.isSafeInteger(proof.verifiedAt)||!Number.isSafeInteger(proof.expiresAt)||proof.verifiedAt<started||proof.verifiedAt>at||proof.expiresAt<=at||proof.expiresAt-proof.verifiedAt!==15000)return null;
+   return {verifiedAt:proof.verifiedAt,expiresAt:proof.expiresAt,registryNodeId,profileId:pin.profileId,projectId:pin.providerProjectId,conversationId:pin.conversationId,dispatchAuthorized:false};
+  }catch{return null;}
+ }});
+}
