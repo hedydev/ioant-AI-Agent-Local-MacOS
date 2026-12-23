@@ -19,3 +19,7 @@ Three real Provider-backed work messages supplied the bounded Developer clamp ex
 - Guarded navigation of a registered off-page work-chat target, not guessed idle. Missing capability, busy or uncertain target fail closed.
 - Explicit writer transfer verifies same upstream account and user; old source must positively observe exact idle target. New node may use bounded Provider target check if eligible and inactive.
 - Full regression 504/504 (Node24, existing screenshot bridge fixture, Chrome local test); no failures/skips. Real deletion of existing Chat was not attempted; simulated missing-chat/rebind and stale authorization regressions are included, while real destructive deletion and physical iOS acceptance are not claimed.
+
+## Formal web release
+
+After verifying no active/uncertain production lanes, the formal existing 18542/18543 listeners were switched to source `0313cc675340101bb238a45b898a0715e61c07cd` in the stable independent checkout. The original source remained available for rollback, and every production SQLite database was backed up using SQLite backup and quick_check. Formal dashboard read succeeded and actual existing ioant-clip Lead generation 3 remained ready/idle; all previous employee rows and creation receipts were unchanged. No production worker messages, grants, or project records were changed. Native hierarchical execution remains intentionally unchanged/paused. The app packaging is a separate release verification step.
