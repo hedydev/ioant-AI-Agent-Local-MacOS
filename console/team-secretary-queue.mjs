@@ -14,7 +14,7 @@ const sameSecret=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.l
 // A single private queue; authority is derived by the caller's independently
 // authenticated transport. No request field may designate an actor or grant.
 // Employee requests are proposals, never executable instructions.
-export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRef,verifyEvidence,now=Date.now}={}){
+export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRef,verifyEvidence,now=Date.now,settingsRequired=false}={}){
  if([resolveActor,authorize,verifyTaskRef,verifyEvidence,now].some(f=>typeof f!=='function'))throw Error('secretary_dependencies_required');
  const db=new DatabaseSync(file);
  db.exec(`PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;PRAGMA busy_timeout=5000;
@@ -26,6 +26,11 @@ export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRe
  CREATE INDEX IF NOT EXISTS secretary_ready ON secretary_jobs(project,state,created_at);
  CREATE TABLE IF NOT EXISTS secretary_events(project TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,kind TEXT NOT NULL,at INTEGER NOT NULL,actor_kind TEXT NOT NULL,actor_id TEXT NOT NULL,PRIMARY KEY(project,id,revision));`);
  if(!db.prepare('PRAGMA table_info(secretary_jobs)').all().some(c=>c.name==='input_text'))db.exec('ALTER TABLE secretary_jobs ADD COLUMN input_text TEXT');
+ if(!db.prepare('PRAGMA table_info(secretary_jobs)').all().some(c=>c.name==='channel'))db.exec("ALTER TABLE secretary_jobs ADD COLUMN channel TEXT NOT NULL DEFAULT 'team'");
+ db.exec('CREATE TABLE IF NOT EXISTS secretary_settings(project TEXT PRIMARY KEY,team_enabled INTEGER NOT NULL,mcp_enabled INTEGER NOT NULL,revision INTEGER NOT NULL,updated_at INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS secretary_heartbeat(project TEXT PRIMARY KEY,worker_id TEXT NOT NULL,observed_at INTEGER NOT NULL)');
+ const settings=p=>{const r=db.prepare('SELECT * FROM secretary_settings WHERE project=?').get(p);return {project:p,teamEnabled:r?.team_enabled===1,mcpEnabled:r?.mcp_enabled===1,revision:r?.revision??0,updatedAt:r?.updated_at??null};};
+ const enabled=(p,c)=>!settingsRequired||(c==='team'?settings(p).teamEnabled:settings(p).mcpEnabled);
+ const heartbeat=(p,id)=>db.prepare('INSERT INTO secretary_heartbeat VALUES (?,?,?) ON CONFLICT(project) DO UPDATE SET worker_id=excluded.worker_id,observed_at=excluded.observed_at').run(p,id,now());
  const get=(p,id)=>db.prepare('SELECT * FROM secretary_jobs WHERE project=? AND id=?').get(p,id)??null;
  const view=row=>row?Object.fromEntries(Object.entries(row).filter(([k])=>!['claim_digest'].includes(k))):null;
  const event=(row,kind,actor)=>db.prepare('INSERT INTO secretary_events VALUES (?,?,?,?,?,?,?)').run(row.project,row.id,row.revision,kind,now(),actor.kind,actor.id);
@@ -42,21 +47,35 @@ export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRe
   const row=get(p,id);if(!row||row.revision!==rev||!states.includes(row.state))throw Error('secretary_state_conflict');return row;
  }
  return {
-  async submit(principal,project,request){
+  async settings(principal,project){
+   await actorFor(principal,project,'settings',['owner']);
+   const flags=settings(project),last=db.prepare('SELECT observed_at FROM secretary_heartbeat WHERE project=?').get(project)?.observed_at??null;
+   const counts=Object.fromEntries(db.prepare('SELECT state,count(*) AS n FROM secretary_jobs WHERE project=? GROUP BY state').all(project).map(r=>[r.state,r.n]));
+   return {...flags,lastPollAt:last,workerState:last===null?'not_observed':now()-last<=300000?'recent':'stale',counts};
+  },
+  async updateSettings(principal,project,{expectedRevision,teamEnabled,mcpEnabled}={}){
+   await actorFor(principal,project,'updateSettings',['owner']);
+   if(!Number.isSafeInteger(expectedRevision)||expectedRevision<0||typeof teamEnabled!=='boolean'||typeof mcpEnabled!=='boolean')throw Error('secretary_settings_invalid');
+   return tx(()=>{const old=settings(project);if(old.revision!==expectedRevision)throw Error('secretary_settings_conflict');
+    db.prepare('INSERT INTO secretary_settings VALUES (?,?,?,?,?) ON CONFLICT(project) DO UPDATE SET team_enabled=excluded.team_enabled,mcp_enabled=excluded.mcp_enabled,revision=excluded.revision,updated_at=excluded.updated_at').run(project,Number(teamEnabled),Number(mcpEnabled),old.revision+1,now());return settings(project);});
+  },
+  async submit(principal,project,request,{channel='team'}={}){
    const actor=await actorFor(principal,project,'submit',['owner','employee']);
+   if(!['team','mcp'].includes(channel))throw Error('secretary_channel_invalid');
    if(!(fields(request,['requestKey','action','taskRef','summary','inputDigest'])||fields(request,['requestKey','action','taskRef','summary','inputDigest','inputText']))||typeof request.requestKey!=='string'||!KEY.test(request.requestKey)||!ACTIONS.has(request.action)||typeof request.taskRef!=='string'||!KEY.test(request.taskRef)||!clean(request.summary,1500)||typeof request.inputDigest!=='string'||!DIGEST.test(request.inputDigest))throw Error('secretary_request_invalid');
    const normalized={requestKey:request.requestKey,action:request.action,taskRef:request.taskRef,summary:request.summary.trim(),inputDigest:request.inputDigest};
    if(Object.hasOwn(request,'inputText')){
     if(request.action!=='reason.text'||!clean(request.inputText,8000)||digest(request.inputText)!==request.inputDigest)throw Error('secretary_input_digest_conflict');
     normalized.inputText=request.inputText;
    }
-   const requestDigest=digest(JSON.stringify(normalized));
+   const requestDigest=digest(JSON.stringify(channel==='team'?normalized:{...normalized,channel}));
    if(await verifyTaskRef(actor,normalized)!==true)throw Error('secretary_task_scope_denied');
    return tx(()=>{
+    if(!enabled(project,channel))throw Error('secretary_channel_disabled');
     const old=db.prepare('SELECT * FROM secretary_jobs WHERE project=? AND actor_kind=? AND actor_id=? AND generation=? AND request_key=?').get(project,actor.kind,actor.id,actor.generation,normalized.requestKey);
     if(old){if(old.request_digest!==requestDigest)throw Error('secretary_request_id_conflict');return {created:false,row:view(old)};}
     const id=randomUUID(),t=now(),state=actor.kind==='owner'?'queued':'awaiting_review';
-    db.prepare('INSERT INTO secretary_jobs (project,id,request_key,actor_kind,actor_id,generation,action,task_ref,summary,input_digest,request_digest,revision,state,worker_id,claim_digest,report,evidence_digest,created_at,updated_at,input_text) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?,NULL,NULL,NULL,NULL,?,?,?)').run(project,id,normalized.requestKey,actor.kind,actor.id,actor.generation,normalized.action,normalized.taskRef,normalized.summary,normalized.inputDigest,requestDigest,state,t,t,normalized.inputText??null);
+    db.prepare('INSERT INTO secretary_jobs (project,id,request_key,actor_kind,actor_id,generation,action,task_ref,summary,input_digest,request_digest,revision,state,worker_id,claim_digest,report,evidence_digest,created_at,updated_at,input_text,channel) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?,NULL,NULL,NULL,NULL,?,?,?,?)').run(project,id,normalized.requestKey,actor.kind,actor.id,actor.generation,normalized.action,normalized.taskRef,normalized.summary,normalized.inputDigest,requestDigest,state,t,t,normalized.inputText??null,channel);
     const row=get(project,id);event(row,'submitted',actor);return {created:true,row:view(row)};
    });
   },
@@ -64,13 +83,18 @@ export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRe
    const actor=await actorFor(principal,project,'list',['owner','secretary']);
    if(!Number.isSafeInteger(limit)||limit<1||limit>100)throw Error('secretary_limit_invalid');
    // Secretary only sees explicitly queued/claimed work, not unresolved proposals.
-   return db.prepare(actor.kind==='secretary'?"SELECT * FROM secretary_jobs WHERE project=? AND (state='queued' OR (worker_id=? AND state IN ('running','reported','uncertain'))) ORDER BY CASE state WHEN 'queued' THEN 0 WHEN 'running' THEN 1 WHEN 'reported' THEN 2 ELSE 3 END,created_at,id LIMIT ?":"SELECT * FROM secretary_jobs WHERE project=? AND ?<>'' ORDER BY created_at DESC,id DESC LIMIT ?").all(project,actor.id,limit).map(view);
+   if(actor.kind==='secretary'){
+    heartbeat(project,actor.id);
+    const flags=settings(project);
+    return db.prepare("SELECT * FROM secretary_jobs WHERE project=? AND ((state='queued' AND ((channel='team' AND ?=1) OR (channel='mcp' AND ?=1))) OR (worker_id=? AND state IN ('running','reported','uncertain'))) ORDER BY CASE state WHEN 'queued' THEN 0 WHEN 'running' THEN 1 WHEN 'reported' THEN 2 ELSE 3 END,created_at,id LIMIT ?").all(project,Number(!settingsRequired||flags.teamEnabled),Number(!settingsRequired||flags.mcpEnabled),actor.id,limit).map(view);
+   }
+   return db.prepare('SELECT * FROM secretary_jobs WHERE project=? ORDER BY created_at DESC,id DESC LIMIT ?').all(project,limit).map(view);
   },
   async status(principal,project,id){
    const actor=await actorFor(principal,project,'status',['owner','employee','secretary']);
    if(typeof id!=='string'||!UUID.test(id))throw Error('secretary_request_invalid');
    const row=get(project,id);
-   if(!row||actor.kind==='employee'&&(row.actor_kind!=='employee'||row.actor_id!==actor.id||row.generation!==actor.generation)||actor.kind==='secretary'&&row.state!=='queued'&&row.worker_id!==actor.id)return null;
+   if(!row||actor.kind==='secretary'&&row.state==='queued'&&!enabled(project,row.channel)||actor.kind==='employee'&&(row.actor_kind!=='employee'||row.actor_id!==actor.id||row.generation!==actor.generation)||actor.kind==='secretary'&&row.state!=='queued'&&row.worker_id!==actor.id)return null;
    return view(row);
   },
   async review(principal,project,id,{expectedRevision,requestDigest,approve}={}){
@@ -83,7 +107,7 @@ export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRe
   async claim(principal,project,id,{expectedRevision}={}){
    const actor=await actorFor(principal,project,'claim',['secretary']);
    // Claim is a single, durable fence; there is no automatic lease expiry/replay.
-   return tx(()=>{const old=checked(project,id,expectedRevision,['queued']),claim=randomUUID();
+   return tx(()=>{const old=checked(project,id,expectedRevision,['queued']),claim=randomUUID();if(!enabled(project,old.channel))throw Error('secretary_channel_disabled');
     db.prepare("UPDATE secretary_jobs SET state='running',worker_id=?,claim_digest=?,revision=revision+1,updated_at=? WHERE project=? AND id=? AND revision=?").run(actor.id,digest(claim),now(),project,id,old.revision);
     const row=get(project,id);event(row,'claimed',actor);return {row:view(row),claim};});
   },

@@ -71,7 +71,7 @@ async function refresh(){
  $('#advancedRoleDefaults').hidden=view()!=='permissions'||b.operatorControls?.saveRoleProfile!==true;
  fillRoles('#bindMemberId',(b.members??[]).filter(m=>['unbound','idle'].includes(m.state)&&!m.task_id).map(m=>({role:m.id,label:m.name+' / g'+m.generation})));
  renderMembers(b);renderHire(b);
- if(view()==='people')void updateEmployeeBindingHealth(b);
+ if(view()==='people'){void updateEmployeeBindingHealth(b);void refreshProjectSecretary();}
  renderOpenEnrollmentIssues({container:$('#enrollmentIssues'),members:b.members??[],node});
  const memberName=id=>b.members?.find(m=>m.id===id)?.name??id;
  render('#readiness',b.readiness?.checks,c=>c.id+' · '+(c.configured?'已配置':'未配置'));
@@ -1561,7 +1561,7 @@ function showView(){
  renderProjectPickerIcon();
  const current=$('#activeProjectName');current.hidden=true;current.textContent='';
  $('#projectScopeBar').hidden=global;
- if(key==='people'&&board&&boardProject===picker.value)void updateEmployeeBindingHealth(board);
+ if(key==='people'&&board&&boardProject===picker.value){void updateEmployeeBindingHealth(board);void refreshProjectSecretary();}
  $('#projectListHeadingText').textContent=home?'全部项目概况':'项目列表';
  $('#leaderShortcut').hidden=true;
  const actionCount=board&&boardProject===picker.value?listOwnerActions(board,memberRole).length:0;
@@ -1597,6 +1597,7 @@ function showView(){
  $('#notice').textContent=note
 }
 function clearProject(){
+ void secretaryInbox.refreshProject(null);
  officeWorkspace.sync(false);officeTaskDialog.close();if(officeMode.isActive()){officeStereo.stop();officeStereo.close();}officeMode.reset();
  chatInput.stop();rememberChatDraft();
  permissionSettings.close();
@@ -1750,6 +1751,7 @@ async function refreshDashboard(){
  ready=true
 }
 const secretaryInbox=bindSecretaryInbox({request:teamSession,confirm:confirmTeamAction});
+function refreshProjectSecretary(){const p=projects.find(p=>p.projectKey===picker.value);return secretaryInbox.refreshProject(p?.secretaryAvailable===true?p:null);}
 $('#refreshDashboard').onclick=()=>run(refreshDashboard).then(navigate)
 showView()
 run(refreshDashboard).then(navigate)

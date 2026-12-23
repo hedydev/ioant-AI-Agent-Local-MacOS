@@ -1,4 +1,4 @@
-const readActions = new Set(['secretaryDashboard','secretaryList','secretaryStatus','inspectChatHandoffSwitch','readChatHandoffPackage','dashboard','listOwnerWorkChat','readSkillVersion','listProjectDocuments','readProjectDocument','projectSetupOptions','standaloneChatProjectOptions','board','talentCatalog','teamTemplates','listBehavior',
+const readActions = new Set(['secretaryDashboard','secretaryList','secretaryStatus','secretarySettings','inspectChatHandoffSwitch','readChatHandoffPackage','dashboard','listOwnerWorkChat','readSkillVersion','listProjectDocuments','readProjectDocument','projectSetupOptions','standaloneChatProjectOptions','board','talentCatalog','teamTemplates','listBehavior',
  'listEmployeeChats','listProductSkillDrafts','reconcileEmployeeChatCreation','reconcileEmployeeInitialization','chatdockStatus','providerNodeSignals','providerConnectionStatus','readProviderNodeBindingHealth','listChatRegistry','readEmployeeChatRegistry','employeeProviderNodeOptions','listPlanRooms','readPlanRoom']);
 const validToken = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const authFailure = 'local_session_required';

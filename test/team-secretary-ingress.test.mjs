@@ -86,6 +86,31 @@ test('production text pilot requires actual bounded input tied to approved diges
  await assert.rejects(ingress.ownerSubmit('lab',req('lab',{inputText:'different'})),/digest_conflict/);
  await assert.rejects(ingress.ownerSubmit('lab',req('lab',{action:'reason.visual'})),/scope_denied/);
  const inputText='Bound synthetic diagnostics: three active jobs';
+ await assert.rejects(ingress.ownerSubmit('lab',req('lab',{inputText,inputDigest:sha(inputText)})),/channel_disabled/);
+ await ingress.ownerUpdateSettings('lab',{expectedRevision:0,teamEnabled:true,mcpEnabled:false});
  const {row}=await ingress.ownerSubmit('lab',req('lab',{inputText,inputDigest:sha(inputText)}));
  assert.equal(row.input_text,inputText);assert.equal(worker(root,'lab','list')[0].input_text,inputText);
+});
+
+test('team and MCP switches are independent and disable new claims while allowing in-flight receipts',async t=>{
+ const root=realpathSync(mkdtempSync(join(tmpdir(),'secretary-switches-')));
+ const identity={verified:true,projectKey:'lab',memberId:'lead',generation:1,sessionKey:'session'};
+ const ingress=openTeamSecretaryIngress({root,projects:['lab'],policy:async()=>({authorized:true}),members:{get:()=>({id:'lead',role:'lead',generation:1,session_key:'session',state:'idle'})},tasks:{get:()=>null},requireBoundText:true});
+ t.after(()=>{ingress.close();rmSync(root,{recursive:true,force:true});});
+ const inputText='synthetic input',r=i=>req('lab',{requestKey:i,inputText,inputDigest:sha(inputText)});
+ const flags=await ingress.ownerSettings('lab');assert.equal(flags.teamEnabled,false);assert.equal(flags.mcpEnabled,false);assert.equal(flags.workerState,'not_observed');
+ await assert.rejects(ingress.employeeSubmit(identity,r('a')),/channel_disabled/);
+ await assert.rejects(ingress.employeeSubmit(identity,r('m'),'mcp'),/channel_disabled/);
+ await ingress.ownerUpdateSettings('lab',{expectedRevision:0,teamEnabled:false,mcpEnabled:true});
+ await assert.rejects(ingress.employeeSubmit(identity,r('a')),/channel_disabled/);
+ const {row}=await ingress.employeeSubmit(identity,r('m'),'mcp');assert.equal(row.channel,'mcp');
+ await ingress.ownerReview('lab',row.id,{expectedRevision:row.revision,requestDigest:row.request_digest,approve:true});
+ const observed=worker(root,'lab','list');assert.equal(observed[0].id,row.id);assert.equal((await ingress.ownerSettings('lab')).workerState,'recent');
+ await ingress.ownerUpdateSettings('lab',{expectedRevision:1,teamEnabled:true,mcpEnabled:false});
+ assert.deepEqual(worker(root,'lab','list'),[]);
+ assert.throws(()=>worker(root,'lab','claim',row.id,{expectedRevision:observed[0].revision}),/channel_disabled/);
+ const a=await ingress.ownerSubmit('lab',r('a'));const claim=worker(root,'lab','claim',a.row.id,{expectedRevision:a.row.revision});
+ await ingress.ownerUpdateSettings('lab',{expectedRevision:2,teamEnabled:false,mcpEnabled:false});
+ const receipt=worker(root,'lab','report',a.row.id,{expectedRevision:claim.row.revision,claim:claim.claim,summary:'Read only',evidenceDigest:sha(inputText)});assert.equal(receipt.state,'reported');
+ assert.equal((await ingress.ownerSettings('lab')).counts.reported,1);assert.throws(()=>worker(root,'lab','claim',row.id,{expectedRevision:observed[0].revision}),/channel_disabled/);
 });

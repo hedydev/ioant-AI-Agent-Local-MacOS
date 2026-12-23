@@ -17,6 +17,7 @@ if(grant.schemaVersion!==1||grant.workerId!=='dot-wow'||!Array.isArray(grant.pro
 const file=privatePath(join(dir,'secretary.sqlite'));
 const secret=Symbol('owner-local-worker');
 const q=openTeamSecretaryQueue(file,{
+ settingsRequired:grant.requireSettings===true,
  resolveActor:async(p,s)=>p===secret&&grant.projects.includes(s.project)?{verified:true,project:s.project,kind:'secretary',id:grant.workerId,generation:0}:null,
  authorize:async(a,{operation})=>a.kind==='secretary'&&['list','status','claim','report'].includes(operation),
  verifyTaskRef:async()=>false,verifyEvidence:async()=>false

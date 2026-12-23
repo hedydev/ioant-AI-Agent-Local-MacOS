@@ -26,7 +26,7 @@ test('primary navigation and mobile flows share the same routes and IDs',()=>{
  const routes=markup=>[...markup.matchAll(/data-view="([^"]+)"/g)].map(m=>m[1]);
  const primary=html.split('<h2>当前项目</h2>');
  const route=['overview','office','approvals','work-chat','tasks','people','knowledge','behavior'];
- assert.deepEqual(routes(primary[0]),['dashboard','projects','talent','providers','runtime']);
+ assert.deepEqual(routes(primary[0]),['dashboard','projects','talent','secretary','providers','runtime']);
  assert.deepEqual(routes(primary[1]).slice(0,route.length),route);
  assert.match(primary[1],/data-view="execution" href="#execution"/);
  assert.match(primary[1],/data-view="permissions" href="#permissions"/);

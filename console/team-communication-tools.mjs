@@ -6,8 +6,8 @@ export function createTeamCommunicationTools({members,profiles,organization,mail
  if(typeof enrollmentFollowups==='function')specs.my_enrollment_followups={};
  if(waits){specs.message_wait={messageId:str,timeoutMs:{type:'integer',minimum:1000,maximum:86400000}};specs.my_waits={};}
  if(staffing){specs.staffing_request={requestKey:str,role:str,count:{type:'integer',minimum:1,maximum:100},reason:str};specs.my_staffing_requests={};}
- if(secretary){specs.secretary_request={requestKey:str,action:str,taskRef:str,summary:str,inputDigest:str,inputText:{type:'string',maxLength:8000}};specs.secretary_status={id:str};}
- const required={message_send:['recipient','requestKey','type','body'],message_ack:['id'],message_wait:['messageId'],staffing_request:['requestKey','role','count','reason'],secretary_request:['requestKey','action','taskRef','summary','inputDigest'],secretary_status:['id']};
+ if(secretary){specs.secretary_request={requestKey:str,action:str,taskRef:str,summary:str,inputDigest:str,inputText:{type:'string',maxLength:8000}};specs.mcp_secretary_request=specs.secretary_request;specs.secretary_status={id:str};}
+ const required={message_send:['recipient','requestKey','type','body'],message_ack:['id'],message_wait:['messageId'],staffing_request:['requestKey','role','count','reason'],secretary_request:['requestKey','action','taskRef','summary','inputDigest'],mcp_secretary_request:['requestKey','action','taskRef','summary','inputDigest'],secretary_status:['id']};
  return {
   catalog:()=>Object.entries(specs).map(([k,properties])=>({name:prefix+k,description:'Authenticated employee '+k,inputSchema:{type:'object',additionalProperties:false,properties,required:required[k]??[]}})),
   async call(name,args,principal){
@@ -18,7 +18,7 @@ export function createTeamCommunicationTools({members,profiles,organization,mail
    const m=members.get(i.projectKey,i.memberId);
    if(!m||m.generation!==i.generation||m.session_key!==i.sessionKey||!['idle','working','waiting'].includes(m.state))throw Error('communication_session_stale');
    const p=i.projectKey,id=m.id;
-   if(k==='secretary_request'){if(!secretary.isEnabled(p))throw Error('secretary_project_denied');return secretary.employeeSubmit(i,args);}
+   if(k==='secretary_request'||k==='mcp_secretary_request'){if(!secretary.isEnabled(p))throw Error('secretary_project_denied');return secretary.employeeSubmit(i,args,k==='mcp_secretary_request'?'mcp':'team');}
    if(k==='secretary_status'){if(!secretary.isEnabled(p))throw Error('secretary_project_denied');return secretary.employeeStatus(i,args.id);}
    if(k==='my_enrollment_followups')return enrollmentFollowups(p,id,m.generation);
    if(k==='directory')return members.list(p).map(v=>({id:v.id,name:v.name,role:v.role,state:v.state,responsibilities:profiles.get(p,v.role)?.responsibilities??''}));

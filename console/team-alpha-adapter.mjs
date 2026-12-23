@@ -137,7 +137,7 @@ export async function createTeamConfiguration(){
  const denied=async()=>{throw Error('alpha_execution_disabled');};
  const secretaryProjects=(process.env.OPENCLAW_TEAM_SECRETARY_PROJECTS??'').split(',').map(v=>v.trim()).filter(Boolean);
  if(secretaryProjects.some(p=>!(/^[A-Za-z0-9_-]{1,128}$/.test(p))||!allowed(p)))throw Error('secretary_pilot_project_denied');
- const secretaryActions=new Set(['secretarySubmit','secretaryList','secretaryStatus','secretaryReview','secretaryAccept']);
+ const secretaryActions=new Set(['secretarySubmit','secretaryList','secretarySettings','updateSecretarySettings','secretaryStatus','secretaryReview','secretaryAccept']);
  return {dataRoot:join(root,'team-data'),workspaceRoot:join(root,'team-workspaces'),providers:new Map(),
   authorizeProjectSetup:async principal=>!!setup&&principal?.kind==='local-console',
   authorizeTalent:async principal=>principal?.kind==='local-console',
