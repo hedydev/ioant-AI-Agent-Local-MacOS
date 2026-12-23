@@ -270,7 +270,7 @@
    <label>文件链接 <input id="workChatFileLink" type="url" maxlength="1500" autocomplete="off" placeholder="https://drive.google.com/…"></label>
    <p id="workChatFileIssue" role="status"></p><div class="actions"><button type="button" id="cancelWorkChatFile">取消</button><button type="button" id="insertWorkChatFile">加入草稿</button></div>
   </dialog>
-  <dialog id="employeeDetail" aria-labelledby="employeeDetailTitle"><header class="employee-detail-header"><div id="employeeDetailIdentity"></div><button id="closeEmployeeDetail" type="button" aria-label="关闭员工详情" autofocus></button></header><div id="employeeDetailBody" tabindex="-1"></div></dialog>
+  <dialog id="employeeDetail" aria-labelledby="employeeDetailTitle"><header class="employee-detail-header"><div id="employeeDetailIdentity"></div><button id="closeEmployeeDetail" type="button" aria-label="关闭员工详情" autofocus></button></header><div id="employeeDetailBody" tabindex="0" role="region" aria-label="员工详情内容"></div></dialog>
   </main>
  </div>
  <nav id="mobileTeamNav" aria-label="项目快捷导航">

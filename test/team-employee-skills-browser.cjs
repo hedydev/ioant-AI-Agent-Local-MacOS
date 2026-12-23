@@ -20,7 +20,7 @@ const server=http.createServer(async(req,res)=>{
    writes.push(q);profile={...profile,revision:2,skills:q.skillIds};data=profile;
   }
   if(q.action==='readSkillVersion')data={...active,content:'# Fixture Rules\n- Check local tests'};
-  if(q.action==='board')data={skills:[active,{id:'inactive',version:'v1',active:false}],roleProfiles:[profile],projectChatBinding:q.projectKey==='fixture'?{providerProjectId:'fixture-project'}:null,members:q.projectKey==='fixture'?members:[dev],tasks:q.projectKey==='fixture'?[{id:'build',state:'running',title:'实现工作台',memberId:'dev'}]:[],
+  if(q.action==='board')data={roleDetails:{developer:{label:'开发工程师',intro:'开发工程师详细角色介绍',outputs:'可核实的开发成果和验收记录',methods:[1,2,3].map(i=>({label:'方法 '+i,when:'应用场景 '+i,description:'详细方法说明。'.repeat(75)}))}},skills:[active,{id:'inactive',version:'v1',active:false}],roleProfiles:[profile],projectChatBinding:q.projectKey==='fixture'?{providerProjectId:'fixture-project'}:null,members:q.projectKey==='fixture'?members:[dev],tasks:q.projectKey==='fixture'?[{id:'build',state:'running',title:'实现工作台',memberId:'dev'}]:[],
    recentBehavior:[{actorId:'operator',action:'plan.tasks.release',outcome:'completed',at:Date.now()}],
    scheduler:{automatic:false},operatorControls:{saveRoleProfile:q.projectKey==='fixture',registerSkill:q.projectKey==='fixture',approveSkill:q.projectKey==='fixture'},productRequests:[],onboarding:[],
    ...(q.projectKey==='fixture'?{recentMessages:[{id:'msg',sender:'lead',recipient:'dev-b',type:'question',created_at:Date.now()}],messageDeliveryEnabled:true,
@@ -74,6 +74,27 @@ const server=http.createServer(async(req,res)=>{
   assert.equal(await detail.getByRole('button',{name:'配置岗位技能'}).count(),0);
   await detail.getByText('此项目只读。').waitFor();
   assert.equal(writes.length,1);assert.deepEqual(errors,[]);
+  for(const width of [1337,390,320]){
+   const scrollPage=await browser.newPage({viewport:{width,height:width===1337?873:640}});
+   await scrollPage.goto('http://127.0.0.1:'+server.address().port+'/autonomous?project=fixture#people');
+   const modal=scrollPage.locator('#employeeDetail'),body=modal.locator('#employeeDetailBody');
+   await scrollPage.locator('.employee-card').filter({hasText:'Dev A'}).getByRole('button',{name:'员工详情'}).click();
+   const section=modal.locator('details.employee-detail-extra').filter({hasText:'能力与技能'});
+   await section.locator('summary').first().click();
+   await section.locator('.role-method summary').first().click();
+   const before=await body.evaluate(e=>({top:e.scrollTop,h:e.clientHeight,scroll:e.scrollHeight,clipped:[...e.children].filter(n=>n.scrollHeight>n.clientHeight+4&&getComputedStyle(n).overflowY==='hidden').length}));
+   assert.ok(before.scroll>before.h,'long employee body must be scrollable at '+width);
+   assert.equal(before.clipped,0,'expanded detail must not shrink and clip at '+width);
+   const head=await modal.locator('.employee-detail-header').boundingBox();
+   const box=await body.boundingBox();await scrollPage.mouse.move(box.x+box.width/2,box.y+box.height/2);await scrollPage.mouse.wheel(0,3000);
+   await scrollPage.waitForFunction(()=>{let n=document.querySelector('#employeeDetailBody');return n.scrollTop>0;});
+   const after=await modal.locator('.employee-detail-header').boundingBox();assert.ok(Math.abs(after.y-head.y)<2,'header stays fixed');
+   await body.evaluate(e=>{e.scrollTop=e.scrollHeight;});
+   assert.ok(await modal.getByRole('button',{name:'打开项目技能库'}).isVisible());
+   const last=await modal.getByRole('button',{name:'打开项目技能库'}).boundingBox(),bounds=await body.boundingBox();
+   assert.ok(last.y+last.height<=bounds.y+bounds.height+2,'bottom action actually inside scroll viewport at '+width);
+   await modal.locator('#closeEmployeeDetail').click();await modal.waitFor({state:'hidden'});await scrollPage.close();
+  }
   console.log('PASS: employee details, active-only choice, Markdown preview and local import, same-role refresh, read-only project');
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close();});
