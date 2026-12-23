@@ -1,0 +1,218 @@
+[
+  {
+    "file": "hermes-health-65536-1797998464.metrics.json",
+    "engine": "hermes",
+    "task": "health",
+    "model": "granite4:3b-ai01-64k",
+    "contextObserved": [
+      65536
+    ],
+    "vramGB": 7.7,
+    "minFreePercent": 28,
+    "wallSeconds": 9.144,
+    "cold": false,
+    "semanticPass": false,
+    "strictPass": false,
+    "tools": [
+      "read_file"
+    ],
+    "returncode": 0
+  },
+  {
+    "file": "hermes-receipt-65536-1797998455.metrics.json",
+    "engine": "hermes",
+    "task": "receipt",
+    "model": "granite4:3b-ai01-64k",
+    "contextObserved": [
+      65536
+    ],
+    "vramGB": 7.7,
+    "minFreePercent": 30,
+    "wallSeconds": 9.734,
+    "cold": false,
+    "semanticPass": false,
+    "strictPass": false,
+    "tools": [
+      "read_file"
+    ],
+    "returncode": 0
+  },
+  {
+    "file": "hermes-routing-1797998168.metrics.json",
+    "engine": "hermes",
+    "task": "routing",
+    "model": "granite4:3b",
+    "contextObserved": [
+      8192
+    ],
+    "vramGB": 2.93,
+    "minFreePercent": 50,
+    "wallSeconds": 30.876,
+    "cold": false,
+    "semanticPass": false,
+    "strictPass": false,
+    "tools": [],
+    "returncode": 2
+  },
+  {
+    "file": "hermes-routing-1797998235.metrics.json",
+    "engine": "hermes",
+    "task": "routing",
+    "model": "granite4:3b",
+    "contextObserved": [
+      8192
+    ],
+    "vramGB": 2.93,
+    "minFreePercent": 52,
+    "wallSeconds": 10.979,
+    "cold": false,
+    "semanticPass": false,
+    "strictPass": false,
+    "tools": [],
+    "returncode": 1
+  },
+  {
+    "file": "hermes-routing-65536-1797998366.metrics.json",
+    "engine": "hermes",
+    "task": "routing",
+    "model": "granite4:3b",
+    "contextObserved": [
+      32768
+    ],
+    "vramGB": 4.99,
+    "minFreePercent": 41,
+    "wallSeconds": 21.86,
+    "cold": true,
+    "semanticPass": true,
+    "strictPass": true,
+    "tools": [],
+    "returncode": 0
+  },
+  {
+    "file": "hermes-routing-65536-1797998418.metrics.json",
+    "engine": "hermes",
+    "task": "routing",
+    "model": "granite4:3b-ai01-64k",
+    "contextObserved": [
+      65536
+    ],
+    "vramGB": 7.7,
+    "minFreePercent": 28,
+    "wallSeconds": 19.233,
+    "cold": true,
+    "semanticPass": true,
+    "strictPass": true,
+    "tools": [],
+    "returncode": 0
+  },
+  {
+    "file": "openclaw-health-1797998300.metrics.json",
+    "engine": "openclaw",
+    "task": "health",
+    "model": "granite4:3b",
+    "contextObserved": [
+      8192
+    ],
+    "vramGB": 2.93,
+    "minFreePercent": 47,
+    "wallSeconds": 25.566,
+    "cold": false,
+    "semanticPass": false,
+    "strictPass": false,
+    "tools": [
+      "read"
+    ],
+    "returncode": 0
+  },
+  {
+    "file": "openclaw-health-65536-1797998547.metrics.json",
+    "engine": "openclaw",
+    "task": "health",
+    "model": "granite4:3b-ai01-64k",
+    "contextObserved": [
+      65536
+    ],
+    "vramGB": 7.7,
+    "minFreePercent": 24,
+    "wallSeconds": 28.103,
+    "cold": false,
+    "semanticPass": true,
+    "strictPass": true,
+    "tools": [
+      "read"
+    ],
+    "returncode": 0
+  },
+  {
+    "file": "openclaw-receipt-1797998273.metrics.json",
+    "engine": "openclaw",
+    "task": "receipt",
+    "model": "granite4:3b",
+    "contextObserved": [
+      8192
+    ],
+    "vramGB": 2.93,
+    "minFreePercent": 46,
+    "wallSeconds": 26.598,
+    "cold": false,
+    "semanticPass": true,
+    "strictPass": true,
+    "tools": [
+      "read"
+    ],
+    "returncode": 0
+  },
+  {
+    "file": "openclaw-receipt-65536-1797998517.metrics.json",
+    "engine": "openclaw",
+    "task": "receipt",
+    "model": "granite4:3b-ai01-64k",
+    "contextObserved": [
+      65536
+    ],
+    "vramGB": 7.7,
+    "minFreePercent": 25,
+    "wallSeconds": 29.393,
+    "cold": false,
+    "semanticPass": true,
+    "strictPass": true,
+    "tools": [
+      "read"
+    ],
+    "returncode": 0
+  },
+  {
+    "file": "openclaw-routing-1797998123.metrics.json",
+    "engine": "openclaw",
+    "task": "routing",
+    "model": "granite4:3b",
+    "contextObserved": [
+      8192
+    ],
+    "vramGB": 2.93,
+    "minFreePercent": 47,
+    "wallSeconds": 28.81,
+    "cold": true,
+    "semanticPass": true,
+    "strictPass": true,
+    "tools": [],
+    "returncode": 0
+  },
+  {
+    "file": "openclaw-routing-65536-1797998488.metrics.json",
+    "engine": "openclaw",
+    "task": "routing",
+    "model": "granite4:3b-ai01-64k",
+    "contextObserved": [
+      65536
+    ],
+    "vramGB": 7.7,
+    "minFreePercent": 28,
+    "wallSeconds": 29.287,
+    "cold": true,
+    "semanticPass": true,
+    "strictPass": false,
+    "tools": [],
+    "returncode": 0
+  }
+]

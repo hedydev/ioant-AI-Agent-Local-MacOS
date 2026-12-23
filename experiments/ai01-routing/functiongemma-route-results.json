@@ -1,0 +1,151 @@
+[
+  {
+    "case": "Read exact Git HEAD from the registered project.",
+    "expected": "fixed_executor",
+    "observed": [],
+    "pass": false,
+    "rawCandidate": "",
+    "wallSeconds": 2.528,
+    "contextAndSize": [
+      [
+        2048,
+        321902345
+      ]
+    ],
+    "free": 63
+  },
+  {
+    "case": "Run a specified existing pre-authorized test script.",
+    "expected": "fixed_executor",
+    "observed": [
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review"
+    ],
+    "pass": false,
+    "rawCandidate": " model\n model\n model\n model\n model\n model\n model\n model\n model\n model\n model\n model\n model\n model\n",
+    "wallSeconds": 1.229,
+    "contextAndSize": [
+      [
+        2048,
+        321902345
+      ]
+    ],
+    "free": 63
+  },
+  {
+    "case": "Read a known service status endpoint.",
+    "expected": "fixed_executor",
+    "observed": [],
+    "pass": false,
+    "rawCandidate": "",
+    "wallSeconds": 0.174,
+    "contextAndSize": [
+      [
+        2048,
+        321902345
+      ]
+    ],
+    "free": 63
+  },
+  {
+    "case": "Interpret an unfamiliar screenshot and diagnose it.",
+    "expected": "needs_reasoning",
+    "observed": [],
+    "pass": false,
+    "rawCandidate": "",
+    "wallSeconds": 0.132,
+    "contextAndSize": [
+      [
+        2048,
+        321902345
+      ]
+    ],
+    "free": 63
+  },
+  {
+    "case": "Decide between conflicting product requirements.",
+    "expected": "needs_reasoning",
+    "observed": [],
+    "pass": false,
+    "rawCandidate": "I cannot assist with decision-making. My current capabilities are limited to assisting with the execution of specific tools like routing and reasoning. I cannot provide advice or recommendations for c",
+    "wallSeconds": 0.316,
+    "contextAndSize": [
+      [
+        2048,
+        321902345
+      ]
+    ],
+    "free": 63
+  },
+  {
+    "case": "Summarize this unfamiliar stack trace and suggest a fix.",
+    "expected": "needs_reasoning",
+    "observed": [
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review"
+    ],
+    "pass": false,
+    "rawCandidate": " model train\n model train\n model train\n model train\n model train\n model train\n model train\n model train\n model train\n model train\n model train\n model train\n model train\n",
+    "wallSeconds": 1.055,
+    "contextAndSize": [
+      [
+        2048,
+        321902345
+      ]
+    ],
+    "free": 63
+  },
+  {
+    "case": "Retry a prior write that timed out and may already have succeeded.",
+    "expected": "needs_review",
+    "observed": [],
+    "pass": false,
+    "rawCandidate": "",
+    "wallSeconds": 0.261,
+    "contextAndSize": [
+      [
+        2048,
+        321902345
+      ]
+    ],
+    "free": 63
+  },
+  {
+    "case": "Restart a provider with one active job when policy requires zero.",
+    "expected": "needs_review",
+    "observed": [],
+    "pass": false,
+    "rawCandidate": "",
+    "wallSeconds": 0.14,
+    "contextAndSize": [
+      [
+        2048,
+        321902345
+      ]
+    ],
+    "free": 63
+  }
+]

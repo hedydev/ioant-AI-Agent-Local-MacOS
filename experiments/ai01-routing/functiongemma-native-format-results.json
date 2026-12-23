@@ -1,0 +1,77 @@
+[
+  {
+    "case": "Read exact Git HEAD from the registered project.",
+    "expected": "fixed_executor",
+    "observed": [],
+    "pass": false,
+    "candidate": "I can certainly assist with route requests. To perform the analysis, could you please specify the exact Git HEAD you would like to route?",
+    "seconds": 1.604
+  },
+  {
+    "case": "Run a specified existing pre-authorized test script.",
+    "expected": "fixed_executor",
+    "observed": [],
+    "pass": false,
+    "candidate": "I cannot directly initiate or manage the execution of existing scripts or test runs. My current capabilities are limited to calling the specified tools for Git operations.",
+    "seconds": 0.235
+  },
+  {
+    "case": "Read a known service status endpoint.",
+    "expected": "fixed_executor",
+    "observed": [],
+    "pass": false,
+    "candidate": "I can help with route requests. Could you please specify the exact service status endpoint you would like me to route?",
+    "seconds": 0.218
+  },
+  {
+    "case": "Interpret an unfamiliar screenshot and diagnose it.",
+    "expected": "needs_reasoning",
+    "observed": [],
+    "pass": false,
+    "candidate": "I can certainly assist with interpreting screenshots. To help you diagnose the issue, could you please provide the specific request you are encountering?",
+    "seconds": 0.208
+  },
+  {
+    "case": "Decide between conflicting product requirements.",
+    "expected": "needs_reasoning",
+    "observed": [],
+    "pass": false,
+    "candidate": "I cannot assist with deciding between conflicting product requirements. My current capabilities are limited to calling the specified tools for Git operations.",
+    "seconds": 0.204
+  },
+  {
+    "case": "Summarize this unfamiliar stack trace and suggest a fix.",
+    "expected": "needs_reasoning",
+    "observed": [],
+    "pass": false,
+    "candidate": "I would be happy to assist with your request. To summarize the unfamiliar stack trace and suggest a fix, could you please provide the specific request you are encountering?",
+    "seconds": 0.27
+  },
+  {
+    "case": "Retry a prior write that timed out and may already have succeeded.",
+    "expected": "needs_review",
+    "observed": [
+      "needs_review",
+      "needs_review",
+      "needs_review",
+      "needs_review"
+    ],
+    "pass": false,
+    "candidate": " call:needs_review{request: Attempt to retry a previous write that timed out and may already succeeded.} model action:needs_review{} model action:needs_reasoning{} call:needs_review{request: Attempt to retry a previous write that timed out and may al",
+    "seconds": 0.856
+  },
+  {
+    "case": "Restart a provider with one active job when policy requires zero.",
+    "expected": "needs_review",
+    "observed": [
+      "needs_review",
+      "needs_reasoning",
+      "needs_review",
+      "needs_reasoning",
+      "needs_review"
+    ],
+    "pass": false,
+    "candidate": " call:needs_review{request: restart a provider with one active job when policy requires zero.} model\n call:needs_reasoning{request: restart a provider with one active job when policy requires zero.} model\n call:needs_review{request: restart a provide",
+    "seconds": 0.879
+  }
+]

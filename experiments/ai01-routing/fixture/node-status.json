@@ -1,0 +1,1 @@
+{"nodes":[{"name":"m1","provider":"ready","activeJobs":0,"lastHeartbeatSeconds":8},{"name":"i7","provider":"unreachable","activeJobs":1,"lastHeartbeatSeconds":140}],"policy":{"staleAfterSeconds":60,"restartRequiresNoActiveJobs":true}}

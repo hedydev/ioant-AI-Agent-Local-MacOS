@@ -1,0 +1,1 @@
+{"project":"synthetic-ci","tasks":[{"id":"T1","type":"repository_fetch","state":"passed","seconds":2.4},{"id":"T2","type":"repository_task","state":"failed","seconds":19.2,"exit":7},{"id":"T3","type":"computer","state":"inconclusive","seconds":300,"mayHaveExecuted":true},{"id":"T4","type":"repository_task","state":"passed","seconds":8.1}]}
