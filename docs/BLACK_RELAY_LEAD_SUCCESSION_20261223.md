@@ -17,3 +17,9 @@
 ## 验证与发布边界
 
 本地 Node 24 运行 node --test --test-concurrency=6 test/*.test.mjs。专项测试使用 SQLite 员工、响应通道、工作消息和交接记录，模拟 Provider、创建及入职。覆盖并发申请、重启、丢回执、篡改身份、权限撤销、满员、无效签收、旧任务核对与界面确认。上线前在隔离项目做浏览器和实际 Provider 验收。升级或回退前须核对在途创建与消息，保留数据目录，勿重放不确定请求。
+
+## 2026-12-23 15:05 real native isolated acceptance
+
+- Candidate 6ef59e2 was tested with the prior disposable AI-Team-Lab roster (three verified synthetic employees, independent local DB and repository, real M1 Provider). The actual provider previously returned outer `<escape>` replies; the new parser only accepts the exact complete outer envelope and a full JSON fence for Lead review, preserving exact ACK line and rejecting trailing instructions/ambiguous wrappers. Targeted 15/15, full Node24/isolated browser regression 2113/2113, no failures/skips.
+- Native `startLeadSuccession` was invoked once with the exact ready synthetic developer, generation 1 and Lead, no live task and one bounded context-only handoff note. Native background timer advanced real Lead review → recruiting → enrolling → receiving → reporting → received; exactly one new synthetic developer, verified distinct new Instant chat and actual onboarding acknowledgement, roster 3 → 4. Independent read-only lookups of all three durable work-chat request IDs on the original M1 Provider confirmed actual submitted/complete, matching request and project and verified assistant completion. The original receipt was not replayed.
+- No active workspace/task lease was transferred, no actual code or external tools were executed by the employee, no formal project roster or existing conversation was modified. This establishes real owner-triggered native context succession only, not running-task write-grant migration or general autonomous hierarchy dispatch. The old and new synthetic chats remain isolated test fixtures; no deletions were attempted. Physical mobile UI remains separately unverified.
