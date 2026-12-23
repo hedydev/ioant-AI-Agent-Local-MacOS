@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "event_id": "090f538f-6a0d-4846-9f4a-dfa860c64313",
+  "task_id": "bd092034-f0a7-4cbe-8f5e-41b4458a8898",
+  "event_type": "validation_recorded",
+  "occurred_at": "2026-12-23T04:17:55.058625Z",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "6a501d47"
+  },
+  "ledger_branch": "main",
+  "development_branch": "docs/ai01-evidence-routing",
+  "observed_commit": "d98531e681216648013ce915f56fb1f875ad6b1d",
+  "message": "Full Node v24.22.1 regression 1501 passed, 0 failed, 0 skipped, duration 80.55s. 13/13 Python prototype; JSON and shell syntax checks passed. No production release.",
+  "changes": {},
+  "evidence": [
+    {
+      "kind": "document",
+      "path": "docs/MCP_LOW_MEMORY_ROUTING_20261223.md"
+    }
+  ],
+  "supersedes_event_id": null
+}
