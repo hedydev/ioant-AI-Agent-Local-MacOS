@@ -720,8 +720,11 @@ const officeStereo=bindOfficeStereo({dialog:$('#officeStereoDialog'),trigger:$('
   musicPlaying:()=>{const a=$('#officeStereoDialog audio');return !!a&&!a.paused&&!a.ended&&a.currentTime>0;},
   getState:()=>boardProject===$('#project').value?{projectKey:boardProject,board}:null,
   openMember:id=>{
-   if(busy||chatSending||view()!=='office'||boardProject!==$('#project').value||!board?.members.some(m=>m.id===id))return;
-   $('#officeDirectoryDialog').close();officeWorkspace.openChat();chooseWorkMember(id);
+   if(view()!=='office'||boardProject!==$('#project').value||!board?.members.some(m=>m.id===id))return;
+   if($('#officeDirectoryDialog').open)$('#officeDirectoryDialog').close();
+   officeWorkspace.openChat();
+   if(chatSending&&chatMember!==id){$('#workChatStatus').textContent='正在处理上一位员工的消息，请等待回执后切换。';return;}
+   chooseWorkMember(id);
   }});
  serviceHealth?.subscribe(rows=>{officeStatus=officeHealthRows(rows);officeMode.refresh();});
  const officeApproval=$('#officeApprovalDialog');
@@ -1151,12 +1154,14 @@ function refreshFormalChat(read=true){
  const inProgress=directState?.rows?.some(row=>['queued','sending','uncertain'].includes(row.state)),live=memberLiveBinding(direct);
  if(direct&&!live&&read&&!bindingHealthReads.has(boardProject))void updateEmployeeBindingHealth(board);
  const canCompose=Boolean(direct)&&live?.state==='verified'&&!!directState&&!directState.error&&!chatSending&&!availability.busy&&!inProgress||!direct&&enabled;
- $('#workChatForm').hidden=!direct&&!enabled;
+ // Keep the composer and draft visible for any chosen employee, even when
+ // readiness blocks dispatch. The disabled send control explains the state.
+ $('#workChatForm').hidden=!selected;
  const nativeFiles=chatInput.localFiles(),nativeReady=nativeAttachmentReady(board,direct)&&nativeAttachmentEligible(nativeFiles);
  const fileIntent=direct?ownerSendIntents.get(directKey(direct)):null;
  $('#workChatSend').disabled=!canCompose||busy||(nativeFiles.length>0&&!nativeReady)||Boolean(fileIntent?.files);
  $('#workChatSend').title=direct?'发送私聊消息':'登记需求（不会立即投递）';
- $('#workChatDraft').placeholder=direct?'写消息…':'描述需求，登记后可在卡片上送给 Lead…';
+ $('#workChatDraft').placeholder=direct||!enabled?'写消息…':'描述需求，登记后可在卡片上送给 Lead…';
  const cards=$('#workChatCards');
  const next=JSON.stringify([board.employeeScreenshotReceipts,board.employeeScreenshotReviews,board.screenshotEvidenceRegistrationEnabled&&[board.tasks,board.recentMessages],selected?.id,enabled,directState,board.productRequests,board.ownerLeadPending,board.productReports,board.staffingRequests,board.leadPlanDrafts]);
  if(chatSignature!==next){
@@ -1188,7 +1193,7 @@ function refreshFormalChat(read=true){
   }
   renderEmployeeScreenshotReceipts(workMessages,board,selected,node);
   const reviewProject=boardProject,reviewContact=selected?.id;
-  const reviewUi={project:reviewProject,node,isCurrent:()=>boardProject===reviewProject&&$("#project").value===reviewProject&&chatMember===reviewContact&&view()==="work-chat"&&!planRoomUI.selected(),api,refresh};
+  const reviewUi={project:reviewProject,node,isCurrent:()=>boardProject===reviewProject&&$("#project").value===reviewProject&&chatMember===reviewContact&&workChatVisible()&&!planRoomUI.selected(),api,refresh};
   renderScreenshotReviewCards(cards,board,selected,reviewUi);
   renderScreenshotEvidenceRegistration(cards,board,selected,reviewUi);
   workScroll.scrollTop=follow?workScroll.scrollHeight:scroll;
@@ -1201,7 +1206,7 @@ function refreshFormalChat(read=true){
   availability.busy?'对方当前'+availability.label+'。草稿会保留，不会自动发送。':
   inProgress?'有消息尚未确认。先核对回执，草稿不会自动发送。':'';
  else if(isLead)$('#workChatStatus').textContent=enabled?'消息先记录在此对话，确认投递后才会发送给 Lead。':'此项目的 Leader 投递尚未启用。可查看历史，不会模拟发送。';
- else $('#workChatStatus').textContent='';
+ else $('#workChatStatus').textContent=selected?'此员工的私聊尚未就绪。可保留草稿；请在员工详情核对绑定与连接。':'';
  if(read&&direct&&!directState)void syncOwnerChat();
 }
 function memberRole(role){return ({lead:'技术负责人',developer:'开发工程师',qa:'测试',devops:'运维'})[role]??role;}
@@ -1557,7 +1562,7 @@ function reflectPreview(){
 }
 function syncChatViewport(){
  const body=document.body,v=window.visualViewport;
- if(body.dataset.consoleView!=='work-chat'||!v||v.scale!==1||!Number.isFinite(v.height)||v.height<=0){
+ if(!['work-chat','office'].includes(body.dataset.consoleView)||!v||v.scale!==1||!Number.isFinite(v.height)||v.height<=0){
   body.style.removeProperty('--team-visible-height');delete body.dataset.chatKeyboard;return;
  }
  body.style.setProperty('--team-visible-height',Math.floor(v.height)+'px');
@@ -1595,7 +1600,7 @@ function showView(){
  const pageLink=links.find(a=>a.dataset.view===key)
  $('#viewTitle').textContent=pageLink.dataset.title??pageLink.textContent
  $('#dashboardUpdated').hidden=$('#refreshDashboard').hidden=!['dashboard','projects','runtime'].includes(key)
- $('#refresh').hidden=globalView()||!picker.value
+ $('#refresh').hidden=globalView()||!picker.value||Boolean(board&&boardProject===picker.value&&$('#status').dataset.state!=='error')
  const visible=key==='projects'?'dashboard':key
  for(const section of panels)section.hidden=section.dataset.panel!==visible||(!globalView()&&(!board||boardProject!==picker.value))
  $('#advancedRoleDefaults').hidden=key!=='permissions'||boardProject!==picker.value||board?.operatorControls?.saveRoleProfile!==true;
@@ -1608,7 +1613,7 @@ function showView(){
  if(!globalView()){
   if(!panels.some(p=>p.dataset.panel===key))note='此页面将在后续阶段开放。'
   else if(!picker.value)note='请在页面上方「当前项目」选择。'
-  else if(!board&&!busy)note='项目数据暂不可用，请刷新项目。'
+  else if(!board&&!busy)note='项目数据暂不可用，请点击重试加载。'
  }
  $('#notice').hidden=!note
  $('#notice').textContent=note

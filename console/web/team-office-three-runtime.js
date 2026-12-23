@@ -16,7 +16,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onFallback,o
  const resize=()=>{
   const w=Math.floor(stage.clientWidth),h=Math.floor(stage.clientHeight);
   if(w<1||h<1)return false;
-  if(w!==width||h!==height){width=w;height=h;renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.6));renderer.setSize(w,h,false);}
+  if(w!==width||h!==height){width=w;height=h;renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2,Math.sqrt(3500000/(w*h))));renderer.setSize(w,h,false);}
   canvas.dataset.officeSkyAspect=String(model.sky.resize(w,h));
   const aspect=w/h,span=Math.max((model.L.w+model.L.depth)/2+1, (model.L.w+model.L.depth)*.73/aspect);
   const {zoom,azimuth,elevation,panX,panZ}=orbit.read(),R=Math.hypot(16,17,19);

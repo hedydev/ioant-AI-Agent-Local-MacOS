@@ -1,14 +1,32 @@
 /* Workspace hierarchy: page title, section title, body, then metadata. */
-.autonomous{--console-title:1.375rem;--console-heading:1rem;--console-body:.875rem;--console-meta:.75rem;
+.autonomous{--console-title:1.25rem;--console-heading:.94rem;--console-body:.875rem;--console-meta:.75rem;
  --console-gap:.75rem;--console-radius:10px;font-size:var(--console-body);line-height:1.55}
-.autonomous .workspace main{padding:18px clamp(12px,3%,32px) 36px}
-.autonomous .pagehead{margin-bottom:14px}
+/* App shell owns geometry in every view; only the content area scrolls. */
+html:has(body.autonomous){overflow:hidden;overscroll-behavior:none}
+.autonomous{--team-safe-top:env(safe-area-inset-top,0px);--team-safe-bottom:env(safe-area-inset-bottom,0px);--team-safe-left:env(safe-area-inset-left,0px);--team-safe-right:env(safe-area-inset-right,0px);height:var(--team-visible-height,100dvh);min-height:0;overflow:hidden}
+.autonomous #sidebar{height:100%;padding-top:var(--team-safe-top)}
+.autonomous .workspace{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:hidden}
+.autonomous .workspace>header{
+ position:relative;inset:auto;z-index:2;flex:0 0 auto;isolation:isolate;background:var(--panel);
+ height:auto;min-height:calc(54px + var(--team-safe-top));padding:calc(5px + var(--team-safe-top)) max(12px,var(--team-safe-right)) 5px max(12px,var(--team-safe-left));gap:8px;
+}
+.autonomous .workspace>header>button{margin:0;min-width:44px;min-height:44px;padding:6px;border-color:transparent;background:transparent}
+.autonomous .workspace>header>button:hover{background:var(--bg)}
+.autonomous .workspace>main{flex:1 1 auto;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;inline-size:100%;margin:0 auto;padding:14px clamp(12px,3%,32px) 30px}
+.autonomous .pagehead h1,.autonomous .workspace h2{font-weight:650}
+.autonomous .card-title strong{font-size:var(--console-body);font-weight:650}
+.autonomous .workspace a:not(.primary){font-weight:500}
+.autonomous #status:not(:empty){min-height:0;margin:5px 0;font-size:var(--console-meta)}
+.autonomous .workspace>main>section[data-panel]{background:transparent;border:0;box-shadow:none;margin:0;padding:0;min-width:0}
+.autonomous .workspace .lobby-panel{border:1px solid var(--line);border-radius:var(--console-radius);padding:10px}
+
+.autonomous .pagehead{margin-bottom:10px}
 .autonomous .pagehead h1{font-size:var(--console-title);line-height:1.35;letter-spacing:-.02em}
 .autonomous .workspace h2{font-size:var(--console-heading);line-height:1.4}
 .autonomous .workspace h3{font-size:var(--console-body);margin:8px 0}
 .autonomous .workspace small,.autonomous .workspace code{font-size:var(--console-meta)}
 .autonomous #sidebar nav a{font-size:var(--console-body)}
-.autonomous .workspace section:not([data-panel=dashboard]){padding:14px;border-radius:var(--console-radius)}
+.autonomous .workspace section[data-panel]:not([data-panel=dashboard],[data-panel=work-chat],[data-panel=office]){padding:0;border-radius:0}
 .autonomous .workspace .team-metric{padding:10px;gap:4px}
 .autonomous .workspace .team-metric strong,.autonomous .metric b{font-size:1.25rem;line-height:1.2}
 .autonomous .workspace .lobby-panel{box-shadow:none}
@@ -42,7 +60,7 @@
 #approvalBody{min-width:0}
 
 .autonomous .work-chat{grid-template-columns:clamp(9rem,23%,13rem) minmax(0,1fr);gap:var(--console-gap)}
-.autonomous .work-chat aside,.autonomous .work-chat-thread{padding:10px;border-radius:var(--console-radius)}
+.autonomous .work-chat aside,.autonomous .work-chat-thread{padding:8px;border-radius:var(--console-radius)}
 .autonomous .im-contact{min-width:0;width:100%;font-size:var(--console-body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
 .autonomous #planRoomMembers{color:var(--muted);font-size:var(--console-meta);margin:4px 0 6px}
 .autonomous #planRoomInvitations section{box-shadow:none;margin-bottom:6px}
@@ -81,15 +99,15 @@
 .approval-source{color:var(--muted);background:var(--bg);border-radius:8px;padding:8px 10px}
 .approval-decisions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding-top:10px}
 @media(max-width:700px){
- .autonomous .workspace main{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
- #mobileTeamNav{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;inset:auto 0 0;z-index:3;background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+ .autonomous .workspace main{padding-bottom:calc(72px + var(--team-safe-bottom))}
+ #mobileTeamNav{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;inset:auto 0 0;z-index:3;background:var(--panel);border-top:1px solid var(--line);padding-bottom:var(--team-safe-bottom)}
  #mobileTeamNav a,#mobileTeamNav button{display:flex;align-items:center;justify-content:center;gap:4px;color:var(--ink);min-height:48px;font-size:.84rem;background:transparent;border:0;margin:0;white-space:nowrap;border-radius:0}
  #mobileTeamNav .nav-icon{width:17px;height:17px;flex:0 0 17px}
  #mobileTeamNav [aria-current=page]{color:var(--accent);background:var(--tint);font-weight:700}
  #mobileInboxBadge{font-size:.7rem;min-width:1.15rem;min-height:1.15rem}
  .autonomous .work-chat:not([data-thread=true]) .work-chat-thread,.autonomous .work-chat[data-thread=true]>aside{display:none}
  #workChatBack,#planRoomBack{display:inline-block;min-height:44px;margin:0;background:var(--tint);color:var(--accent)}
- .autonomous #approvalDetails{width:100vw;max-width:none;border-radius:0;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+ .autonomous #approvalDetails{width:100vw;max-width:none;border-radius:0;padding-bottom:calc(18px + var(--team-safe-bottom))}
  #approvalDetails .approval-decisions{position:sticky;bottom:0;background:var(--panel);padding-bottom:8px}
  .autonomous #workChatSearch,.autonomous #workChatDraft,.autonomous #planRoomDraft{font-size:16px}
 }
@@ -108,9 +126,9 @@
 .employee-card-identity{display:grid;min-width:0}
 .employee-card-identity strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .employee-card-identity small,.employee-card-work small,.employee-card .employee-binding small{color:var(--muted)}
-.employee-card-work{border-block:1px solid var(--line);padding:7px 0}
-.employee-card-work p{margin:1px 0;overflow-wrap:anywhere}
-.employee-card .employee-binding{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.employee-card-work{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:start;gap:7px;border:0;padding:2px 0}
+.autonomous .employee-card-work .employee-current-task{margin:0;min-height:0;overflow-wrap:anywhere}
+.employee-card .employee-binding{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0;min-height:0}
 .employee-card-enrollment{color:var(--muted)}
 .employee-card .employee-actions{margin-top:0}
 .employee-card .employee-actions button{min-height:36px;margin:0}
@@ -171,7 +189,7 @@
 #projectDocumentText{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
 @media(max-width:700px){
  .autonomous .work-chat:not([hidden]){height:clamp(21rem,calc(100dvh - 205px),60rem)}
- .autonomous .work-chat[data-thread=true]>aside,.autonomous .work-chat:not([data-thread=true]) .work-chat-thread{display:none!important}
+ .autonomous section[data-panel="work-chat"][data-thread=true]>aside,.autonomous section[data-panel="work-chat"]:not([data-thread=true]) .work-chat-thread{display:none!important}
  .autonomous .im-message-row .work-chat-bubble{max-width:calc(100% - 42px)}
 }
 .project-document-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:9px 0;margin:0;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none}
@@ -183,13 +201,6 @@
 .autonomous #workChatMessages>.im-system-card>div{display:grid;gap:8px;padding-top:9px}
 
 /* The work chat gets the remaining viewport, not a viewport-height box below the headers. */
-html:has(body[data-console-view=work-chat]),
-.autonomous[data-console-view=work-chat]{overflow:hidden;overscroll-behavior:none}
-.autonomous[data-console-view=work-chat]{height:var(--team-visible-height,100dvh);min-height:0}
-.autonomous[data-console-view=work-chat] #sidebar{height:var(--team-visible-height,100dvh)}
-.autonomous[data-console-view=work-chat] .workspace{
- display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:hidden}
-.autonomous[data-console-view=work-chat] .workspace>header{flex:0 0 auto}
 .autonomous[data-console-view=work-chat] .workspace>main{
  display:flex;flex:1 1 auto;flex-direction:column;min-height:0;min-width:0;overflow:hidden;padding-bottom:12px}
 .autonomous[data-console-view=work-chat] :is(.project-scope-bar,.pagehead,#status,#notice){flex:0 0 auto}
@@ -210,12 +221,13 @@ html:has(body[data-console-view=work-chat]),
  display:block;max-height:5.5rem;min-height:2.75rem;resize:none;box-sizing:border-box}
 .autonomous[data-console-view=work-chat] :is(#workChatStatus,#planRoomStatus){margin:0 0 4px}
 @media(max-width:700px){
- .autonomous[data-console-view=work-chat] .workspace>main{padding-bottom:calc(51px + env(safe-area-inset-bottom))}
+ .autonomous[data-console-view=work-chat] .workspace>main{padding:4px 7px calc(51px + var(--team-safe-bottom))}
+ .autonomous[data-console-view=work-chat] .pagehead:not(:has(#refresh:not([hidden]))){display:none}
  .autonomous[data-console-view=work-chat][data-chat-keyboard=true] .workspace>main{padding-bottom:6px}
  .autonomous[data-console-view=work-chat][data-chat-keyboard=true] #mobileTeamNav{display:none}
 }
 @media(max-height:540px){
- .autonomous[data-console-view=work-chat] .workspace>header{height:44px;padding-block:2px}
+ .autonomous[data-console-view=work-chat] .workspace>header{min-height:calc(44px + var(--team-safe-top));padding-block:calc(2px + var(--team-safe-top)) 2px}
  .autonomous[data-console-view=work-chat] .workspace>main{padding-top:6px}
  .autonomous[data-console-view=work-chat] :is(.project-scope-bar,.pagehead){margin-bottom:5px}
  .autonomous[data-console-view=work-chat] .work-chat,.autonomous[data-console-view=work-chat] .work-chat-thread{padding:7px!important}
@@ -245,7 +257,7 @@ html:has(body[data-console-view=work-chat]),
 /* Shared only by the talent library and project member lists. */
 .autonomous .talent-grid .personnel-card{
  display:grid;grid-template-rows:auto 1fr auto;gap:10px;align-items:start;border-radius:12px;
- padding:12px;min-width:0;background:var(--panel);box-shadow:none}
+ padding:10px;min-width:0;background:var(--panel);box-shadow:none;margin:0}
 .personnel-card-heading{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;min-width:0}
 .personnel-card-icons{display:flex;align-items:center;gap:4px}
 .personnel-robot-icon,.personnel-occupation-icon{display:inline-flex;align-items:center;justify-content:center}
@@ -260,7 +272,13 @@ html:has(body[data-console-view=work-chat]),
 .personnel-card-body{display:grid;gap:6px;min-width:0}
 .personnel-card-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .personnel-card-actions button{margin:0;min-height:36px;padding:4px 9px}
-@media(max-width:700px){.personnel-card-actions button{min-height:44px}}
+@media(max-width:700px){
+ .autonomous .talent-grid{gap:8px;margin:10px 0}
+ .autonomous .talent-grid .personnel-card{grid-template-rows:auto auto auto;gap:7px;padding:10px}
+ .personnel-card-actions button{min-height:44px}
+ #mobileTeamNav a,#mobileTeamNav button{font-weight:550}
+ #mobileTeamNav [aria-current=page]{font-weight:650}
+}
 
 /* Shared semantic status text, independent of connectivity checks. */
 .autonomous [data-tone="success"]{color:#13643e}
@@ -276,6 +294,13 @@ body.autonomous[data-theme="dark"] [data-tone="danger"]{color:#ff9b9b}
 #workChatEmployee:hover{border-color:var(--border)}
 .chat-employee-summary{display:grid;gap:2px;min-width:0}
 .chat-employee-summary>strong,.chat-employee-summary>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#workChatEmployee .employee-avatar{width:36px!important;height:36px!important;border-radius:9px!important}
+#workChatEmployee .employee-avatar svg{width:22px;height:22px}
+.chat-employee-summary>strong{font-size:.85rem;font-weight:600}
+.chat-employee-summary>small{font-weight:500}
+.autonomous .im-message-row .work-chat-bubble{border-color:transparent}
+.work-chat-bubble>strong{font-size:var(--console-meta);font-weight:600;color:var(--muted)}
+.autonomous .workspace .projects-head{margin:14px 0 10px}
 .chat-employee-arrow{font-size:17px}
 .skill-document-list{display:grid;gap:7px}
 .skill-document-list>button{display:flex;justify-content:space-between;align-items:center;gap:6px;overflow-wrap:anywhere;text-align:left}
@@ -426,7 +451,7 @@ summary.team-module-title>.team-module-icon{margin-inline:.3rem .35rem}
  .autonomous .team-confirm-actions button{min-height:44px;}
 }
 
-/* The sticky topbar owns project context; global views still hide it. */
+/* The persistent topbar owns project context; global views still hide it. */
 .autonomous .workspace>header>.project-scope-bar{flex:1 1 25rem;max-inline-size:27rem;min-inline-size:0;margin:0}
 .autonomous .workspace>header .team-project-picker-field{flex:1 1 0;min-inline-size:0}
 .autonomous .workspace>header .project-scope-bar #project{width:100%;max-width:100%;min-width:0;text-overflow:ellipsis}
@@ -517,7 +542,7 @@ summary.team-module-title>.team-module-icon{margin-inline:.3rem .35rem}
 .service-health-chip[data-tone="success"] .service-health-state{color:var(--success,#17804b)}
 .service-health-chip[data-tone="warning"] .service-health-state{color:var(--warning,#9c6307)}
 .service-health-chip[data-tone="danger"] .service-health-state{color:var(--danger,#ca2552)}
-@media(max-width:680px){.service-health-strip{order:10;flex:1 0 100%;gap:4px}.service-health-chip{font-size:.69rem}}
+
 
 .service-health-checked{color:var(--muted);font-size:.69rem;white-space:nowrap}
 .service-health-notice{width:max-content;max-width:100%;margin:0 0 8px;display:flex;align-items:center;gap:6px;border:1px solid var(--line);padding:5px 9px;border-radius:9px;font-size:.8rem;background:var(--panel)}
@@ -525,9 +550,22 @@ summary.team-module-title>.team-module-icon{margin-inline:.3rem .35rem}
 .service-health-notice svg{width:15px;height:15px;flex:none}
 
 @media(max-width:780px){
- .autonomous .workspace>header,.autonomous[data-console-view=work-chat] .workspace>header{height:auto;min-height:44px;flex-wrap:wrap;row-gap:4px}
- .service-health-strip{order:10;flex:1 0 100%;gap:4px;max-width:100%}
+ .autonomous .workspace>header{
+  display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:3px 6px;
+  padding-inline:max(8px,var(--team-safe-left)) max(8px,var(--team-safe-right));
+ }
+ .autonomous .workspace>header>#menu{grid-column:1;grid-row:1}
+ .autonomous .workspace>header>.project-scope-bar{grid-column:2;grid-row:1;width:100%;max-inline-size:none;min-width:0}
+ .autonomous .workspace>header>#theme{grid-column:3;grid-row:1}
+ .autonomous .workspace>header .project-scope-bar #project{min-height:44px}
+ .autonomous .service-health-strip{grid-column:1/-1;grid-row:2;min-width:0;max-width:100%;gap:4px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:1px}
+ .service-health-strip::-webkit-scrollbar{display:none}
+ .service-health-chip{font-size:.69rem;flex:none;white-space:nowrap;border:0;background:var(--bg)}
+ .autonomous .workspace>main{padding-top:10px}
+ .autonomous .workspace>main>section[data-panel=work-chat]{padding:0}
 }
+@media(max-width:700px){.autonomous #mobileTeamNav{padding-inline:var(--team-safe-left) var(--team-safe-right)}}
+
 
 /* Shared by talent previews and employee details. */
 .employee-intro{font-size:.9rem;line-height:1.55;overflow-wrap:anywhere;color:var(--muted)}

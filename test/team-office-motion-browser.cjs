@@ -22,7 +22,7 @@ const fixture=http.createServer(async(req,res)=>{
 (async()=>{
  await new Promise(r=>fixture.listen(0,'127.0.0.1',r));
  const binary=process.env.ICON_QA_CHROMIUM_MODULE?(await import(process.env.ICON_QA_CHROMIUM_MODULE)).default:null;
- const browser=await chromium.launch(binary?{executablePath:await binary.executablePath(),args:binary.args}:{});
+ const browser=await chromium.launch(binary?{executablePath:await binary.executablePath(),args:binary.args}:process.env.QA_CHROME_EXECUTABLE?{executablePath:process.env.QA_CHROME_EXECUTABLE,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']}:{} );
  try{
   for(const reduced of [false,true]){
    conversing=false;

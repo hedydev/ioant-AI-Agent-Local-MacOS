@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
  <meta charset="utf-8">
- <meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
  <meta name="console-token" content="{{CONSOLE_TOKEN}}">
  <title>AI 开发团队 · OpenClaw</title>
  <link rel="icon" href="data:,">
@@ -55,7 +55,7 @@
   <main>
    <a id="serviceHealthNotice" class="service-health-notice" href="#providers" role="status" hidden></a>
    <div class="pagehead"><h1 id="viewTitle">全局概览</h1>
-    <div class="actions"><small id="dashboardUpdated"></small><button id="refreshDashboard">刷新</button><button hidden id="refresh">刷新项目</button></div>
+    <div class="actions"><small id="dashboardUpdated"></small><button id="refreshDashboard">刷新</button><button hidden id="refresh">重试加载</button></div>
    </div>
    <p id="status" role="status">正在加载项目…</p>
    <div id="projectActionNotice" class="project-action-notice" hidden><p id="projectActionText"></p><a href="#approvals">查看待办 →</a></div>
@@ -141,8 +141,8 @@
 <dialog class="office-dock-dialog" id="officeSummaryDialog" aria-labelledby="officeSummaryDialogTitle"><h2 id="officeSummaryDialogTitle">办公室概况</h2><form method="dialog"><button type="submit">关闭</button></form><p data-office-summary></p></dialog>
 <dialog class="office-dock-dialog" id="officeDirectoryDialog" aria-labelledby="officeDirectoryDialogTitle"><h2 id="officeDirectoryDialogTitle">员工索引</h2><form method="dialog"><button type="submit">关闭</button></form><div class="office-directory-list" data-office-directory></div><div data-office-page hidden><button type="button" data-office-prev>上一组</button><span data-office-position></span><button type="button" data-office-next>下一组</button></div></dialog>
      <aside id="officeChatDrawer" class="office-chat-drawer" aria-label="办公室私聊" hidden>
-      <div class="office-drawer-head"><span>办公室私聊</span><button id="officeChatClose" type="button" aria-label="关闭办公室私聊">关闭</button></div>
-      <div id="officeChatMount" class="work-chat"></div>
+      <div class="office-drawer-head"><span>办公室私聊</span><button id="officeChatClose" type="button" aria-label="关闭办公室私聊">×</button></div>
+      <div id="officeChatMount"></div>
      </aside>
     </section>
 <dialog id="officeStereoDialog" class="office-dock-dialog" aria-labelledby="officeStereoTitle"><h2 id="officeStereoTitle">休息区音响</h2><form method="dialog"><button type="submit">关闭</button></form><p class="muted">本地歌曲只保留在当前页面。移除只影响播放列表，不删原文件。</p><div data-office-stereo-content></div></dialog>
@@ -150,7 +150,7 @@
       <h2 id="serviceHealthDialogTitle">服务详情</h2><form method="dialog"><button type="submit">关闭</button></form>
       <ul id="serviceHealthDialogList"></ul><time id="serviceHealthDialogChecked" hidden></time>
     </dialog>
-    <dialog id="officeTaskDialog" aria-labelledby="officeTaskTitle"><div class="projects-head"><button type="button" data-office-task-back hidden>返回</button><h2 id="officeTaskTitle" data-office-task-title>项目任务</h2><form method="dialog"><button>关闭</button></form></div><div data-office-task-content></div></dialog><dialog id="officeApprovalDialog" aria-labelledby="officeApprovalTitle"><div class="projects-head"><h2 id="officeApprovalTitle">待我审批</h2><form method="dialog"><button>关闭</button></form></div><div id="officeApprovalPending"></div><details><summary>审批历史</summary><div id="officeApprovalHistory"></div></details></dialog>
+    <dialog class="office-dock-dialog" id="officeTaskDialog" aria-labelledby="officeTaskTitle"><div class="projects-head"><button type="button" data-office-task-back hidden>返回</button><h2 id="officeTaskTitle" data-office-task-title>项目任务</h2><form method="dialog"><button>关闭</button></form></div><div data-office-task-content></div></dialog><dialog class="office-dock-dialog" id="officeApprovalDialog" aria-labelledby="officeApprovalTitle"><div class="projects-head"><h2 id="officeApprovalTitle">待我审批</h2><form method="dialog"><button>关闭</button></form></div><div id="officeApprovalPending"></div><details><summary>审批历史</summary><div id="officeApprovalHistory"></div></details></dialog>
 <section data-panel="overview" hidden class="project-lobby">
 
 <div class="lobby-heading"><div><h2 id="currentName"></h2><a id="schedulerState" class="lobby-scheduler-link" href="#execution"></a></div></div>

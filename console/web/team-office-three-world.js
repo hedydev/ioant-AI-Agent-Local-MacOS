@@ -64,8 +64,8 @@ export function createOfficeWorld(T){
   parts.forEach((p,i)=>box(g,...p.size,...p.at,i===0&&tint?tint:p.color,p.glow));parent.add(g);return g;
  }
  function sign(scene,value,x,y,z,tint){
-  const cn=document.createElement('canvas');cn.width=256;cn.height=64;
-  const c=cn.getContext('2d');c.clearRect(0,0,256,64);c.font='650 29px system-ui';c.textAlign='center';c.textBaseline='middle';const width=Math.min(244,Math.ceil(c.measureText(value).width)+28);c.fillStyle='rgba(7,12,20,.72)';c.beginPath();c.roundRect((256-width)/2,8,width,48,13);c.fill();c.fillStyle='#fff';c.fillText(value,128,32,width-24);
+  const cn=document.createElement('canvas');cn.width=512;cn.height=128;
+  const c=cn.getContext('2d');c.scale(2,2);c.clearRect(0,0,256,64);c.font='600 29px system-ui';c.textAlign='center';c.textBaseline='middle';const width=Math.min(244,Math.ceil(c.measureText(value).width)+28);c.fillStyle='rgba(7,12,20,.72)';c.beginPath();c.roundRect((256-width)/2,8,width,48,13);c.fill();c.fillStyle='#fff';c.fillText(value,128,32,width-24);
   const tex=new T.CanvasTexture(cn);tex.colorSpace=T.SRGBColorSpace;textures.add(tex);
   const m=new T.SpriteMaterial({map:tex,transparent:true,depthWrite:false});const sprite=new T.Sprite(m);sprite.position.set(x,y,z);sprite.scale.set(2.22,.555,1);scene.add(sprite);return sprite;
  }
@@ -75,12 +75,12 @@ export function createOfficeWorld(T){
   for(const [i,a] of [[0,-.14],[1,.14],[2,0]]){const q=box(p,.25,.18,.25,x+a,.46+i*height*.21,z+(i%2?.075:-.075),colors.plant);q.rotation.y=.25+i*.32;}
  }
  function roleBadge(parent,value,x,y,z,accent,chat=false){
-  const canvas=document.createElement('canvas');canvas.width=192;canvas.height=56;
-  const ctx=canvas.getContext('2d');ctx.fillStyle=chat?'#2363c7':'rgba(7,12,20,.74)';ctx.beginPath();ctx.roundRect(4,4,184,46,16);ctx.fill();
+  const canvas=document.createElement('canvas');canvas.width=384;canvas.height=112;
+  const ctx=canvas.getContext('2d');ctx.scale(2,2);ctx.fillStyle=chat?'#2363c7':'rgba(7,12,20,.74)';ctx.beginPath();ctx.roundRect(4,4,184,46,16);ctx.fill();
   ctx.strokeStyle=accent;ctx.lineWidth=3;ctx.stroke();ctx.fillStyle='#fff';
   if(chat){
    for(const p of [75,96,117]){ctx.beginPath();ctx.arc(p,27,4.5,0,Math.PI*2);ctx.fill();}
-  }else{ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='700 24px system-ui';ctx.fillText(value,96,28,168);}
+  }else{ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='600 24px system-ui';ctx.fillText(value,96,28,168);}
   const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;textures.add(tex);
   const s=new T.Sprite(new T.SpriteMaterial({map:tex,transparent:true,depthWrite:false}));
   s.position.set(x,y,z);s.scale.set(chat ? .52:1.08,chat ? .22:.31,1);s.renderOrder=5;parent.add(s);return s;
@@ -119,6 +119,8 @@ export function createOfficeWorld(T){
   box(rear,w,2.44,.15,0,1.22,-d/2,c.wall);box(left,.15,2.44,d,-w/2,1.22,0,c.wall);
   box(rear,w,.12,.20,0,2.47,-d/2,c.outline);box(left,.20,.12,d,-w/2,2.47,0,c.outline);
   for(let x=-w/2+1.25;x<w/2-2.55;x+=2.14){
+   // Reserve unobstructed solid wall at the meeting room health board.
+   if(Math.abs(x-L.meeting.x)<2.15)continue;
    box(rear,1.60,1.22,.075,x,1.52,-d/2+.086,c.design);
    box(rear,1.44,1.04,.08,x,1.52,-d/2+.126,c.pane,true);
    if(windowView){const glass=new T.Mesh(windowView.geometry,windowView.material);glass.position.set(x,1.52,-d/2+.169);rear.add(glass);rainWindows++;}

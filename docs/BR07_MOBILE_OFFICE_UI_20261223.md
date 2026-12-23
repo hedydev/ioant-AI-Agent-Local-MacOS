@@ -1,0 +1,15 @@
+# BR-07 mobile and office presentation
+
+## Root cause and changes
+
+The 3D/2D office drawer previously mounted the shared direct thread into a container also named `work-chat`. The responsive rule for the ordinary contacts list hid every descendant thread whenever that container lacked `data-thread=true`. On phones the drawer header could therefore open while the actual messages and composer were hidden. The office mount now has its own layout; the ordinary responsive rule is scoped to the ordinary chat panel. The exact shared thread is still moved, not duplicated. The office scroll belongs only to the messages; the full-width composer stays docked at the bottom. Even when a selected employee is not ready, the draft and clear availability explanation remain visible and Send remains disabled.
+
+Mobile app shell owns a single viewport geometry, safe-area tokens sourced from `env(safe-area-inset-*)`, non-scrolling opaque header, and bounded content scroller. Project menu, project selector and theme share one row, and service chips are compact horizontally scrollable in their own row. Office keeps the service signals on the board rather than the top bar. Project refresh is now an error recovery action; normal refresh behavior remains automatic.
+
+Across the UI, reduce unnecessary wrapper borders, tighten type hierarchy and spacing, keep actual cards/controls and visible focus rings, preserve 16px mobile editing controls and pinch zoom. Office blackboard is mounted on a reserved solid wall behind the meeting area; windows/planters avoid it. Label textures have 2x raster resolution and the renderer caps DPR at 2 with a 3.5MP pixel budget. Office modals use the global dialog chrome and fit safe display areas.
+
+## QA before release
+
+- Actual independent headless Chromium, synthetic project only: 320/375/390/414/430/1240 CSS pixel widths; 17 views x 2 themes at each width (204 view/theme observations). No root/content horizontal overflow, header/content overlap or three-row project header. Simulated 54px top/34px bottom safe area and scroll ownership. Real 2D canvas clicks at all widths, actual Three.js robot ray hits at 390 and 1240, existing text plus visible composer, disabled unready employee, fixed full-width composer, five office dialogs.
+- Reviewed mobile light/dark screenshots; corrected visual composer shrink inside office-specific footer styles and compacted personnel cards. Real 3D/fallback board clicks, service health transitions, employee skill/details, registry, rich chat, Drive fallback and motion browser regression passed. Existing mobile control test updated for `viewport-fit=cover`, retaining pinch zoom and 16px editor assertions; two real Chrome tests passed.
+- No production employee messages or permission changes. Read-only formal service at 14:25: local HTTP200, primary/M1/i7 verified, Lab three of four ready, ioant-clip one ready, CV zero employees. Physical iPhone notch/keyboard still requires device acceptance; Chromium safe-area fixture does not claim hardware acceptance.

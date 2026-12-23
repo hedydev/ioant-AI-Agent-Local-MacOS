@@ -13,8 +13,6 @@
 @media(max-width:600px){.office-mode-switch button{min-height:44px}.team-office canvas{border-radius:8px}}
 
 /* Office is a viewport, not a card in the project overview. */
-.autonomous[data-console-view=office]{height:var(--team-visible-height,100dvh);min-height:0;overflow:hidden}
-.autonomous[data-console-view=office] .workspace{height:100%;min-height:0;display:flex;flex-direction:column}
 .autonomous[data-console-view=office] .workspace>main{flex:1 1 auto;display:flex;flex-direction:column;position:relative;inline-size:100%;max-inline-size:none;min-height:0;margin:0;padding:0;overflow:hidden}
 .autonomous[data-console-view=office] .pagehead,.autonomous[data-console-view=office] #projectActionNotice{display:none}
 .autonomous[data-console-view=office] #status:not([data-state=error]){display:none}
@@ -32,22 +30,28 @@ body[data-theme=light] .office-stage{background:#101922}
 .office-access{position:absolute;bottom:12px;left:12px;max-width:min(27rem,calc(100% - 24px));max-height:33%;overflow:auto;font-size:.81rem}
 .office-chat-drawer:not([hidden]){position:absolute;inset:0 0 0 auto;z-index:5;width:min(440px,100%);display:flex;flex-direction:column;background:var(--panel,#182238);border-inline-start:1px solid var(--line,#41516c);box-shadow:-12px 0 36px #0005;min-width:0}
 .office-drawer-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;font-size:.81rem;border-bottom:1px solid var(--line,#41516c)}
-.office-drawer-head button{min-height:36px}
+.office-drawer-head button{min-height:36px;min-width:36px;padding:0;line-height:1;font-size:23px;border:0;background:transparent}
 .autonomous .office-chat-drawer #officeChatMount{display:flex;flex:1 1 0;min-height:0;min-width:0;padding:0;overflow:hidden}
-.autonomous .office-chat-drawer #workDirectThread:not([hidden]){display:flex;flex-direction:column;flex:1 1 auto;min-height:0;min-width:0;padding:8px;overflow:hidden}
+.autonomous .office-chat-drawer #workDirectThread:not([hidden]){display:flex;flex-direction:column;flex:1 1 auto;min-height:0;min-width:0;padding:8px;overflow:hidden;border:0;border-radius:0;box-shadow:none}
 .office-chat-drawer .im-scroll{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain}
+.autonomous .office-chat-drawer #workChatMessages{min-height:0;max-height:none;overflow:visible;padding:0}
+.autonomous .office-chat-drawer #workChatForm{flex:0 0 auto;margin:0;padding-top:6px}
+.autonomous .office-chat-drawer #workChatDraft{max-height:5.5rem;resize:none}
 .office-chat-drawer :is(.im-composer,.chat-thread-heading){flex:0 0 auto}
+/* The scene footer rule must not shrink the moved shared chat composer. */
+.autonomous .office-chat-drawer .im-composer{display:block;width:100%;min-width:0;margin:0}
+.autonomous .office-chat-drawer #workChatForm{width:100%}
 .office-chat-drawer :is(.im-composer textarea,input){font-size:16px}
 .office-chat-drawer #workChatBack{display:none}
 @media(max-width:700px){
- .autonomous[data-console-view=office] .workspace>main{padding-bottom:calc(51px + env(safe-area-inset-bottom))}
+ .autonomous[data-console-view=office] .workspace>main{padding-bottom:calc(51px + var(--team-safe-bottom))}
  .office-hud{inset:6px 7px auto}
  .office-hud-panel,.office-task-board,.office-access{padding:5px 7px}
  .office-task-board{left:7px;top:auto;bottom:58px;width:min(13rem,60%)}
  .office-access{bottom:8px;left:7px}
- .office-chat-drawer:not([hidden]){inset:auto 0 0;width:100%;height:84%;border-radius:16px 16px 0 0;border:1px solid var(--line,#41516c)}
+ .office-chat-drawer:not([hidden]){inset:auto 0 0;width:100%;height:100%;border-radius:0;border:0}
  .autonomous[data-console-view=office][data-office-chat=true] .workspace>main,
- .autonomous[data-console-view=office][data-office-chat=true] .office-chat-drawer{padding-bottom:env(safe-area-inset-bottom);box-sizing:border-box}
+ .autonomous[data-console-view=office][data-office-chat=true] .office-chat-drawer{padding-bottom:var(--team-safe-bottom);box-sizing:border-box}
  .autonomous[data-console-view=office][data-office-chat=true] #mobileTeamNav{display:none}
  .office-drawer-head button{min-height:44px}
 }
@@ -77,12 +81,19 @@ body[data-theme=light] .office-stage{background:#101922}
 .office-tool-badge{position:absolute;top:1px;right:0;padding:0 3px;border-radius:999px;min-inline-size:14px;line-height:14px;font-size:10px;font-weight:700;background:#6b3bbf;color:white;text-align:center;pointer-events:none}
 .office-tool-badge[data-empty=true]{background:transparent;color:inherit;opacity:.65}
 .office-zoom{top:12px}
-.office-dock-dialog{width:min(440px,calc(100vw - 20px));max-height:calc(100dvh - 24px);overflow:auto}
+.autonomous .office-dock-dialog{
+ width:min(520px,calc(100vw - 24px - var(--team-safe-left) - var(--team-safe-right)));
+ max-height:calc(var(--team-visible-height,100dvh) - 24px - var(--team-safe-top) - var(--team-safe-bottom));
+ margin:auto;padding-inline:14px;padding-bottom:14px;overflow:auto;overscroll-behavior:contain;background:var(--panel);
+}
+.autonomous .office-dock-dialog h2{font-size:var(--console-heading,1rem);font-weight:650;margin:0 0 8px}
+.autonomous .office-dock-dialog .projects-head{margin:0 0 8px}
+.autonomous .office-dock-dialog form[method=dialog]{margin:0}
 .office-directory-list{display:grid;gap:6px}
 .office-directory-list button{margin:0;text-align:start;white-space:normal}
 body[data-office-chat=true] .office-tool-dock{visibility:hidden}
 @media(max-width:700px){
- .office-tool-dock{right:8px;bottom:max(8px,env(safe-area-inset-bottom));gap:3px;padding:4px}
+ .office-tool-dock{right:8px;bottom:max(8px,var(--team-safe-bottom));gap:3px;padding:4px}
  .office-zoom{top:8px}
 }
 
@@ -108,7 +119,7 @@ body[data-office-chat=true] .office-tool-dock{visibility:hidden}
 .team-office .office-stage canvas.office-weather-canvas{background:transparent;border-radius:0;visibility:hidden}
 
 .autonomous[data-console-view=office] #serviceHealthStrip,.autonomous[data-console-view=office] #serviceHealthNotice{display:none}
-.autonomous[data-console-view=office] .workspace>header{height:48px;min-height:48px;flex-wrap:nowrap;padding-block:2px}
+.autonomous[data-console-view=office] .workspace>header{min-height:calc(48px + var(--team-safe-top));padding-block:calc(2px + var(--team-safe-top)) 2px}
 .autonomous[data-console-view=office] .workspace>header>button{margin-inline-start:0}
 .autonomous[data-console-view=office] .workspace>header #theme{margin-inline-start:auto}
 .office-health-keyboard:not(:focus){position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

@@ -37,7 +37,7 @@ dialog{width:min(540px,94vw);max-height:88dvh;padding:24px}dialog::backdrop{back
 #theme{display:grid;place-items:center}
 .workspace main{padding:26px 4% 50px}
 .workspace section>div:first-child{border:0;padding:0}
-.workspace section:not([data-panel=dashboard]),#notice,.metric,.project-card{background:var(--panel);border:1px solid var(--line);padding:20px;border-radius:16px;box-shadow:0 3px 12px #18234404}
+#notice,.metric,.project-card{background:var(--panel);border:1px solid var(--line);padding:14px;border-radius:12px;box-shadow:0 3px 12px #18234404}
 .workspace input{background:var(--panel);color:inherit;font:inherit;border:1px solid var(--line);border-radius:10px;padding:10px;max-width:100%}
 .workspace .actions{margin:0}
 .pagehead,.projects-head,.line{justify-content:space-between;flex-wrap:wrap}
@@ -84,7 +84,7 @@ progress::-webkit-progress-value{background:var(--accent)}
  .workspace input{font-size:16px}
 }
 
-.autonomous .talent-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin:16px 0}.autonomous .talent-card{display:flex;flex-direction:column;align-items:flex-start;gap:9px;border:1px solid #8883;border-radius:12px;padding:18px;background:transparent}.autonomous .talent-card>.nav-icon{width:28px;height:28px}.autonomous .talent-card small{opacity:.7}.autonomous .talent-card p{margin:0;line-height:1.6}.autonomous details{margin-top:16px;padding:12px;border:1px solid #8883;border-radius:10px}.autonomous summary{cursor:pointer;font-weight:600}
+.autonomous .talent-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin:16px 0}.autonomous .talent-card{display:flex;flex-direction:column;align-items:flex-start;gap:9px;border:1px solid #8883;border-radius:12px;padding:18px;background:transparent}.autonomous .talent-card>.nav-icon{width:28px;height:28px}.autonomous .talent-card small{opacity:.7}.autonomous .talent-card p{margin:0;line-height:1.6}.autonomous details{margin-top:12px;padding:5px 0;border:0;border-radius:0}.autonomous summary{cursor:pointer;font-weight:600}
 
 .autonomous dialog{width:min(780px,92vw);max-height:85vh;overflow:auto;border:1px solid #8885;border-radius:16px;padding:24px;background:var(--surface,var(--card,#fff));color:inherit}.autonomous[data-theme=dark] dialog{background:#20242b;color:#e5e7eb}.autonomous dialog::backdrop{background:#0007}.autonomous .hire-controls{display:flex;align-items:center;gap:14px;margin-top:auto}.autonomous .hire-controls button{min-width:36px}.autonomous #hireTotal{font-weight:600}
 

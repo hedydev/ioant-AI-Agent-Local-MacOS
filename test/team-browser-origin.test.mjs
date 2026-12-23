@@ -36,7 +36,7 @@ test('mobile controls are at least 16px, and the Team viewport does not disable 
  t.after(()=>rmSync(profile,{recursive:true,force:true}));
  const assets=new URL('../console/web/',import.meta.url);
  const page=await readFile(new URL('team-autonomous.html',assets),'utf8');
- assert.match(page,/name="viewport" content="width=device-width,initial-scale=1"/);
+ assert.match(page,/name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/);
  assert.match(page,/href="\/team-mobile-controls\.css"/);
  assert.doesNotMatch(page,/user-scalable\s*=|maximum-scale\s*=/i);
  const inputs='<main class="workspace"><input type="search"><textarea></textarea><select><option>x</option></select><div contenteditable="true">x</div></main>';

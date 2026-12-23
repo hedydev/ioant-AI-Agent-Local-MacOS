@@ -21,6 +21,7 @@ export function decorateOfficeRoom(T,{scene,walls,L,c,box,textures}){
   const print=new T.Mesh(geo,mat);print.position.set(frame.position.x+.038,y,z);print.rotation.y=Math.PI/2;print.scale.set(size,size*.74,1);walls.left.add(print);
  }
  for(let x=-w/2+1.25,i=0;x<w/2-2.55;x+=2.14,i++){
+  if(Math.abs(x-L.meeting.x)<2.15)continue;
   const z=-d/2+.41,y=.98;
   box(walls.rear,.63,.15,.28,x,y,z,'#a66e58');
   box(walls.rear,.60,.025,.25,x,y+.077,z,'#5b4a3a');
@@ -36,17 +37,19 @@ export function decorateOfficeRoom(T,{scene,walls,L,c,box,textures}){
  stereo.userData.officeStereo=true;
  for(const [y,size] of [[.46,.21],[.22,.29]]){box(scene,size,size,.021,sx,y,sz+.18,'#18232e');box(scene,size*.4,size*.4,.02,sx,y,sz+.195,'#6b8790');}
  box(scene,.045,.025,.028,sx+.18,.60,sz+.18,'#edc077',true);
- const sheet=document.createElement('canvas');sheet.width=420;sheet.height=225;
+ const sheet=document.createElement('canvas');sheet.width=840;sheet.height=450;
  const paint=sheet.getContext('2d'),screen=new T.CanvasTexture(sheet);screen.colorSpace=T.SRGBColorSpace;textures.add(screen);
  const mat=new T.MeshBasicMaterial({map:screen,toneMapped:false});materials.push(mat);
  const healthBoard=new T.Mesh(geo,mat);
- healthBoard.position.set(w/2-1.36,1.71,-d/2+.198);healthBoard.scale.set(2.02,1.08,1);
+ // Mounted against solid wall behind meeting area; not in or behind windows.
+ box(walls.rear,2.5,1.36,.09,L.meeting.x,1.70,-d/2+.14,'#725747');
+ healthBoard.position.set(L.meeting.x,1.70,-d/2+.205);healthBoard.scale.set(2.40,1.29,1);
  healthBoard.userData.officeHealth=true;walls.rear.add(healthBoard);
  let healthSignature='';
  return {stereo,healthBoard,updateHealth(rows,now,fixed){
   const key=JSON.stringify([rows.map(r=>[r.name,r.status,r.tone]),fixed?0:Math.floor(now/180)]);
   if(healthSignature===key)return;
-  healthSignature=key;paintOfficeHealthBoard(paint,0,0,420,225,rows,now,fixed);screen.needsUpdate=true;
+  healthSignature=key;paintOfficeHealthBoard(paint,0,0,840,450,rows,now,fixed);screen.needsUpdate=true;
  },dispose(){geo.dispose();for(const m of materials)m.dispose();}};
 }
 export function createOfficeMoodMaps(T,textures){
