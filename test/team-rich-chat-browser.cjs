@@ -34,7 +34,7 @@ const fixture=http.createServer(async(req,res)=>{
  const browser=await chromium.launch(binary?{executablePath:await binary.executablePath(),args:binary.args}:process.env.QA_CHROME_EXECUTABLE?{executablePath:process.env.QA_CHROME_EXECUTABLE}:{});
  try{
   for(const width of [1180,390]){
-   const page=await browser.newPage({viewport:{width,height:820}});page.setDefaultTimeout(7000);
+   const page=await browser.newPage({viewport:{width,height:820},isMobile:width<700,hasTouch:width<700});page.setDefaultTimeout(7000);
    const driveRequests=[];
    await page.route(/^https:\/\/drive\.google\.com/,route=>{driveRequests.push(route.request().url());return route.fulfill({status:200,contentType:'text/html',body:'QA placeholder'});});
    await page.goto('http://127.0.0.1:'+fixture.address().port+'/autonomous?project=fixture#work-chat');
@@ -62,7 +62,7 @@ const fixture=http.createServer(async(req,res)=>{
    await page.getByRole('button',{name:'预览 Drive 文件'}).waitFor();
    assert.equal(posts.length,count);
    await page.locator('#workChatDraft').fill('检查 QA 图片');
-   await page.locator('#workChatSend').click();
+   if(width<700)await page.locator('#workChatSend').tap();else await page.locator('#workChatSend').click();
    await page.locator('.work-chat-file').first().waitFor();
    assert.equal(posts.length,count+1);
    assert.deepEqual(Object.keys(posts.at(-1)).sort(),['action','body','expectedGeneration','memberId','messageId','projectKey']);
@@ -85,7 +85,7 @@ const fixture=http.createServer(async(req,res)=>{
    const card=page.locator('.work-chat-file').first();
    assert.match(await card.textContent(),/未核验访问/);
    assert.equal(await card.getByRole('link',{name:'在 Drive 打开'}).getAttribute('href'),publicRef);
-   await card.getByRole('button',{name:'预览',exact:true}).click();
+   if(width<700)await card.getByRole('button',{name:'预览',exact:true}).tap();else await card.getByRole('button',{name:'预览',exact:true}).click();
    await page.locator('.work-chat-media-dialog iframe').waitFor();
    assert.equal(await page.locator('.work-chat-media-dialog iframe').getAttribute('src'),publicRef.replace('/view','/preview'));
    await page.close();stored.length=0;hasVerifiedMode=false;

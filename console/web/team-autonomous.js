@@ -1590,6 +1590,30 @@ window.visualViewport?.addEventListener('scroll',syncChatViewport,{passive:true}
 window.addEventListener('resize',syncChatViewport);
 document.addEventListener('focusin',syncChatViewport);
 document.addEventListener('focusout',()=>requestAnimationFrame(syncChatViewport));
+// On narrow screens the composer geometry changes when the draft loses focus.
+ // Keep focus during the send pointer gesture; otherwise the button can move
+ // between pointerdown and click, dropping the intended submit entirely.
+ let composerTouch=null,composerManualClick=null;
+ const composerAction=target=>target instanceof Element?target.closest('.im-composer button,.work-chat-file button,.work-chat-file a,.work-chat-image-gallery button'):null;
+ document.addEventListener('pointerdown',event=>{
+  if(event.button!==0||!matchMedia('(max-width:700px)').matches||!document.activeElement?.matches('#workChatDraft,#planRoomDraft'))return;
+  const hit=composerAction(event.target);
+  if(!hit||hit.disabled)return;
+  event.preventDefault();
+  if(event.pointerType==='touch')composerTouch={id:event.pointerId,hit,x:event.clientX,y:event.clientY};
+ },true);
+ document.addEventListener('pointercancel',event=>{if(composerTouch?.id===event.pointerId)composerTouch=null;},true);
+ document.addEventListener('pointerup',event=>{
+  const press=composerTouch;if(!press||press.id!==event.pointerId)return;composerTouch=null;
+  // WKWebView may suppress its compatibility click when pointerdown was
+  // prevented. Complete only the actual short same-control touch gesture.
+  if(!press.hit.isConnected||press.hit.disabled||composerAction(event.target)!==press.hit||Math.hypot(event.clientX-press.x,event.clientY-press.y)>12)return;
+  event.preventDefault();composerManualClick={hit:press.hit,at:performance.now()};press.hit.click();
+ },true);
+ document.addEventListener('click',event=>{
+  const prior=composerManualClick;if(prior&&event.isTrusted&&composerAction(event.target)===prior.hit&&performance.now()-prior.at<600){event.preventDefault();event.stopImmediatePropagation();composerManualClick=null;}
+ },true);
+
 function showView(){
  executionWatchDisplay.sync();
  enrollmentReceiptPoll.sync();
