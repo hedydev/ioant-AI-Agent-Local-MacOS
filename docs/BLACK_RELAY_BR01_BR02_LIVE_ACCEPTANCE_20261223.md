@@ -23,3 +23,11 @@ Three real Provider-backed work messages supplied the bounded Developer clamp ex
 ## Formal web release
 
 After verifying no active/uncertain production lanes, the formal existing 18542/18543 listeners were switched to source `0313cc675340101bb238a45b898a0715e61c07cd` in the stable independent checkout. The original source remained available for rollback, and every production SQLite database was backed up using SQLite backup and quick_check. Formal dashboard read succeeded and actual existing ioant-clip Lead generation 3 remained ready/idle; all previous employee rows and creation receipts were unchanged. No production worker messages, grants, or project records were changed. Native hierarchical execution remains intentionally unchanged/paused. The app packaging is a separate release verification step.
+
+## ILS package receipt and node stability
+
+- Mac 1417 arm64 internal test DMG release `a7d4bc0b9a1a1af29974b7a0163c9a0c`, SHA-256 `b6672256656104b44e6471bc96013a79b60bbd311de505a1f9032e5739f5c72e`.
+- iOS 1418 registered-device Ad Hoc IPA release `96c1b38ddfdeaae1dcbde8baf1a77123`, SHA-256 `c055bbb857aa8d78b07ec28be75414490d9a9d8848079799b6fa04b62899acb7`.
+- Both downloaded from ILS dev/default and hash verified. Initial OTA gateway synchronization failed creating the release directory; read-only diagnostics confirmed the exact existing project was writable, sufficient disk space, no release directory. Retried only the same release once; actual remote manifest bundle/build 1418 and remote IPA SHA verified. Physical iPhone installation was not exercised.
+- Formal local 18542 and existing Tailnet 8443 both returned HTTP 200, M1 and i7 verified. Lightweight dual-node read-only 12 observations each with concurrent runtime/accounts calls: i7 12/12, p50 32 ms/p95 425 ms; M1 12/12, p50 5 ms/p95 327 ms. Not a claim of sustained concurrent write capacity.
+- M1 exact watchdog deployed as a separate 60-second one-shot service; ready observations confirmed, no repeated restart. Fault conditions tested in isolated fixtures, production failure not deliberately induced.
