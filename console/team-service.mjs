@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {openSecretaryIncidents,createSecretaryIncidentWatch} from './team-secretary-incident-watch.mjs';
 import {openTeamSecretaryIngress,writeSecretaryWorkerGrant} from './team-secretary-ingress.mjs';
 import {projectBrowserBindingRows} from './team-browser-binding-display.mjs';
@@ -325,6 +326,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     dispatches:dispatches.unsettled(projectKey).filter(d=>visibleIds.has(d.task_id)),ownerChat:health?.latest,lastConfirmedAt:health?.lastConfirmedAt});
    return card?{...card,reviewedAt:chatRecoveryReviews.find(card)}:null;
   };
+  const chatBindingDigest=s=>createHash('sha256').update(JSON.stringify([s.projectKey,s.memberId,s.generation,s.conversationId,s.projectId,s.accountId,s.writerNodeId,s.route])).digest('hex');
   const secretaryIncidents=secretary?open(openSecretaryIncidents,'secretary-incidents'):null;
   const incidentEnabled=async p=>!closed&&secretary?.isEnabled(p)===true&&
    (await adapters.policy(p))?.authorized===true&&(await secretary.ownerSettings(p)).teamEnabled===true;
@@ -345,6 +347,31 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
      const node=snapshot?.nodes?.find(n=>n.id===scope.writerNodeId);
      return node?[{memberId:scope.memberId,generation:scope.generation,nodeId:node.id,state:node.state}]:[];
     });
+   },
+   conversationCandidates:p=>members.list(p).filter(m=>m.session_key&&['idle','working','waiting'].includes(m.state)).flatMap(m=>{
+    try{
+     const s=chatRegistryScope(p,m.id,m.generation);
+     if(!s?.writerNodeId||!nodeDirectory?.accountMatches(s.writerNodeId,s.accountId))return [];
+     return [{memberId:m.id,generation:m.generation,nodeId:s.writerNodeId,binding:chatBindingDigest(s)}];
+    }catch{return [];}
+   }),
+   checkConversation:async(p,x)=>{
+    if(!await incidentEnabled(p))return null;
+    const s=chatRegistryScope(p,x.memberId,x.generation);
+    if(!s||chatBindingDigest(s)!==x.binding)return null;
+    const proof=await nodeDirectory.enrollmentBindingHealth({nodeId:s.writerNodeId,accountId:s.accountId,profileId:s.accountId,projectId:s.projectId},s.conversationId);
+    if(!await incidentEnabled(p))return null;
+    const fresh=chatRegistryScope(p,x.memberId,x.generation);
+    if(!fresh||chatBindingDigest(fresh)!==x.binding)return null;
+    let handoff='not_applicable';
+    if(proof?.state==='missing'){
+     const m=members.get(p,x.memberId),lead=members.list(p).find(v=>v.role==='lead'&&v.id!==m.id&&v.state==='idle'&&!!v.session_key);
+     const policy=await adapters.policy(p);
+     if(m.task_id||m.dispatch_id||execution.active(p,m.id)||dispatches.unsettled(p).some(d=>d.member_id===m.id))handoff='old_work_unsettled';
+     else if(!lead||!chatRegistryScope(p,lead.id,lead.generation)||!onboardingReceipts.ready(p,lead.id,lead.generation,roleProfiles.get(p,'lead')?.revision??0)||!successionEnabled(policy))handoff='lead_unavailable';
+     else handoff='review_handoff';
+    }
+    return {...x,state:['missing','verified'].includes(proof?.state)?proof.state:'unverified',handoff};
    },
    attachmentCandidates:async p=>await screenshotAuthorized(p)?screenshotTransfers?.recoveryCandidates(p)??[]:[],
    reconcileAttachment:async(p,memberId,generation,messageId)=>{
@@ -1117,7 +1144,13 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    },
    createDevelopmentTools(options={}){ensure();return createTeamDevelopmentRuntime({...options,members,dispatches,workspaces,git,authorizeCapability});},
    async secretarySubmit(p,request){return requireSecretary(p).ownerSubmit(p,request);},
-   async secretaryList(p){return {rows:await requireSecretary(p).ownerList(p),settings:await requireSecretary(p).ownerSettings(p),incidents:secretaryIncidents?.list(p)};},
+   async secretaryList(p){
+    const rows=await requireSecretary(p).ownerList(p),settings=await requireSecretary(p).ownerSettings(p),incidents=secretaryIncidents?.list(p);
+    if(incidents)incidents.chatDiagnostics=incidents.chatDiagnostics.flatMap(({binding,...row})=>{
+     try{const current=chatRegistryScope(p,row.member,row.generation);return current&&chatBindingDigest(current)===binding?[row]:[];}catch{return [];}
+    });
+    return {rows,settings,incidents};
+   },
    async secretarySettings(p){return requireSecretary(p).ownerSettings(p);},
    async updateSecretarySettings(p,input){return requireSecretary(p).ownerUpdateSettings(p,input);},
    async secretaryStatus(p,id){return requireSecretary(p).ownerStatus(p,id);},

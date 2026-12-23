@@ -82,3 +82,17 @@ test('old screenshot receipts are polled without reopening submission and report
  now+=60000;await w.poll();assert.equal(i.list('lab').rows[0].state,'attachment_read_reported');assert.equal(reads,2);
  now+=60000;await w.poll();assert.equal(reads,2);
 });
+
+test('two exact missing observations, unknown resets confidence; changed binding cannot borrow evidence',async t=>{
+ let time=100000,probe=0,state='missing',binding='a'.repeat(64),mismatch=false;
+ const dir=mkdtempSync(join(tmpdir(),'br08-handoff-')),i=openSecretaryIncidents(join(dir,'incident.sqlite'),{now:()=>time});
+ const w=createSecretaryIncidentWatch({projects:['lab'],enabled:async()=>true,now:()=>time,members:()=>[],recovery:()=>null,incidents:i,
+  conversationCandidates:()=>[{memberId:'dev',generation:1,nodeId:'m1',binding}],
+  checkConversation:async(p,x)=>{probe++;return {...x,binding:mismatch?'f'.repeat(64):x.binding,state,handoff:'review_handoff'};},reconcileOriginal:async()=>assert.fail('no send')});
+ t.after(async()=>{await w.close();i.close();rmSync(dir,{recursive:true,force:true});});
+ await w.poll();assert.equal(i.list('lab').chatDiagnostics[0].missing_count,1);assert.equal(i.list('lab').chatDiagnostics[0].handoff,'not_applicable');
+ await w.poll();assert.equal(probe,1);time+=120000;await w.poll();assert.equal(i.list('lab').chatDiagnostics[0].missing_count,2);assert.equal(i.list('lab').chatDiagnostics[0].handoff,'review_handoff');
+ time+=120000;state='unverified';await w.poll();assert.equal(i.list('lab').chatDiagnostics[0].missing_count,0);
+ time+=120000;binding='b'.repeat(64);state='missing';await w.poll();assert.equal(i.list('lab').chatDiagnostics[0].missing_count,1);
+ time+=120000;mismatch=true;await w.poll();assert.equal(i.list('lab').chatDiagnostics[0].missing_count,1);
+});

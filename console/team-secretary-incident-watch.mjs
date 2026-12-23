@@ -18,7 +18,10 @@ export function openSecretaryIncidents(file,{now=Date.now}={}){
  PRIMARY KEY(project,id));
  CREATE TABLE IF NOT EXISTS secretary_incident_events(project TEXT NOT NULL,id TEXT NOT NULL,at INTEGER NOT NULL,kind TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS secretary_incident_project ON secretary_incidents(project,last_at DESC);
- CREATE TABLE IF NOT EXISTS secretary_incident_scan(project TEXT PRIMARY KEY,checked_at INTEGER NOT NULL,status TEXT NOT NULL);`);
+ CREATE TABLE IF NOT EXISTS secretary_incident_scan(project TEXT PRIMARY KEY,checked_at INTEGER NOT NULL,status TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS secretary_chat_diagnostics(project TEXT NOT NULL,member TEXT NOT NULL,generation INTEGER NOT NULL,binding TEXT NOT NULL,
+ node TEXT NOT NULL,state TEXT NOT NULL,missing_count INTEGER NOT NULL,checked_at INTEGER NOT NULL,handoff TEXT NOT NULL,
+ PRIMARY KEY(project,member,generation,binding));`);
  const get=db.prepare('SELECT * FROM secretary_incidents WHERE project=? AND id=?');
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}};
  return {
@@ -57,19 +60,35 @@ export function openSecretaryIncidents(file,{now=Date.now}={}){
     return get.get(p,id);
    });
   },
+  conversationDue(p,x,minMs=120000){
+   const row=db.prepare('SELECT checked_at FROM secretary_chat_diagnostics WHERE project=? AND member=? AND generation=? AND binding=?').get(p,x.memberId,x.generation,x.binding);
+   return row?now()-row.checked_at>=minMs:true;
+  },
+  conversationHealth(p,x,state,handoff){
+   if(![p,x.memberId,x.nodeId].every(valid)||!x.binding||!/^[a-f0-9]{64}$/.test(x.binding)||!Number.isSafeInteger(x.generation)||x.generation<1||
+     !['verified','missing','unverified'].includes(state)||!['not_applicable','old_work_unsettled','lead_unavailable','review_handoff'].includes(handoff))throw Error('chat_diagnostic_scope_invalid');
+   return tx(()=>{
+    const old=db.prepare('SELECT * FROM secretary_chat_diagnostics WHERE project=? AND member=? AND generation=? AND binding=?').get(p,x.memberId,x.generation,x.binding);
+    if(old&&now()-old.checked_at<120000)return {state:old.state,count:old.missing_count,handoff:old.handoff};
+    const count=state==='missing'?(old?.state==='missing'?Math.min(2,old.missing_count+1):1):0;
+    const status=state!=='missing'||count<2?'not_applicable':handoff;
+    db.prepare('INSERT INTO secretary_chat_diagnostics VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(project,member,generation,binding) DO UPDATE SET state=excluded.state,missing_count=excluded.missing_count,checked_at=excluded.checked_at,handoff=excluded.handoff').run(p,x.memberId,x.generation,x.binding,x.nodeId,state,count,now(),status);
+    return {state,count,handoff:status};
+   });
+  },
   scan(p,status){
    if(!['checked','unavailable'].includes(status))throw Error('incident_scan_invalid');
    db.prepare('INSERT INTO secretary_incident_scan VALUES(?,?,?) ON CONFLICT(project) DO UPDATE SET checked_at=excluded.checked_at,status=excluded.status').run(p,now(),status);
   },
-  list(p){return {rows:db.prepare("SELECT * FROM secretary_incidents WHERE project=? ORDER BY CASE state WHEN 'open' THEN 0 ELSE 1 END,last_at DESC,id LIMIT 100").all(p),scan:db.prepare('SELECT checked_at,status FROM secretary_incident_scan WHERE project=?').get(p)??null};},
+  list(p){return {rows:db.prepare("SELECT * FROM secretary_incidents WHERE project=? ORDER BY CASE state WHEN 'open' THEN 0 ELSE 1 END,last_at DESC,id LIMIT 100").all(p),scan:db.prepare('SELECT checked_at,status FROM secretary_incident_scan WHERE project=?').get(p)??null,chatDiagnostics:db.prepare('SELECT member,generation,binding,node,state,missing_count,checked_at,handoff FROM secretary_chat_diagnostics WHERE project=? ORDER BY checked_at DESC LIMIT 100').all(p)};},
   close(){db.close();}
  };
 }
 
 // One exact original-receipt query per sweep. No send, retry, recruitment,
 // rebinding or task transfer methods are accepted by this interface.
-export function createSecretaryIncidentWatch({projects,enabled,members,recovery,incidents,reconcileOriginal,reconcileEmployee=async()=>null,canCheckEmployee=()=>false,observeNodes=async()=>[],attachmentCandidates=()=>[],reconcileAttachment=async()=>null,now=Date.now,minCheckMs=60000,onError=()=>{}}){
- let pending=null,stopped=false,cursor=0;
+export function createSecretaryIncidentWatch({projects,enabled,members,recovery,incidents,reconcileOriginal,reconcileEmployee=async()=>null,canCheckEmployee=()=>false,observeNodes=async()=>[],attachmentCandidates=()=>[],reconcileAttachment=async()=>null,conversationCandidates=()=>[],checkConversation=async()=>null,now=Date.now,minCheckMs=60000,onError=()=>{}}){
+ let pending=null,stopped=false,cursor=0;const projectProbe=new Map(),memberCursor=new Map();
  async function run(){
   const list=[...new Set(projects)];
   if(!list.length||stopped)return;
@@ -114,6 +133,23 @@ export function createSecretaryIncidentWatch({projects,enabled,members,recovery,
      }
     }catch{outcome='read_failed';}
     incidents.checked(p,row.id,outcome);
+   }
+   // Avoid opening/scanning many browser sessions: only one exact membership
+   // probe per project every two minutes, and rotate among employees.
+   if(!stopped&&await enabled(p)&&(projectProbe.get(p)===undefined||now()-projectProbe.get(p)>=120000)){
+    const pins=conversationCandidates(p);
+    if(pins.length){
+     const offset=(memberCursor.get(p)??0)%pins.length;
+     for(let i=0;i<pins.length;i++){
+      const x=pins[(offset+i)%pins.length];
+      if(!incidents.conversationDue(p,x))continue;
+      memberCursor.set(p,(offset+i+1)%pins.length);projectProbe.set(p,now());
+      const result=await checkConversation(p,x);
+      if(!stopped&&await enabled(p)&&result?.binding===x.binding&&result.memberId===x.memberId&&result.generation===x.generation)
+       incidents.conversationHealth(p,x,result.state,result.handoff);
+      break;
+     }
+    }
    }
    if(!stopped&&await enabled(p))incidents.scan(p,scanStatus);
   }catch(e){if(!stopped)try{if(await enabled(p))incidents.scan(p,'unavailable');}catch{};onError(e);}

@@ -48,7 +48,13 @@ export function bindSecretaryInbox({request,confirm}){
       if(incident.checked_at)row.append(el('p','最近核对 '+new Date(incident.checked_at).toLocaleTimeString(),'muted'));
       block.append(row);
      }
-     if(!p.incidents.rows?.length)block.append(el('p','暂无已记录异常。','muted'));
+     for(const c of p.incidents.chatDiagnostics??[]){
+      if(c.state==='verified')continue;
+      const label=c.state==='missing'?(c.missing_count>=2?'原节点连续两次未找到登记会话':'原节点一次未找到会话，待复核'):'会话状态未知';
+      const advice={not_applicable:'不启动交接',old_work_unsettled:'原任务或执行锁未核对，禁止移交',lead_unavailable:'Lead 或交接权限未就绪',review_handoff:'可核对 Lead 接替方案；未自动招聘'}[c.handoff];
+      const line=el('div',undefined,'secretary-incident');line.style.overflowWrap='anywhere';line.append(el('p',label),el('small',`员工 ${c.member} · 代次 ${c.generation} · 节点 ${c.node} · ${advice??''} · 核对于 ${new Date(c.checked_at).toLocaleTimeString()}`,'muted'));block.append(line);
+     }
+     if(!p.incidents.rows?.length&&!p.incidents.chatDiagnostics?.some(c=>c.state!=='verified'))block.append(el('p','暂无已记录异常。','muted'));
      section.append(block);
     }
     if(p.unavailable)section.append(el('p','任务队列暂时不可用，请刷新。','muted'));
