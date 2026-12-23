@@ -101,7 +101,7 @@
    <section data-panel="work-chat" class="work-chat" hidden>
     <aside><h2 data-module-icon="people" data-icon-tone="info">联系人</h2><label class="chat-search">搜索联系人<input type="search" id="workChatSearch" placeholder="搜姓名或岗位"></label><div id="workChatPeople"></div><div id="planRoomContacts" aria-label="分工讨论群"></div></aside>
     <section class="work-chat-thread" id="workDirectThread"><div class="chat-thread-heading"><button id="workChatBack" type="button">‹ 联系人</button><h2 id="workChatTitle">选择一位员工</h2><button hidden id="workChatEmployee" type="button" aria-haspopup="dialog" aria-controls="employeeDetail"></button></div>
-     <div id="workChatScroll" class="im-scroll" tabindex="0" aria-label="私聊消息"><section id="workChatRecovery" aria-label="Lead 会话故障与交接" hidden></section><div id="workChatMessages" role="log" aria-live="polite"></div><div id="workChatCards"></div></div>
+     <p id="workChatProviderWarning" class="chat-provider-warning" role="status" hidden></p><div id="workChatScroll" class="im-scroll" tabindex="0" aria-label="私聊消息"><section id="workChatRecovery" aria-label="Lead 会话故障与交接" hidden></section><div id="workChatMessages" role="log" aria-live="polite"></div><div id="workChatCards"></div></div>
      <footer class="im-composer"><p id="workChatStatus" role="status"></p>
      <p id="workChatInputStatus" class="muted" role="status"></p>
      <div class="chat-dictation-actions"><button id="workChatVoiceInstall" type="button" hidden>下载中文听写包</button><button id="workChatMicCheck" type="button" hidden>检查麦克风</button></div>
@@ -125,7 +125,7 @@
     <section class="work-chat-thread" id="planRoomThread" hidden>
      <div class="chat-thread-heading"><button id="planRoomBack" type="button">‹ 联系人</button><h2 id="planRoomTitle"></h2></div>
      <details class="im-room-members"><summary id="planRoomMemberSummary">群成员</summary><p id="planRoomMembers"></p></details>
-     <div id="planRoomTimeline" class="im-scroll" role="log" aria-live="polite" tabindex="0"><div id="planRoomInvitations"></div></div>
+     <p id="planRoomProviderWarning" class="chat-provider-warning" role="status" hidden></p><div id="planRoomTimeline" class="im-scroll" role="log" aria-live="polite" tabindex="0"><div id="planRoomInvitations"></div></div>
      <footer class="im-composer"><p id="planRoomStatus" role="status"></p>
      <form id="planRoomForm"><label><span class="im-field-label">群消息</span><textarea id="planRoomDraft" maxlength="4000" rows="2" placeholder="在分工群里留言…"></textarea></label>
       <button id="planRoomSend" type="submit" disabled>发送</button></form>

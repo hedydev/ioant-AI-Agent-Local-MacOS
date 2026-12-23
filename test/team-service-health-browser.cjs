@@ -64,9 +64,10 @@ const native=http.createServer(async(req,res)=>{
    await page.evaluate(()=>location.hash='work-chat');
    await page.locator('#workChatPeople [data-member-id=qa]').click();
    const draft=page.locator('#workChatDraft'),send=page.locator('#workChatSend');
-   await draft.fill('保留这条测试草稿');assert.equal(await send.isDisabled(),true);
+   await draft.fill('保留这条测试草稿');assert.equal(await send.isDisabled(),true);if(width<=700){await page.locator('#workChatProviderWarning').getByText(/m1 pro · 浏览器不可用/).waitFor();assert.equal(await page.locator('#serviceHealthStrip').isVisible(),false);}
    assert.equal(await draft.inputValue(),'保留这条测试草稿');assert.equal(requests.filter(x=>x.action==='sendOwnerWorkChat').length,0);
    good=true;await page.clock.fastForward(76000);
+   if(width<=700){await page.waitForFunction(()=>document.querySelector('#serviceHealthStrip')?.textContent.includes('m1 pro正常'));await page.locator('#workChatProviderWarning').waitFor({state:'hidden'});await draft.evaluate(el=>el.blur());}
    await m1.getByText('正常',{exact:true}).waitFor();await notice.getByText(/m1 pro 已恢复/).waitFor();
    assert.equal(await draft.inputValue(),'保留这条测试草稿');
    assert.equal(requests.filter(x=>x.action==='sendOwnerWorkChat').length,0);
@@ -82,6 +83,19 @@ const native=http.createServer(async(req,res)=>{
    good=true;await page.locator('#checkChatDock').click();await m1.getByText('正常',{exact:true}).waitFor();
    const box=await strip.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width+1,JSON.stringify({box,width}));
    await page.close();
+   // Initial persistent provider fault must survive opening a project from the global dashboard.
+   if(width<=700){
+    good=false;badReason='browser_session_error';clockOffset=0;
+    const initial=await browser.newPage({viewport:{width,height:844}});
+    await initial.goto('http://127.0.0.1:'+native.address().port+'/autonomous#dashboard');
+    await initial.locator('#serviceHealthStrip').getByText('浏览器不可用',{exact:true}).waitFor();
+    await initial.locator('#dashboardProjects .project-card').click();
+    await initial.evaluate(()=>location.hash='work-chat');
+    await initial.locator('#workChatPeople [data-member-id=qa]').click();
+    await initial.locator('#workChatDraft').focus();
+    await initial.locator('#workChatProviderWarning').getByText(/m1 pro · 浏览器不可用/).waitFor();
+    await initial.close();
+   }
   }
   console.log('PASS: top chips, deduped transition notice, historical vs live modal, guarded drafts, desktop/mobile');
  }finally{await browser.close();native.close();}

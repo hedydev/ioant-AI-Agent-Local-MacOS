@@ -48,6 +48,14 @@ async function api(action,fields={}){
 }
 bindChatRegistry({root:document,request:teamSession});
 const serviceHealth=bindServiceHealth({root:document,request:teamSession,icon:navIcon});
+serviceHealth?.subscribe(rows=>{
+ const danger=rows.filter(r=>r.tone==='danger');
+ for(const id of ['workChatProviderWarning','planRoomProviderWarning']){
+  const warning=document.getElementById(id);if(!warning)continue;
+  warning.hidden=!danger.length;warning.textContent=danger.map(r=>r.name+' · '+r.status).join('；');warning.title=warning.textContent;
+ }
+});
+
 const skillReader=createSkillReader({api,selectedProject:()=>boardProject===$('#project').value?boardProject:null});
 const roleSkillsUI=createRoleSkillsUI({api,reader:skillReader,getContext:()=>({project:boardProject=== $('#project').value?boardProject:null,board}),
  onSaved:async()=>{await refresh();const memberId=$('#employeeDetail').dataset.memberId;if(memberId&&$('#employeeDetail').open)renderEmployeeDetail(board,memberId);},
@@ -1674,7 +1682,7 @@ function clearProject(){
  for(const panel of panels.filter(p=>!['dashboard','talent','providers','runtime','office','secretary'].includes(p.dataset.panel))){
   for(const el of panel.querySelectorAll('input,textarea'))el.value=el.id==='type'?'development':''
   for(const el of panel.querySelectorAll('select'))if(!['grantKind','taskState'].includes(el.id))el.replaceChildren();else if(el.id==='taskState')el.value=''
-  for(const el of panel.querySelectorAll('div[id],p[id],h2[id]'))if(!el.querySelector('[id]'))el.replaceChildren()
+  for(const el of panel.querySelectorAll('div[id],p[id],h2[id]'))if(!el.classList.contains('chat-provider-warning')&&!el.querySelector('[id]'))el.replaceChildren()
  }
 }
 function choose(key,target){

@@ -601,3 +601,7 @@ summary.team-module-title>.team-module-icon{margin-inline:.3rem .35rem}
  .autonomous[data-console-view=work-chat][data-chat-keyboard=true] .im-composer textarea{max-height:4rem;min-height:2.5rem}
  .autonomous[data-console-view=work-chat] .im-scroll,.office-chat-drawer .im-scroll{overflow-anchor:none}
 }
+
+/* Keep a compact fault signal when keyboard hides the full health strip. */
+.autonomous .chat-provider-warning{display:none;margin:0;flex:0 0 auto;line-height:1.35;font-size:.76rem;color:var(--danger,#b54b45);padding:4px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:700px){.autonomous[data-console-view=work-chat][data-chat-keyboard=true] .chat-provider-warning:not([hidden]){display:block}}
