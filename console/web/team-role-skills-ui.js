@@ -41,9 +41,14 @@ export function createRoleSkillsUI({api,reader,getContext,onSaved,openLibrary,do
    choices.append(row);inputs.push(input);
   }
   if(!ids.length)choices.append(node('p','没有可添加的技能。请先在项目技能库启用一个版本。'));
+  const footprint=node('small');choices.append(footprint);
   const dirty=()=>inputs.some(i=>i.checked!==selected.has(i.value));
   let locked=false;
-  const sync=()=>{save.disabled=saving||locked||!dirty();cancel.disabled=saving;choices.disabled=saving;};
+  const sync=()=>{
+   const picked=inputs.filter(i=>i.checked).map(i=>active.get(i.value));
+   const known=picked.every(v=>Number.isInteger(v?.bytes));
+   footprint.textContent='已选 '+picked.length+' 项'+(known?' · 正文 '+picked.reduce((sum,v)=>sum+v.bytes,0)+' B':' · 大小未核实')+'。项目技能会完整加载。';
+   save.disabled=saving||locked||!dirty();cancel.disabled=saving;choices.disabled=saving;};
   choices.onchange=sync;sync();
   save.onclick=async()=>{
    if(saving||locked||!dirty()||!same(project,board)||!enabled())return;
@@ -60,23 +65,48 @@ export function createRoleSkillsUI({api,reader,getContext,onSaved,openLibrary,do
   };
   editor.showModal();
  }
- function render(root,role,label){
+ function describe(root,{outputs,methods=[]}){
+  if(outputs){
+   const outcome=node('div',undefined,'role-outcome');
+   outcome.append(node('strong','交付成果'),node('span',outputs));root.append(outcome);
+  }
+  if(!methods.length)return;
+  const list=node('div',undefined,'role-method-list');
+  list.append(node('strong','擅长的工作'),node('small','每次派单最多匹配一项内置方法，不增加工具权限。'));
+  for(const m of methods){
+   const item=node('details',undefined,'role-method'),summary=node('summary');
+   summary.append(node('strong',m.label),node('span',m.when));
+   item.append(summary,node('p',m.description));list.append(item);
+  }
+  root.append(list);
+ }
+ function render(root,role,label,member){
   const {board,project}=getContext(),profile=board?.roleProfiles?.find(p=>p.role===role);
   const active=new Map((board?.skills??[]).filter(s=>s.active===true).map(s=>[s.id,s]));
-  const block=node('section',undefined,'role-skill-block'),title=node('h3','岗位技能','team-module-title');
+  const block=node('section',undefined,'role-skill-block'),title=node('h3','项目技能','team-module-title');
   title.prepend(moduleIcon('skills'));
+  const info=board?.roleDetails?.[role];
+  if(info)describe(block,info);
   block.append(title);
   const assigned=profile?.skills??[];
-  if(!assigned.length)block.append(node('p','该岗位尚未配置技能。','muted'));
+  if(!assigned.length)block.append(node('small','未额外配置项目技能'));
+  else block.append(node('small','已选技能随岗位完整加载，建议只保留经常需要的内容。'));
   for(const id of assigned){
-   const item=active.get(id),row=node('div',undefined,'role-skill-row');
-   row.append(node('span',id),item?button('查看文档',()=>{if(same(project,board))void reader.open(item);}):node('small','无启用版本','muted'));
+   const item=active.get(id),row=node('div',undefined,'role-skill-row'),name=node('div');
+   name.append(node('strong',id));
+   if(item)name.append(node('small','版本 '+item.version+(Number.isInteger(item.bytes)?' · '+item.bytes+' B':'')));
+   row.append(name,item?button('查看文档',()=>{if(same(project,board))void reader.open(item);}):node('small','无启用版本','muted'));
    block.append(row);
+  }
+  if(member){
+   const granted=board?.taskPermissions?.[member.id];
+   block.append(node('h3','当前任务的工具权限'));
+   block.append(node('small',Array.isArray(granted)?(granted.length?granted.join(' · '):'当前没有匹配的授权'):'未取得执行中任务的权限信息'));
   }
   const actions=node('div',undefined,'actions');
   if(enabled()&&profile)actions.append(button('配置岗位技能',()=>edit(role,label)));
   else block.append(node('small',profile?'此项目只读。':'请先在项目团队中配置该岗位职责。','muted'));
   actions.append(button('打开项目技能库',openLibrary));block.append(actions);root.append(block);
  }
- return {render,close(){if(editor.open)editor.close();}};
+ return {render,describe,close(){if(editor.open)editor.close();}};
 }

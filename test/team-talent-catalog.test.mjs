@@ -65,3 +65,38 @@ test('console assets contain every statically referenced element exactly once',a
  assert.match(html,/data-panel="leader"/);
  assert.doesNotMatch(html,/id="createMember"/);
 });
+
+test('the design team can be recruited in an empty project without binding accounts or granting capabilities',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'br-design-team-'));
+ const previous={root:process.env.OPENCLAW_TEAM_ALPHA_ROOT,catalog:process.env.OPENCLAW_TEAM_PROJECT_CATALOG};
+ t.after(()=>{
+  for(const [k,v] of [['OPENCLAW_TEAM_ALPHA_ROOT',previous.root],['OPENCLAW_TEAM_PROJECT_CATALOG',previous.catalog]]){
+   if(v===undefined)delete process.env[k];else process.env[k]=v;
+  }
+  rmSync(root,{recursive:true,force:true});
+ });
+ process.env.OPENCLAW_TEAM_ALPHA_ROOT=root;
+ process.env.OPENCLAW_TEAM_PROJECT_CATALOG=join(root,'projects.json');
+ writeFileSync(process.env.OPENCLAW_TEAM_PROJECT_CATALOG,JSON.stringify({projects:[{projectKey:'studio'}]}));
+ const config=await createTeamConfiguration(),service=openTeamService(config);
+ const catalog=openTeamTalentCatalog(join(root,'catalog.sqlite'));
+ try{
+  await service.registerProjectType('studio','development');
+  const execute=createTeamOperator({service,talentCatalog:catalog,authorize:config.authorizeOperator,authorizeTalent:config.authorizeTalent});
+  const run=request=>execute({kind:'local-console'},{projectKey:'studio',...request});
+  const plan={templateId:'development-design',revision:0};
+  const preview=await run({...plan,action:'previewTeamRecruitment'});
+  assert.equal(preview.ready,true);
+  const request={...plan,action:'recruitTeam',operationId:randomUUID(),
+   talentRevisions:Object.fromEntries(preview.slots.map(s=>[s.id,s.talentRevision]))};
+  assert.equal((await run(request)).created,4);
+  assert.equal((await run(request)).created,0);
+  const board=await run({action:'board'});
+  assert.deepEqual(board.members.map(m=>m.role).sort(),['designer','developer','lead','qa']);
+  assert.ok(board.members.every(m=>m.state==='unbound'));
+  assert.equal(board.roleDetails.designer.methods.length,4);
+  assert.equal(board.roleDetails.designer.customized,false);
+  assert.deepEqual(board.capabilityGrants,[]);
+  assert.equal(board.chatCreations.length,0);
+ }finally{catalog.close();await service.close();}
+});

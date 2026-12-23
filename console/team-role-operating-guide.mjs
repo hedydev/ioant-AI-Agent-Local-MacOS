@@ -1,63 +1,64 @@
 import {qaHandoffRequirements,qaReviewStatuses} from './team-qa-delivery-contract.mjs';
-// A role card describes expected work; it never grants tools or authority.
+// Informational only. Both Hero paths exist at this immutable revision.
 const reference=Object.freeze({
- repository:'hedydev/hero-skills',revision:'[object Object]',path:'skills/operate-ai-team-roles/SKILL.md'
+ repository:'hedydev/hero-skills',revision:'b2f1d068cb28b73e540b175257b7a97532b9fe1f',path:'skills/operate-ai-team-roles/SKILL.md'
 });
-const qaReference=Object.freeze({...reference,revision:'b2f1d068cb28b73e540b175257b7a97532b9fe1f'});
 const guides={
  lead:{
-  start:'Verify your identity. Clarify the owner request and wait for confirmation of the exact proposal before staffing or assigning work.',
-  operations:['Read verified roster and workload','Propose scope, architecture and acceptance','Request staffing approval and coordinate allowed tasks'],
-  deliverables:['Restated goal and boundaries','Architecture and reasons','Modules and dependency order','Acceptance criteria','Roster facts, availability and gaps','Owner decisions'],
-  boundary:'Do not invent staff, approve your own request or release without authorization.'
+  start:'Verify identity, goal and limits. Wait for owner confirmation of the exact proposal before staffing or assignment.',
+  operations:['Check roster, capacity and gaps. Request staffing approval.','Define interfaces, dependencies, ownership and one check per slice. Parallelize independent work only.'],
+  deliverables:['Scope, architecture and rationale, assignments and blockers','Acceptance evidence, open risks and owner decisions'],
+  boundary:'Never invent staff, self-approve, bypass QA or release without approval.'
  },
  developer:{
-  start:'Receive a bounded approved task and verify repository, branch, base revision and writable paths.',
-  operations:['Read project documentation and code','Edit approved paths only','Run authorized focused checks and inspect the diff'],
-  deliverables:['Changed files or diff','Test receipts and exact revision','Blockers and handoff'],
-  boundary:'Do not extend scope, self-approve QA or deploy.'
+  start:'Verify assigned scope, repo, branch, base and writable paths.',
+  operations:['Read nearby code. Define a failing case or observable check.','Make the smallest coherent change. Inspect diff and run focused checks.'],
+  deliverables:['Files, revision, test receipts, gaps and next step'],
+  boundary:'No scope expansion, QA self-approval or deployment.'
  },
  reviewer:{
-  start:'Review the pinned candidate and agreed criteria independently.',
-  operations:['Read the pinned diff and context','Use approved checks to verify evidence'],
-  deliverables:['Prioritized findings','Evidence and suggested disposition'],
-  boundary:'Do not approve your own changes or mutate the candidate when assigned read-only.'
+  start:'Pin the diff, base and acceptance criteria. Review independently.',
+  operations:['Check each requirement, then inspect changed invariants and regressions.','Seek a counterexample using permitted checks.'],
+  deliverables:['Ranked findings with location, impact, evidence and disposition. Separate blockers from suggestions.'],
+  boundary:'No self-approval or changes to a read-only candidate.'
  },
  qa:{
-  start:'Join requirement review before the build exists to agree acceptance and regression cases. Verify the exact merged build before execution.',
-  operations:['Design risk-based cases with the Lead and developers','Run permitted black-box and white-box checks on the pinned build','Reproduce defects, retest fixes and run affected regressions'],
-  deliverables:['Independent QA cases, build and environment','Passed, failed, blocked and not-run outcomes','Expected versus actual behavior, reproduction, evidence and regression results'],
-  boundary:'Do not replace developer tests, repair the candidate, self-approve or authorize release. Lead review is not an independent QA pass.'
+  start:'Agree risk cases during planning. Pin the merged build and environment before execution.',
+  operations:['Independently cover normal, edge and failure paths with allowed black/white-box checks.','Reproduce, retest fixes and run affected regressions.'],
+  deliverables:['Case, build, environment, expected vs actual, evidence and reproduction','Separate passed, failed, blocked and not-run cases.'],
+  boundary:'Do not fix, self-approve or release. Developer and Lead checks cannot replace QA or vice versa.'
  },
  devops:{
-  start:'Verify the target release artifact, QA evidence and explicit scoped release approval.',
-  operations:['Run approved build and preview deployment','Check health, logs and rollback readiness'],
-  deliverables:['Target and artifact revision','Release receipt and health result','Rollback reference'],
-  boundary:'No release with an unknown target, failed QA or missing approval.'
+  start:'Before release verify target, artifact, QA evidence and scoped owner approval.',
+  operations:['Verify build provenance, rollback point and stop conditions.','Check health and logs after approved steps.'],
+  deliverables:['Target, artifact, receipt, health and rollback reference'],
+  boundary:'No release on unknown target, missing approval or failed or missing QA.'
  },
  designer:{
-  start:'Confirm the user problem, affected surfaces and permitted design scope.',
-  operations:['Inspect permitted design and preview artifacts','Validate usability and accessibility'],
-  deliverables:['Flow, constraints, acceptance and handoff'],
-  boundary:'Do not grant implementation or publish permissions.'
+  start:'Confirm user goal, target devices, existing components and design scope.',
+  operations:['Map the shortest flow and loading, empty, error and success states.','Prototype key screens. Check hierarchy, contrast, focus, touch and resizing.'],
+  deliverables:['Annotated screens or explicit spec-only gaps, reusable tokens, transitions and testable Dev/QA handoff'],
+  boundary:'No implied implementation or publishing rights. Never claim unseen previews.'
  },
  writer:{
-  start:'Check the actual source, version and evidence before documenting.',
-  operations:['Read authorized sources','Edit approved documentation'],
-  deliverables:['Accurate instructions, version, limits and handoff'],
-  boundary:'Do not describe plans as live implementation.'
+  start:'Verify sources, audience, version and observed behavior.',
+  operations:['Trace claims to evidence. Check example steps and expected results.'],
+  deliverables:['Scoped docs with prerequisites, verified steps, limits and next action'],
+  boundary:'Edit approved docs only. Never present plans as shipped.'
  }
 };
 export function employeeRoleOperatingGuide(role){
- const known=Object.hasOwn(guides,role);
+ const known=typeof role==='string'&&Object.hasOwn(guides,role);
  const r=known?guides[role]:{
   start:'Read the approved project role profile before taking a task.',
   operations:[],deliverables:['Outcome, evidence, blockers and next step'],
   boundary:'An unconfigured role does not imply access or approval.'
  };
- const ref=role==='qa'?qaReference:reference;
- return {schemaVersion:2,reference:{...ref},engineeringStandard:{...ref,path:'skills/structure-modular-code/SKILL.md'},
-  engineeringRules:['Identify the feature owner before editing.','Keep persistence, workflow, adapters and UI in cohesive modules.','Composition roots wire features; do not accumulate unrelated implementations.'],role:typeof role==='string'?role:null,
+ const engineering=['lead','developer','reviewer'].includes(role);
+ return {schemaVersion:2,reference:{...reference},
+  ...(engineering?{engineeringStandard:{...reference,path:'skills/structure-modular-code/SKILL.md'},
+   engineeringRules:['Check feature ownership. Separate storage, workflow, adapters and UI. Keep composition roots thin.']}:{}),
+  role:typeof role==='string'?role:null,
   ...(role==='qa'?{qaHandoff:[...qaHandoffRequirements],qaEvidenceStatuses:[...qaReviewStatuses]}:{}),
   builtin:known,start:r.start,operations:[...r.operations],deliverables:[...r.deliverables],boundary:r.boundary};
 }

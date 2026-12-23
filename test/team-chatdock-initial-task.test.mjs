@@ -87,3 +87,20 @@ test('policy, held plans and a changed lease never authorize a POST',async()=>{
  await assert.rejects(f.send(),/chatdock_initial_task_lease_mismatch/);
  assert.deepEqual(f.counts(),[0,0]);
 });
+test('ChatDock sends only the matching design method and preserves the request at the transport limit',async()=>{
+ const designer=setup();
+ designer.task.requiredRole=designer.m.role='designer';
+ designer.task.title='高保真设计稿';
+ await designer.send();
+ assert.match(designer.text(),/沿用品牌/);
+ assert.doesNotMatch(designer.text(),/软键盘|最小实验|never-send-this/);
+ assert.equal(designer.counts()[0],1);
+ const regular=setup();await regular.send();
+ assert.doesNotMatch(regular.text(),/岗位建议/);
+ const full=setup();
+ full.task.requirements='fix '+'x'.repeat(22000-regular.text().length+full.task.requirements.length-4);
+ await full.send();
+ assert.equal(full.text().length,22000);
+ assert.ok(full.text().includes(full.task.requirements));
+ assert.doesNotMatch(full.text(),/岗位建议/);
+});

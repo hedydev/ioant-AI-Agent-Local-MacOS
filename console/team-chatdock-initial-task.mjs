@@ -1,3 +1,4 @@
+import {taskMethod} from './team-role-methods.mjs';
 import {inspectProviderActivity,inspectProviderJob,inspectProviderRuntime,verifyChatDockMembership} from './team-chatdock-verification.mjs';
 
 const uuid=s=>typeof s==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s);
@@ -51,13 +52,16 @@ export function createChatDockInitialTask({client,scopes}){
   return state.compatible&&state.ready&&state.persistentRequestIds&&state.verifiedCompletion&&state.jobReconciliation&&state.instantSelectionSupported&&
    (await verifyChatDockMembership(client,b)).verified===true&&inspectProviderActivity(await client.activeJob(b.accountId,b.conversationId))==='idle';
  }
- function format(s){
+ function format(s,stores){
   const payload={taskId:s.t.id,title:s.t.title,requirements:s.t.requirements,acceptance:s.t.acceptance,role:s.b.member.role};
+  const method=taskMethod(payload.role,payload,stores.projectTypes?.typeOf(s.b.projectKey));
   const text='OpenClaw：这是项目负责人已放行的任务，收件人 '+s.b.member.name+'（'+s.b.member.role+'）。'
    +'不要扩大任务范围、变更审批或发布。此会话不凭这条消息取得文件、终端、Git 或其他工具权限。'
    +'先确认理解并说明第一小步；若没有可用权限，请直说阻塞。不要声称完成未做的工作。\n'+JSON.stringify(payload);
   if(text.length>22000)throw Error('chatdock_initial_task_too_large');
-  return text;
+  if(!method)return text;
+  const hint='岗位建议（仅限已授权范围）：'+method.instruction+'\n';
+  return hint.length+text.length<=22000?hint+text:text;
  }
  const receipt=(s,j)=>({deliveryKey:s.d.id,sessionId:s.b.conversationId,generation:s.b.generation,jobId:j.id});
  const fromDispatch=(p,d)=>({projectKey:p,dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,generation:d.generation,taskRevision:d.task_revision});
@@ -91,7 +95,7 @@ export function createChatDockInitialTask({client,scopes}){
      }
      if(!await ready(s.b)||!await allowed(scope.projectKey,policy)||!unchanged(s.b,stores)||
         dispatchScope(scope,stores)?.d.state!=='sending')throw Error('chatdock_initial_task_binding_changed');
-     const {job}=await client.postInitialTask({...s.scope,text:format(s)});
+     const {job}=await client.postInitialTask({...s.scope,text:format(s,stores)});
      if(!matches(job,s.scope))throw Error('chatdock_initial_task_ack_unverified');
      return receipt(s,job);
     },

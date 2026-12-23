@@ -151,8 +151,10 @@ function showTalent(t){
  $('#talentEditStatus').textContent='';
  $('#talentEditor').hidden=!!t?.builtin;
  if(t?.builtin){
-  body.append(node('p',t.english),node('p','标识：'+t.role),node('p',t.responsibilities),node('p',t.readinessNote??'项目团队 → 员工详情，可查看并配置该岗位的技能。'));
-  for(const s of t.specialties??[]){
+  body.append(node('small',t.english+' · '+t.role),node('p',t.responsibilities,'employee-intro'));
+  if(t.outputs)roleSkillsUI.describe(body,{outputs:t.outputs,methods:t.specialties});
+  if(t.readinessNote)body.append(node('p',t.readinessNote));
+  for(const s of t.outputs?[]:t.specialties??[]){
    const row=node('p',s.label+'：'+s.description),d=s.draft;
    if(d?.status==='draft'&&d.repository==='hedydev/hero-skills'&&/^[a-f0-9]{40}$/.test(d.revision)&&
       /^skills\/product-[a-z-]+\/SKILL\.md$/.test(d.path)){
@@ -1300,7 +1302,8 @@ function renderEmployeeDetail(b,id){
  dialog.dataset.memberId=id;
  const body=$('#employeeDetailBody'),head=$('#employeeDetailIdentity');
  const profile=b.roleProfiles?.find(p=>p.role===m.role);
- const roleLabel=b.roles?.find(r=>r.role===m.role)?.label??memberRole(m.role);
+ const info=b.roleDetails?.[m.role];
+ const roleLabel=info?.label??b.roles?.find(r=>r.role===m.role)?.label??memberRole(m.role);
  const leadName=leaderId=>b.members?.find(x=>x.id===leaderId)?.name;
  const heading=node('div',undefined,'employee-detail-identity'),meta=node('div',undefined,'employee-detail-meta'),name=node('h2',m.name);
  name.id='employeeDetailTitle';
@@ -1309,10 +1312,11 @@ function renderEmployeeDetail(b,id){
  const task=node('div',undefined,'employee-summary-item employee-current-task-compact');
  task.append(node('small','当前任务'),node('strong',b.tasks?.find(t=>t.id===m.task_id)?.title??'暂无'));
  body.replaceChildren(task);
+ if(info)body.append(node('p',info.intro,'employee-intro'));
  renderEmployeeChat(body,m);
- const work=node('details',undefined,'employee-detail-extra');work.append(node('summary','岗位职责与技能'+(profile?.skills?.length?' · '+profile.skills.length+' 项':'')));
- if(profile?.responsibilities)work.append(node('p',profile.responsibilities,'employee-role-copy'));
- roleSkillsUI.render(work,m.role,roleLabel);body.append(work);
+ const work=node('details',undefined,'employee-detail-extra');work.append(node('summary','能力与技能'+(info?' · '+info.methods.length+' 项内置方法':'')));
+ if(profile?.responsibilities&&(!info||info.customized))work.append(node('p','项目职责　'+profile.responsibilities,'employee-role-copy'));
+ roleSkillsUI.render(work,m.role,roleLabel,m);body.append(work);
  const persona=node('details',undefined,'employee-detail-extra');showEmployeePersona({body:persona,member:m,board:b,node});
  if(persona.childElementCount){persona.prepend(node('summary','机器人档案'));body.append(persona);}
  if(m.enrollmentStatus?.open&&!enrollmentInitialFeedback(b,m)){
@@ -1327,8 +1331,9 @@ function renderDirectEmployeeHeader(selected){
  target.hidden=!m;title.hidden=!!m;
  if(!m){title.textContent=selected?.name??'选择一位员工';target.dataset.headerKey='';target.onclick=null;return;}
  const profile=board.roleProfiles?.find(p=>p.role===m.role);
- const role=board.roles?.find(r=>r.role===m.role)?.label??memberRole(m.role);
- const text=(profile?.responsibilities??'').trim().split(/\r?\n/,1)[0];
+ const info=board.roleDetails?.[m.role];
+ const role=info?.label??board.roles?.find(r=>r.role===m.role)?.label??memberRole(m.role);
+ const text=((info&&!info.customized?info.intro:profile?.responsibilities)??'').trim().split(/\r?\n/,1)[0];
  const description=text.length>70?text.slice(0,69)+'…':text;
  const [thinkingLabel,thinkingNote]=employeeThinkingText(board,m);
  const key=JSON.stringify([boardProject,m.id,m.name,m.role,role,description,thinkingLabel,thinkingNote]);
@@ -1345,10 +1350,12 @@ function renderDirectEmployeeHeader(selected){
 function renderMembers(b){
  const root=$('#members');root.className='talent-grid';root.replaceChildren();
  for(const m of b.members??[]){
-  const r=talent.find(t=>t.role===m.role),roleLabel=r?.label??b.roles?.find(t=>t.role===m.role)?.label??m.role;
+  const r=talent.find(t=>t.role===m.role),roleLabel=r?.label??b.roleDetails?.[m.role]?.label??b.roles?.find(t=>t.role===m.role)?.label??m.role;
   const {card,body:cardBody,actions}=createPersonnelCard({kind:'employee',title:m.name,subtitle:roleLabel,roleLabel,
    statusBadge:createEmployeeStatusBadge(b,m),robot:employeeAvatar(m.role),occupation:navIcon(r?.icon??'roles')});
   card.classList.add('employee-card');
+  const intro=b.roleDetails?.[m.role]?.intro;
+  if(intro)cardBody.append(node('p',intro,'employee-intro'));
   const work=node('div',undefined,'employee-card-work');
   work.append(node('small','当前任务'),node('p',b.tasks?.find(t=>t.id===m.task_id)?.title??'暂无任务','employee-current-task'));
   cardBody.append(work);

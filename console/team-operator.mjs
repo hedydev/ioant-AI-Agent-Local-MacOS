@@ -1,7 +1,30 @@
+import {builtinRoleDetails} from './team-talent-catalog.mjs';
+import {defaultTeamRoleProfile} from './team-default-roles.mjs';
+import {resolveRoleCapabilities} from './team-role-capabilities.mjs';
 import {assertRecruitableRole,isConsultationOnlyRole} from './team-product-talent.mjs';
 import {withOperatorBehavior} from './team-behavior-instrumentation.mjs';
 import {projectMemberEnrollment} from './team-enrollment-status.mjs';
 import {groupRecruitmentPlan,recruitGroup} from './team-group-recruitment.mjs';
+
+// Compute only the current task's policy intersection, never a tool grant.
+function employeeOverview(board,projectKey){
+ const profiles=new Map((board.roleProfiles??[]).map(p=>[p.role,p]));
+ const grants=new Map((board.capabilityGrants??[]).map(g=>[g.kind+'|'+g.subject,g.capabilities]));
+ const details=Object.create(null),permissions=Object.create(null);
+ for(const m of board.members){
+  const profile=profiles.get(m.role);
+  if(board.projectType==='development'&&!Object.hasOwn(details,m.role)){
+   const info=builtinRoleDetails(m.role);
+   if(info)details[m.role]={...info,customized:!!profile&&profile.responsibilities!==defaultTeamRoleProfile('development',m.role).responsibilities};
+  }
+  if(m.state!=='working'||!m.task_id||!Number.isSafeInteger(m.generation))continue;
+  permissions[m.id]=resolveRoleCapabilities({profile,role:m.role,projectKey,
+   projectAllowed:grants.get('project|'+projectKey),taskAllowed:grants.get('task|'+m.task_id),
+   sessionAllowed:grants.get('session|'+m.id+':'+m.generation)});
+ }
+ return {roleDetails:details,taskPermissions:permissions};
+}
+
 // Transport must authenticate the operator independently of request content.
 export function createTeamOperator({service,authorize,projectLabels=new Map(),talentCatalog,authorizeTalent,authorizeProjectSetup}={}){
  if(!service||typeof authorize!=='function')throw new Error('operator_dependencies_required');
@@ -134,7 +157,7 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
    const controls=Object.fromEntries(await Promise.all(['start','stop','tick','saveCapabilityGrant','saveRoleProfile','registerSkill','approveSkill','setDirectSuperior'].map(async key=>[key,await authorize(principal,{projectKey,action:key})===true])));
    const employeeScreenshotReviews=typeof service.listScreenshotReviews==='function'?await service.listScreenshotReviews(projectKey,principal):[];
    const screenshotEvidenceRegistrationEnabled=typeof service.screenshotEvidenceRegistrationAvailable==='function'&&await service.screenshotEvidenceRegistrationAvailable(projectKey,principal);
-   return {...b,operatorControls:controls,screenshotEvidenceRegistrationEnabled,employeeScreenshotReviews,projectChatBinding:mapping??null,members:b.members.map(member=>projectMemberEnrollment({member,chats,providerId,creations:b.chatCreations,
+   return {...b,...employeeOverview(b,projectKey),operatorControls:controls,screenshotEvidenceRegistrationEnabled,employeeScreenshotReviews,projectChatBinding:mapping??null,members:b.members.map(member=>projectMemberEnrollment({member,chats,providerId,creations:b.chatCreations,
     onboarding:b.onboarding,lanes:b.responseLanes,leadOwnerId:lead?.id})),workspaces:b.workspaces.map(({path,...w})=>w)};
   }
   if(action==='decideProductReport')return service.decideProductReport(projectKey,request.id,{expectedRevision:request.expectedRevision,approve:request.approve});

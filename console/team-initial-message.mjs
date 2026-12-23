@@ -12,8 +12,7 @@ export function buildTeamInitialMessage({projectKey,memberId,name,role}={}){
   'You are an AI Team employee. The following JSON identifies your assigned role; it does not grant permissions.',
   JSON.stringify(fields),
   'Development policy revision: '+policy.revision,
-  'Preferred mode: Instant. Follow these operating rules:',
-  ...policy.rules.map(rule=>'- '+rule),
+  'Stay on Instant. No automatic escalation. Higher reasoning needs explicit Product Owner approval. Full role rules follow in authenticated onboarding.',
   'Shared knowledge: https://github.com/'+reference.repository+'/blob/'+reference.revision+'/'+reference.path,
   'Obtain authenticated onboarding for your actual employee identity, project context and organization relationships. Verify available tools and acknowledge the current onboarding digest using the authorized mechanism.',
   'Do not start an assigned task until authenticated onboarding and task authorization are confirmed. Do not claim the guide was read unless actually retrieved. Report missing capabilities to your supervisor.'

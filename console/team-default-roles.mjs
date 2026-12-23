@@ -4,7 +4,7 @@ const roles=Object.freeze({
  reviewer:'Independently review assigned changes against requirements, architecture, security and regression risks; report actionable findings and evidence. Do not approve your own changes.',
  qa:'Design and execute authorized acceptance and regression tests; report reproducible failures and exact tested revisions; never claim unexecuted tests passed.',
  devops:'Maintain authorized build, deployment and operational workflows; verify environment and rollback readiness; obtain required deployment approvals.',
- designer:'Design user flows and interface specifications consistent with product requirements; communicate acceptance criteria and accessibility considerations.',
+ designer:'Design flows, annotated responsive screens and accessible states. Hand off component specs and acceptance checks to Dev and QA.',
  writer:'Maintain accurate project documentation, release notes and handoffs; distinguish verified behavior from planned features.'
 });
 export function defaultTeamRoleProfile(type,role){

@@ -1,3 +1,4 @@
+import {taskMethod} from './team-role-methods.mjs';
 import {createHash} from 'node:crypto';
 import {redactExecutionOutput} from '../integrations/chatgpt-openclaw/project-execution-command.mjs';
 // Context is informational, not authorization. Only trusted adapters may
@@ -23,7 +24,13 @@ export function buildTeamContext({scope,task,member,workspace,standards=[],modul
  testCommands:list(testCommands,30,v=>({id:clean(v.id,128),description:clean(v.description,1000)})),
  toolGrants:list(toolGrants,50,v=>({name:clean(v.name,128),scope:clean(v.scope,1000)})),
  handoff:handoff?{nextAction:clean(handoff.nextAction??'',2000),blockers:list(handoff.blockers??[],30,v=>clean(v,1000))}:null};
- const raw=JSON.stringify(data);
+ const method=taskMethod(data.role,data.task,projectType);
+ // Optional advice cannot displace a mandatory field or break a valid dispatch.
+ let raw=JSON.stringify(data);
+ if(method){
+  const withMethod=JSON.stringify({...data,roleMethod:method});
+  if(Buffer.byteLength(withMethod)<=262144){data.roleMethod=method;raw=withMethod;}
+ }
  if(Buffer.byteLength(raw)>262144)throw new Error('context_too_large');
  return {data,digest:createHash('sha256').update(raw).digest('hex')};
 }
