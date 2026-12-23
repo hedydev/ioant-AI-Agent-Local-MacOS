@@ -174,6 +174,16 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWr
   const proof=await readProjectChatMembership(client,{accountId:pin.accountId,projectId:pin.projectId,chatIds:[chatId]});
   return proof.found.has(chatId)?{state:'verified',title:proof.titles?.get(chatId)??null}:proof.known?{state:'missing'}:{state:'unverified'};
  }
+ // Scoped, read-only write admission is separate from connection health.
+ // Never expose job IDs, messages, or account data to a service indicator.
+ async function writeSignal(nodeId,{accountId,projectId,chatId}){
+  const n=nodes.get(nodeId),client=clients.get(nodeId);
+  if(!n||n.accountId!==accountId||!project(projectId)||!uuid(chatId))return {writeState:'unverified'};
+  try{
+   const a=(await client.activeJob(accountId,chatId))?.sendAdmission;
+   return {writeState:['eligible','busy','reconciliation_required'].includes(a?.state)?a.state:'unverified'};
+  }catch{return {writeState:'unverified'};}
+ }
  async function verifyMissingCandidate(nodeId,{projectId,chatId}){
   const n=nodes.get(nodeId),client=clients.get(nodeId);
   if(!n||!project(projectId)||!uuid(chatId))return false;
@@ -241,5 +251,5 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWr
    }catch{return result('unverified');}
   }));
  }
- return Object.freeze({snapshot,projectBindings,defaultNodeForAccount,observeRegisteredChat,resolveVerifiedBinding,verifyCandidate,verifyMissingCandidate,verifySwitchCandidate,enrollmentTransport,enrollmentBindingHealth,nodeLabel:id=>nodes.get(id)?.label??null,accountMatches:(nodeId,accountId)=>nodes.get(nodeId)?.accountId===accountId,workChatTransport});
+ return Object.freeze({snapshot,projectBindings,defaultNodeForAccount,observeRegisteredChat,resolveVerifiedBinding,verifyCandidate,verifyMissingCandidate,verifySwitchCandidate,writeSignal,enrollmentTransport,enrollmentBindingHealth,nodeLabel:id=>nodes.get(id)?.label??null,accountMatches:(nodeId,accountId)=>nodes.get(nodeId)?.accountId===accountId,workChatTransport});
 }

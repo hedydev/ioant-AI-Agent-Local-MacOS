@@ -14,7 +14,8 @@ export function providerHealthRows(data,{stale=false}={}){
  const checkedAt=Number.isSafeInteger(data?.checkedAt)?data.checkedAt:null;
  const raw=Array.isArray(data?.nodes)&&data.nodes.length?data.nodes:[{id:'providers',label:'AI Providers',state:data?.state}];
  return [{id:'black-relay',label:'Black Relay',state:data&&!stale?'verified':'unknown'},{id:'default-provider',label:'默认连接',...(data?.primary??{state:'unknown'})},...raw].map(n=>{
-  const [status,tone]=stale?known.unknown:(reasons[n.reason]??known[n.state]??known.unknown);
+  const write=n.writeState==='reconciliation_required'?['写入待核对','danger']:n.writeState==='busy'?['正在执行','warning']:null;
+  const [status,tone]=stale?known.unknown:n.state==='verified'&&write?write:(reasons[n.reason]??known[n.state]??known.unknown);
   return {id:n.id??n.label,name:typeof n.label==='string'?n.label:'AI Providers',status,tone,checkedAt};
  });
 }

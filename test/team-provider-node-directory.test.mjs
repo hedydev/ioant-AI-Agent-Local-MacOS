@@ -57,6 +57,13 @@ test('two nodes probe independently and return no secret, account or conversatio
  assert.ok(!/secret|111111|3849|accountId|conversationId|token/.test(JSON.stringify([s,result])));
  for(const [node,path,account] of f.calls.filter(c=>c[1].endsWith('project-conversations'))) assert.equal(account,node==='mac-a'?a.accountId:b.accountId);
 });
+test('write signal is account-scoped GET only and publishes no job details',async()=>{
+ const f=fixture({activities:{[a.id]:{job:null,sendAdmission:{state:'reconciliation_required',code:'RECONCILIATION_REQUIRED'},internal:'private'},[b.id]:{job:null,sendAdmission:{state:'eligible'}}}});
+ assert.deepEqual(await f.dir.writeSignal(a.id,{accountId:a.accountId,projectId:proj,chatId:id(11)}),{writeState:'reconciliation_required'});
+ assert.deepEqual(await f.dir.writeSignal(b.id,{accountId:a.accountId,projectId:proj,chatId:id(11)}),{writeState:'unverified'});
+ assert.deepEqual(await f.dir.writeSignal(a.id,{accountId:a.accountId,projectId:'invalid',chatId:id(11)}),{writeState:'unverified'});
+ assert.deepEqual(f.calls,[[a.id,'/v1/provider/conversations/'+id(11)+'/active-job',a.accountId]]);
+});
 test('wrong profile and unavailable node never borrow the other node',async()=>{
  const f=fixture({profileMismatch:a.id,notReady:b.id});
  const result=await f.dir.projectBindings('lab',f.stores);

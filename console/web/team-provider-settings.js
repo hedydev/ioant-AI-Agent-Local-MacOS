@@ -6,6 +6,7 @@ export function providerSummary(s){
  if(!s.compatible)return {label:'Provider 版本不兼容',tone:'danger'};
  if(s.accountsChecked===false)return {label:'服务已连接 · 账号状态未核对',tone:'warning'};
  if(!s.ready)return {label:'已连接 · 等待账号就绪',tone:'warning'};
+ if(s.primary?.writeState==='reconciliation_required')return {label:'已连接 · 写入待核对（暂不可新发）',tone:'danger'};
  return {label:'已连接 · 账号就绪',tone:'success'};
 }
 const jobLabels={queued:'排队',submitting:'准备发送',sent:'已提交',streaming:'正在回复',complete:'完成',error:'失败',uncertain:'待核对',stopped:'已停止'};
@@ -37,7 +38,7 @@ function renderNodeDirectory(summary,list,data,rename){
  summary.textContent=data?.state==='configuration_error'?'节点配置无效，未启用多节点检查。':
   !data?'暂时无法核对节点。':rows.length?'已配置 '+rows.length+' 个节点。':'尚未配置额外的 Provider 节点。';
  list.replaceChildren(...rows.map(row=>{
-  const li=document.createElement('li'),label=nodeLabels[row.state]??nodeLabels.unknown;
+  const li=document.createElement('li'),label=row.state==='verified'&&row.writeState==='reconciliation_required'?['账号已核对 · 写入待核对','danger']:row.state==='verified'&&row.writeState==='busy'?['账号已核对 · 正在执行','warning']:nodeLabels[row.state]??nodeLabels.unknown;
   li.dataset.tone=label[1];const line=document.createElement('span');line.textContent=row.label+' · '+label[0];li.append(line);
   if(data.editable&&rename){
    const edit=document.createElement('button'),field=document.createElement('input'),save=document.createElement('button'),feedback=document.createElement('small');

@@ -5,6 +5,7 @@ const feedbackStates={
  pending:{tone:'pending',icon:'↻',title:'等待会话回执',detail:'会自动核对原请求，不会重复发送。',locked:true},
  retrying:{tone:'warning',icon:'!',title:'暂时无法读取回执',detail:'稍后自动重查。不会创建新的会话。',locked:true},
  paused:{tone:'warning',icon:'!',title:'自动核对已暂停',detail:'可以点「核对原回执」，只检查现有请求。',locked:false},
+ receipt_missing:{tone:'warning',icon:'!',title:'原创建回执暂未找到',detail:'Provider 未返回该请求；并不代表没有提交。可核对原回执，系统不会重复创建。',locked:false},
  not_submitted:{tone:'error',icon:'!',title:'未提交：Instant 未核验',detail:'打开员工详情，选择可用节点后重新创建。之前没有创建会话。',locked:false},
  creation_continuing:{tone:'pending',icon:'↻',title:'会话已创建 · 正在办理入职',detail:'系统正在登记原会话，不会再创建。',locked:true},
  creation_verified:{tone:'success',icon:'✓',title:'会话已创建并核验',detail:'现在可以继续入职，等待员工确认。',locked:false},
@@ -34,6 +35,7 @@ export function enrollmentInitialFeedback(board,member){
  if(row&&board.onboarding?.some(r=>r.memberId===member.id&&r.generation===member.generation&&r.ready===true))return {state:'onboarded'};
  if(member.enrollmentStatus?.state==='onboarding_running')return {state:'onboarding_running'};
  if(row?.state==='not_submitted')return {state:'not_submitted',checkedAt:row.updatedAt};
+ if(row?.reconciliationReason==='receipt_not_observed')return {state:'receipt_missing',checkedAt:row.reconciliationCheckedAt};
  if(row?.state==='complete'&&member.state!=='idle')return {state:row.continuation==='pending'?'creation_continuing':'creation_verified',checkedAt:row.continuationCheckedAt??row.updatedAt};
  if(row&&['reserved','submitting','uncertain','acknowledged'].includes(row.state)||member.enrollmentStatus?.state==='onboarding_unknown')return {state:'pending'};
  if(member.state==='replacement_pending')return {state:'replacement_prepared'};
@@ -94,7 +96,7 @@ export function employeeEnrollmentAction(board,member){
  if(!board.projectChatBinding?.providerProjectId)return member.state==='unbound'?{blocked:'请先在项目设置关联 ChatGPT Project'}:null;
  if(!board.employeeEnrollmentAvailable)return member.state==='unbound'?{blocked:'当前项目的 ChatDock 入职尚不可用'}:null;
  if(creation?.state==='not_submitted'&&['unbound','replacement_pending'].includes(member.state))return {label:'重新创建并入职',requestId:creation.requestId,retry:true};
- if(creation&&['unbound','replacement_pending','idle'].includes(member.state))return {label:'继续入职',requestId:creation.requestId};
+ if(creation&&['unbound','replacement_pending','idle'].includes(member.state))return {label:creation.reconciliationReason==='receipt_not_observed'?'核对原回执':'继续入职',requestId:creation.requestId};
  return member.state==='replacement_pending'?{label:'创建新会话并重新入职'}:member.state==='unbound'?{label:'创建会话并入职'}:null;
 }
 export async function checkEmployeeEnrollmentReceipt({api,member,action}){
@@ -104,19 +106,19 @@ export async function checkEmployeeEnrollmentReceipt({api,member,action}){
  }
  if(!action.requestId)throw Error('employee_enrollment_receipt_missing');
  const r=await api('reconcileEmployeeChatCreation',{requestId:action.requestId});
- return {state:r?.state==='complete'?'creation_verified':r?.state==='not_submitted'?'not_submitted':'paused'};
+ return {state:r?.state==='complete'?'creation_verified':r?.state==='not_submitted'?'not_submitted':r?.reconciliationReason==='receipt_not_observed'?'receipt_missing':'paused'};
 }
 export async function advanceProjectEmployeeEnrollment({api,member,action,stillCurrent,replacementNodeId}){
  if(!action?.label||!stillCurrent())throw Error('employee_enrollment_scope_changed');
  let requestId=action.requestId;
  if(action.retry){
   const r=await api('retryUnsubmittedEmployeeChat',{requestId,confirm:true,continueEnrollment:true,...(replacementNodeId?{replacementNodeId}:{})});
-  if(r.state!=='complete')return {ready:false,phase:r.state==='not_submitted'?'creation_not_submitted':'creation_pending'};
+  if(r.state!=='complete')return {ready:false,phase:r.state==='not_submitted'?'creation_not_submitted':'creation_pending',...(r.reconciliationReason?{reconciliationReason:r.reconciliationReason}:{} )};
   requestId=r.requestId;
  }
  if(!requestId){
   const result=await api('createEmployeeChat',{memberId:member.id,expectedGeneration:member.generation,continueEnrollment:true});
-  if(result.state!=='complete')return {ready:false,phase:result.state==='not_submitted'?'creation_not_submitted':'creation_pending'};
+  if(result.state!=='complete')return {ready:false,phase:result.state==='not_submitted'?'creation_not_submitted':'creation_pending',...(result.reconciliationReason?{reconciliationReason:result.reconciliationReason}:{} )};
   requestId=result.requestId;
  }
  if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requestId??'')||!stillCurrent())throw Error('employee_enrollment_scope_changed');
@@ -130,7 +132,7 @@ export function enrollmentReceiptProbes(b){
   if(['unbound','replacement_pending'].includes(m.state)){
    const r=(b.chatCreations??[]).find(c=>c.memberId===m.id&&c.generation===m.generation+1);
    if(r?.continuation==='pending'&&r.state==='complete')probes.push({kind:'continuation',memberId:m.id,generation:m.generation});
-   else if(r&&['submitting','uncertain','acknowledged'].includes(r.state))
+   else if(r&&r.reconciliationReason!=='receipt_not_observed'&&['submitting','uncertain','acknowledged'].includes(r.state))
     probes.push({action:'reconcileEmployeeChatCreation',input:{requestId:r.requestId},kind:'creation',state:r.state,memberId:m.id,generation:m.generation});
   }else if(['onboarding_running','onboarding_unknown'].includes(m.enrollmentStatus?.state)){
    probes.push({action:'reconcileEmployeeInitialization',input:{memberId:m.id,generation:m.generation},kind:'onboarding',memberId:m.id,generation:m.generation});
@@ -160,11 +162,11 @@ export function createEnrollmentReceiptPolling({api,getBoard,getProject,isActive
     if(current.kind==='continuation'){await refresh();delay=Math.min(10000,delay+850);return;}
     const r=await api(current.action,current.input);
     if(project!==getProject()||stamp!==cycle)return;
-    changed=current.kind==='creation'?r?.state!==current.state&&typeof r?.state==='string':r?.ready===true;
+    changed=current.kind==='creation'?(r?.state!==current.state&&typeof r?.state==='string')||r?.reconciliationReason==='receipt_not_observed':r?.ready===true;
     if(changed){
      await refresh();
      if(stamp!==cycle)return;
-     onPending?.(current.kind==='creation'&&r.state==='complete'?(r.continuation==='pending'?'creation_continuing':'creation_verified'):r?.state==='not_submitted'?'not_submitted':r?.ready?'onboarded':'pending',current,clock());
+     onPending?.(current.kind==='creation'&&r.state==='complete'?(r.continuation==='pending'?'creation_continuing':'creation_verified'):r?.state==='not_submitted'?'not_submitted':r?.ready?'onboarded':r?.reconciliationReason==='receipt_not_observed'?'receipt_missing':'pending',current,clock());
      delay=2500;
     }else{delay=Math.min(10000,delay+850);onPending?.(visibleState??'pending',current,clock());}
    }catch{delay=Math.min(14000,delay+1800);if(project===getProject()&&stamp===cycle)onPending?.('retrying',current);}

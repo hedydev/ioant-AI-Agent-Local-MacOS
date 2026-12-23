@@ -626,7 +626,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     enroll:createTeamCreationEnrollment({store:chatCreations,members,client:kit.client,enrollment:chatEnrollment,authorizeProject:authorizeCreationProject}),
     start:createTeamSessionCreation({store:chatCreations,members,creator:kit.employeeChatCreator,inspection:kit.client,authorizeScope})};
   }
-  const creationSummary=r=>({requestId:r.request_id,memberId:r.member_id,generation:r.generation,state:r.state,updatedAt:r.updated_at,...(r.verifiedInstant?{verifiedInstant:true,actualModel:r.actualModel}:{} ),...(r.continuation?{continuation:r.continuation,continuationCheckedAt:r.continuationCheckedAt}:{})});
+  const creationSummary=r=>({requestId:r.request_id,memberId:r.member_id,generation:r.generation,state:r.state,updatedAt:r.updated_at,...(r.verifiedInstant?{verifiedInstant:true,actualModel:r.actualModel}:{} ),...(r.continuation?{continuation:r.continuation,continuationCheckedAt:r.continuationCheckedAt}:{}),...(r.reconciliationReason?{reconciliationReason:r.reconciliationReason,reconciliationCheckedAt:r.reconciliationCheckedAt}:{})});
   const advancingEnrollment=new Map();
   const requireCreation=async(p,id)=>{if(!await authorizeCreationProject(p))throw Error('project_not_authorized');if(typeof id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))throw Error('invalid_creation_request');const row=chatCreations.get(p,id);if(!await authorizeCreationScope(p,row))throw Error('creation_scope_not_authorized');return row;};
   function chatRegistryScope(projectKey,memberId,expectedGeneration){
@@ -638,6 +638,30 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
      const scope={projectKey,memberId,generation:expectedGeneration,conversationId:chatId,projectId,accountId:verification.account_id};
      const selected=pilotRoute&&(fixtureSelected(scope)||explicitlySelected(scope))?routeSelection.pin(projectKey,memberId,expectedGeneration):null;
      return {...scope,writerNodeId:selected?.nodeId??nodeDirectory?.defaultNodeForAccount?.(scope.accountId)??null,route:selected?'selected':'default',state:m.state};
+  }
+  // Read at most one registered candidate per node. Scope is the currently
+  // authorized project. Never expose a Chat, account, or job ID in health.
+  const writeSignalCache=new Map();
+  async function observeNodeWriteSignals(projectKey,snapshot){
+   if(!snapshot||typeof nodeDirectory?.writeSignal!=='function')return snapshot;
+   const candidates=new Map();
+   for(const m of members.list(projectKey)){
+    if(!m.session_key||m.state==='retired')continue;
+    let scope;try{scope=chatRegistryScope(projectKey,m.id,m.generation);}catch{continue;}
+    if(scope?.writerNodeId&&!candidates.has(scope.writerNodeId))candidates.set(scope.writerNodeId,scope);
+   }
+   const nodes=await Promise.all((snapshot.nodes??[]).map(async n=>{
+    const s=candidates.get(n.id);if(n.state!=='verified'||!s)return n;
+    const key=JSON.stringify([projectKey,n.id,s.memberId,s.generation,s.conversationId]);
+    let cached=writeSignalCache.get(key);
+    if(!cached||Date.now()-cached.at>=10000){
+     const promise=nodeDirectory.writeSignal(n.id,{accountId:s.accountId,projectId:s.projectId,chatId:s.conversationId}).catch(()=>({writeState:'unverified'}));
+     cached={at:Date.now(),promise};writeSignalCache.set(key,cached);if(writeSignalCache.size>80)writeSignalCache.delete(writeSignalCache.keys().next().value);
+    }
+    const proof=await cached.promise;let fresh;try{fresh=chatRegistryScope(projectKey,s.memberId,s.generation);}catch{return n;}
+    if(JSON.stringify(fresh)!==JSON.stringify(s))return n;
+    return {...n,writeState:proof?.writeState??'unverified'};
+   }));return {...snapshot,nodes};
   }
   let primaryProbe=null,primaryLatest=null;
   function publishPrimary(s){
@@ -930,13 +954,15 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return result;
    },
    async readProviderNodeSignals(projectKey){
-    ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');
+    ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw Error('project_not_authorized');ensure();
     const [snapshot,primary]=await Promise.all([nodeDirectory?.snapshot(),readPrimaryProviderSignal(projectKey)]);
-    ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');
-    const nodes=nodeSelection&&snapshot?nodeSelection.labelSnapshot(snapshot):snapshot??{state:'unconfigured',nodes:[]};
-    return {...nodes,checkedAt:Date.now(),primary};
+    ensure();const observed=await observeNodeWriteSignals(projectKey,snapshot);
+    if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
+    const nodes=nodeSelection&&observed?nodeSelection.labelSnapshot(observed):observed??{state:'unconfigured',nodes:[]};
+    const primaryNode=nodeDirectory?.defaultNodeForAccount?.(policy.employeeChatAccountId),writeState=nodes.nodes?.find(n=>n.id===primaryNode)?.writeState;
+    return {...nodes,checkedAt:Date.now(),primary:{...primary,...(writeState?{writeState}:{})}};
    },
-   async chatdockStatus(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const [status,providerNodes]=await Promise.all([adapters.chatdockStatus?.(projectKey),adapters.providerNodeDirectory?.snapshot()]);ensure();const nodes=providerNodes??{state:'unconfigured',readOnly:true,nodes:[]};const named=await canUseNodeSelection(projectKey)?nodeSelection.labelSnapshot(nodes):nodes;ensure();return {providerNodes:named,checkedAt:Date.now(),primary:publishPrimary(status),diagnostics:teamProviderDiagnosticView(status?.diagnostics),configured:status?.configured===true,reachable:status?.reachable===true,compatible:status?.compatible===true,accountsChecked:status?.accountsChecked===true,ready:status?.ready===true,verifiedCompletion:status?.verifiedCompletion===true,persistentRequestIds:status?.persistentRequestIds===true,instantSelectionSupported:status?.instantSelectionSupported===true};},
+   async chatdockStatus(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const [status,providerNodes]=await Promise.all([adapters.chatdockStatus?.(projectKey),adapters.providerNodeDirectory?.snapshot()]);ensure();const nodes=await observeNodeWriteSignals(projectKey,providerNodes)??{state:'unconfigured',readOnly:true,nodes:[]};const named=await canUseNodeSelection(projectKey)?nodeSelection.labelSnapshot(nodes):nodes;ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw Error('project_not_authorized');const primaryNode=nodeDirectory?.defaultNodeForAccount?.(policy.employeeChatAccountId),writeState=named.nodes?.find(n=>n.id===primaryNode)?.writeState;return {providerNodes:named,checkedAt:Date.now(),primary:{...publishPrimary(status),...(writeState?{writeState}:{})},diagnostics:teamProviderDiagnosticView(status?.diagnostics),configured:status?.configured===true,reachable:status?.reachable===true,compatible:status?.compatible===true,accountsChecked:status?.accountsChecked===true,ready:status?.ready===true,verifiedCompletion:status?.verifiedCompletion===true,persistentRequestIds:status?.persistentRequestIds===true,instantSelectionSupported:status?.instantSelectionSupported===true};},
    async provisionStandaloneChatProject(p){return runStandaloneChatProvision(p);},
    async standaloneChatProjectOptions(p){
     ensure();
@@ -1191,6 +1217,15 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
      enrollment=target.scope;
      const kit=nodeEnrollment(projectKey,enrollment);
      if(!await kit.employeeChatCreator.authorize({project_key:projectKey,account_id:enrollment.accountId,project_id:enrollment.projectId}))throw Error('pinned_enrollment_node_unavailable');
+     // A verified connection is not proof that the profile can write.
+     // Read the existing admission contract before revoking or reserving.
+     const targetRuntime=await target.client.runtime();
+     if(targetRuntime?.capabilities?.sendAdmission===true){
+      const admission=(await target.client.activeJob(enrollment.accountId,scope.conversationId))?.sendAdmission;
+      if(admission?.state==='reconciliation_required')throw Error('pinned_enrollment_node_reconciliation_required');
+      if(admission?.state==='busy')throw Error('pinned_enrollment_node_busy');
+      if(admission?.state!=='eligible')throw Error('pinned_enrollment_node_admission_unverified');
+     }
     }else if((scope.prior||scope.nodeId&&nodeDirectory?.accountMatches?.(scope.nodeId,scope.accountId)!==true)&&useDefaultProvider!==true)
      throw Error('lost_employee_chat_default_provider_confirmation_required');
     const proof=async nodeId=>await nodeDirectory?.verifyMissingCandidate?.(nodeId,{projectId:scope.projectId,chatId:scope.conversationId})===true;
@@ -1236,7 +1271,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
      !creationRecovery||!creationEnrollment||!employeeInitialization)throw Error('employee_initialization_disabled');
     const ops=creationOperations(projectKey,initial);
     const row=initial.state==='complete'?initial:await ops.recover(projectKey,requestId);
-    if(row.state!=='complete')return {phase:row.state==='not_submitted'?'creation_not_submitted':'creation_pending',requestId,state:row.state,ready:false};
+    if(row.state!=='complete')return {phase:row.state==='not_submitted'?'creation_not_submitted':'creation_pending',requestId,state:row.state,ready:false,...(row.reconciliationReason?{reconciliationReason:row.reconciliationReason,reconciliationCheckedAt:row.reconciliationCheckedAt}:{})};
     const m=members.get(projectKey,row.member_id);
     if(m.session_key!==row.conversation_id||m.generation!==row.generation){
      const candidate=await ops.enroll(projectKey,requestId);

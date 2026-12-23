@@ -14,12 +14,22 @@ export function createTeamCreationRecovery({store,client,authorizeScope=async()=
   if(await authorizeScope(projectKey,row)!==true)throw Error('creation_scope_not_authorized');
   if(!['submitting','uncertain','acknowledged'].includes(row.state))return row;
   const scope={accountId:row.account_id,projectId:row.project_id,requestId:row.request_id};
-  const response=await client.jobByRequest(scope.accountId,scope.requestId);
+  let response;
+  try{response=await client.jobByRequest(scope.accountId,scope.requestId);}
+  catch(error){
+   if(error?.message!=='chatdock_http_404')throw error;
+   if(await authorizeScope(projectKey,row)!==true)throw Error('creation_scope_not_authorized');
+   const live=store.get(projectKey,requestId);
+   if(live.state!==row.state||live.job_id!==row.job_id)throw Error('stale_creation');
+   return store.observeReceipt(projectKey,requestId,{expectedState:row.state,reason:'receipt_not_observed'});
+  }
+  const exact=response?.job?.accountId===scope.accountId&&response?.job?.projectId===scope.projectId&&response?.job?.requestId===scope.requestId&&(!row.job_id||response?.job?.id===row.job_id);
+  if(exact&&row.reconciliationReason&&await authorizeScope(projectKey,row)===true)store.observeReceipt(projectKey,requestId,{expectedState:row.state,reason:null});
   const evidence=inspectProviderCreation(response,scope),model=response?.job?.model;
   if(!evidence.completed){
    if(['submitting','uncertain'].includes(row.state)&&verifiedCreationNotSubmitted(response,row)&&await authorizeScope(projectKey,row)===true)
     return store.transition(projectKey,row.request_id,{expectedState:row.state,state:'not_submitted',jobId:response.job.id,verified:true});
-   return row;
+   return store.get(projectKey,requestId);
   }
   if(row.job_id&&row.job_id!==evidence.jobId)throw Error('creation_job_conflict');
   if(model!==undefined&&(model.requestedMode!=='instant'||model.selectedMode!=='instant'||model.verified!==true))return row;

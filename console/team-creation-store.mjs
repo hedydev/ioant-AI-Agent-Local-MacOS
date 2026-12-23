@@ -9,10 +9,12 @@ export function openTeamCreationStore(file){
  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS team_chat_creation_retry_id ON team_chat_creation_retry_history(request_id)');
  db.exec('CREATE TABLE IF NOT EXISTS team_chat_creation_instant_receipts(request_id TEXT PRIMARY KEY,actual_model TEXT)');
  db.exec('CREATE TABLE IF NOT EXISTS team_chat_enrollment_continuations(request_id TEXT PRIMARY KEY, finished INTEGER NOT NULL DEFAULT 0, checked_at INTEGER NOT NULL DEFAULT 0)');
+ db.exec('CREATE TABLE IF NOT EXISTS team_chat_creation_observations(request_id TEXT PRIMARY KEY, reason TEXT NOT NULL, checked_at INTEGER NOT NULL)');
  const instantReceipt=id=>db.prepare('SELECT actual_model FROM team_chat_creation_instant_receipts WHERE request_id=?').get(id);
  const addModel=(row)=>{
   const x=instantReceipt(row.request_id),c=db.prepare('SELECT finished,checked_at FROM team_chat_enrollment_continuations WHERE request_id=?').get(row.request_id);
-  return {...row,...(x?{verifiedInstant:true,actualModel:x.actual_model}:{}),...(c?{continuation:c.finished?'done':'pending',continuationCheckedAt:c.checked_at||null}:{})};
+  const o=['submitting','uncertain','acknowledged'].includes(row.state)?db.prepare('SELECT reason,checked_at FROM team_chat_creation_observations WHERE request_id=?').get(row.request_id):null;
+  return {...row,...(x?{verifiedInstant:true,actualModel:x.actual_model}:{}),...(c?{continuation:c.finished?'done':'pending',continuationCheckedAt:c.checked_at||null}:{}),...(o?{reconciliationReason:o.reason,reconciliationCheckedAt:o.checked_at}:{})};
  };
  const valid=v=>typeof v==='string'&&v.trim().length>0&&v.length<=256;
  const get=(p,id)=>{const row=db.prepare('SELECT * FROM team_chat_creations WHERE project_key=? AND request_id=?').get(p,id);if(!row)throw Error('creation_not_found');return addModel(row);};
@@ -32,11 +34,28 @@ export function openTeamCreationStore(file){
    });
   },
   get,
+  // Missing receipt lookup is not proof of no submission; never archive or
+  // reuse its original request. Keep a small, durable diagnostic observation.
+  observeReceipt(projectKey,id,{expectedState,reason}){
+   if(reason!==null&&reason!=='receipt_not_observed')throw Error('invalid_creation_observation');
+   return tx(()=>{
+    const row=get(projectKey,id);
+    if(row.state!==expectedState||!['submitting','uncertain','acknowledged'].includes(row.state))throw Error('stale_creation');
+    if(reason===null)db.prepare('DELETE FROM team_chat_creation_observations WHERE request_id=?').run(id);
+    else{
+     const stamp=Date.now();
+     db.prepare('INSERT INTO team_chat_creation_observations VALUES (?,?,?) ON CONFLICT(request_id) DO UPDATE SET reason=excluded.reason,checked_at=excluded.checked_at').run(id,reason,stamp);
+     if(row.state==='submitting')db.prepare("UPDATE team_chat_creations SET state='uncertain',updated_at=? WHERE project_key=? AND request_id=?").run(stamp,projectKey,id);
+    }
+    return get(projectKey,id);
+   });
+  },
   archiveUnsubmitted(p,id){
    return tx(()=>{
     const r=get(p,id);if(r.state!=='not_submitted'||r.conversation_id)throw Error('creation_retry_not_eligible');
     db.prepare('INSERT INTO team_chat_creation_retry_history SELECT * FROM team_chat_creations WHERE project_key=? AND request_id=?').run(p,id);
     db.prepare('DELETE FROM team_chat_creations WHERE project_key=? AND request_id=?').run(p,id);
+    db.prepare('DELETE FROM team_chat_creation_observations WHERE request_id=?').run(id);
     return r;
    });
   },
@@ -52,6 +71,7 @@ export function openTeamCreationStore(file){
     if(['acknowledged','complete'].includes(state)&&!valid(nextJob))throw Error('creation_job_required');
     if(state==='complete'?!valid(conversationId):conversationId!==undefined)throw Error('creation_conversation_invalid');
     db.prepare('UPDATE team_chat_creations SET state=?,job_id=?,conversation_id=?,updated_at=? WHERE project_key=? AND request_id=?').run(state,nextJob,state==='complete'?conversationId:null,Date.now(),projectKey,id);
+    if(['complete','not_submitted','cancelled'].includes(state))db.prepare('DELETE FROM team_chat_creation_observations WHERE request_id=?').run(id);
     if(state==='complete'&&model?.verified===true&&model.requestedMode==='instant'&&model.selectedMode==='instant')
      db.prepare('INSERT OR IGNORE INTO team_chat_creation_instant_receipts VALUES (?,?)').run(id,/^[a-z0-9_.-]{1,70}$/i.test(model.actualModelSlug??'')?model.actualModelSlug:null);
     return get(projectKey,id);
@@ -60,7 +80,7 @@ export function openTeamCreationStore(file){
   list(projectKey){return db.prepare("SELECT * FROM team_chat_creations WHERE project_key=? AND state!='cancelled' ORDER BY updated_at,request_id").all(projectKey).map(addModel);},
   pending(projectKey){return db.prepare("SELECT * FROM team_chat_creations WHERE project_key=? AND state IN ('reserved','submitting','uncertain','acknowledged') ORDER BY updated_at,request_id").all(projectKey);},
   nextEnrollmentContinuation(){
-   const row=db.prepare("SELECT c.* FROM team_chat_enrollment_continuations k JOIN team_chat_creations c ON c.request_id=k.request_id WHERE k.finished=0 AND c.state IN ('reserved','submitting','uncertain','acknowledged','complete') ORDER BY k.checked_at,c.updated_at,c.request_id LIMIT 1").get();
+   const row=db.prepare("SELECT c.* FROM team_chat_enrollment_continuations k JOIN team_chat_creations c ON c.request_id=k.request_id LEFT JOIN team_chat_creation_observations o ON o.request_id=c.request_id WHERE k.finished=0 AND c.state IN ('reserved','submitting','uncertain','acknowledged','complete') AND (o.reason IS NULL OR o.checked_at<?) ORDER BY k.checked_at,c.updated_at,c.request_id LIMIT 1").get(Date.now()-30000);
    if(!row)return null;
    db.prepare('UPDATE team_chat_enrollment_continuations SET checked_at=? WHERE request_id=?').run(Date.now(),row.request_id);
    return addModel(row);

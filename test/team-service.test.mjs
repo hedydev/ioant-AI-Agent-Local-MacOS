@@ -186,8 +186,9 @@ test('replacement create, restart recovery and strict onboarding use only persis
  const root=realpathSync(mkdtempSync(join(tmpdir(),'team-selected-lost-chat-'))),p='ai-team-lab',projectId='g-p-'+'b'.repeat(32);
  const primary='11111111-2222-3333-4444-777777777777',accountId='11111111-2222-3333-4444-999999999999',old='11111111-2222-3333-4444-555555555555',fresh='11111111-2222-3333-4444-666666666666';
  const scope={nodeId:'i7',accountId,profileId:accountId,projectId};
- const fail=async()=>{throw Error('primary_must_not_be_used');};let creation,ack,ackText,resultReady=false,offline=false,service;
- const client={runtime:async()=>({protocolVersion:13,providerApiVersion:'1.1',ready:true,capabilities:{createConversation:true,modelModeSelection:true,modelModes:['instant'],verifiedCompletion:true,persistentRequestIds:true,jobReconciliation:true}}),
+ const fail=async()=>{throw Error('primary_must_not_be_used');};let creation,ack,ackText,resultReady=false,offline=false,admission='eligible',service;
+ const client={runtime:async()=>({protocolVersion:13,providerApiVersion:'1.1',ready:true,capabilities:{createConversation:true,modelModeSelection:true,modelModes:['instant'],verifiedCompletion:true,persistentRequestIds:true,jobReconciliation:true,sendAdmission:true}}),
+  activeJob:async(a,id)=>{assert.equal(a,accountId);assert.equal(id,old);return {sendAdmission:{state:admission}};},
   accounts:async()=>({accounts:[{id:accountId,profileId:accountId,authorized:true,state:'ready'}]}),
   projects:async(a)=>{assert.equal(a,accountId);return {projects:[{id:projectId}]};},
   projectConversations:async(a,pid)=>{assert.equal(a,accountId);assert.equal(pid,projectId);return {projectId,cursor:null,conversations:[{id:fresh,projectId}]};},
@@ -212,6 +213,8 @@ test('replacement create, restart recovery and strict onboarding use only persis
   const args={memberId,expectedGeneration:1,confirm:true};
   await assert.rejects(service.prepareLostEmployeeChatReplacement(p,args),/choose_provider_required/);
   await assert.rejects(service.prepareLostEmployeeChatReplacement(p,{...args,replacementNodeId:'offline'}),/pinned_enrollment_node_unavailable/);
+  admission='reconciliation_required';await assert.rejects(service.prepareLostEmployeeChatReplacement(p,{...args,replacementNodeId:'i7'}),/pinned_enrollment_node_reconciliation_required/);
+  assert.equal(service.stores.members.get(p,memberId).session_key,old);assert.equal(creation,undefined);admission='eligible';
   const pending=await service.prepareLostEmployeeChatReplacement(p,{...args,replacementNodeId:'i7'});assert.equal(pending.nodeId,'i7');assert.equal(creation,undefined);
   assert.deepEqual(await service.browserBindingDisplayRows(),[]);
   const started=await service.createEmployeeChat(p,{memberId,expectedGeneration:2});assert.equal(started.requestId,creation);assert.notEqual(started.state,'complete');

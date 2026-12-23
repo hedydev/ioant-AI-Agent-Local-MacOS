@@ -278,11 +278,11 @@ function setEnrollmentFeedback(p,m,value){
  for(const el of document.querySelectorAll('[data-enrollment-feedback]'))if(el.dataset.enrollmentFeedback===key)paintAsyncFeedback(el,value);
  for(const button of document.querySelectorAll('[data-enrollment-submit]'))if(button.dataset.enrollmentSubmit===key){
   button.disabled=enrollmentFeedbackLocked(value.state)||button.dataset.enrollmentChoiceReady==='false';
-  if(button.dataset.enrollmentCheck==='true'&&value.state==='paused')button.textContent='核对原回执';
+  if(button.dataset.enrollmentCheck==='true'&&['paused','receipt_missing'].includes(value.state))button.textContent='核对原回执';
   if(button.dataset.enrollmentCheck==='true'&&value.state==='creation_verified')button.textContent='继续入职';
  }
 }
-const feedbackOutcome=r=>r.ready?'onboarded':r.phase==='creation_not_submitted'?'not_submitted':r.phase==='creation_pending'?'pending':'checking';
+const feedbackOutcome=r=>r.ready?'onboarded':r.phase==='creation_not_submitted'?'not_submitted':r.reconciliationReason==='receipt_not_observed'?'receipt_missing':r.phase==='creation_pending'?'pending':'checking';
 
 function liveBindingNode(m,kind){
  const el=node(kind==='detail'?'p':'span',employeeBindingStatus('checking')[kind==='detail'?'detail':'label'],kind==='detail'?'employee-binding-health-note':'pill');
@@ -384,7 +384,7 @@ const title=node('p','正在核验会话名称…','employee-binding-health-note
      try{
       await api('prepareLostEmployeeChatReplacement',{memberId:m.id,expectedGeneration:m.generation,confirm:true,useDefaultProvider:useDefault.checked,...(nodeOptions?.configurable?{replacementNodeId:nodePicker.value}:{})});
       if(current()){await refresh();if(boardProject===projectKey&&$('#employeeDetail').open)renderEmployeeDetail(board,m.id);}
-     }catch(e){if(current()){setEnrollmentFeedback(projectKey,m,{state:'error',title:'没有解除旧绑定',detail:'请核对节点、员工状态与原会话后重试。'});if(e.message==='lost_employee_chat_default_provider_confirmation_required')providerChoice.hidden=false;message.textContent=({lost_employee_chat_default_provider_confirmation_required:'原节点不是当前项目配置的入职连接。只有明确允许使用项目默认入职连接，才能继续。',lost_employee_chat_not_confirmed:'旧会话仍在，或 Provider 现在无法确认失联。没有解除绑定。',employee_chat_replacement_requires_idle:'员工仍有进行中或待核对的工作。请先处理原任务，不会解除绑定。'}[e.message]??'没有解除绑定，请刷新后重试。');}}
+     }catch(e){if(current()){setEnrollmentFeedback(projectKey,m,{state:'error',title:'没有解除旧绑定',detail:'请核对节点、员工状态与原会话后重试。'});if(e.message==='lost_employee_chat_default_provider_confirmation_required')providerChoice.hidden=false;message.textContent=({lost_employee_chat_default_provider_confirmation_required:'原节点不是当前项目配置的入职连接。只有明确允许使用项目默认入职连接，才能继续。',lost_employee_chat_not_confirmed:'旧会话仍在，或 Provider 现在无法确认失联。没有解除绑定。',employee_chat_replacement_requires_idle:'员工仍有进行中或待核对的工作。请先处理原任务，不会解除绑定。',pinned_enrollment_node_reconciliation_required:'所选 Provider 正在保护未确认的请求，暂不能创建会话。未解除旧绑定，请先核对原任务。',pinned_enrollment_node_busy:'所选 Provider 忙碌，未解除旧绑定，请稍后核对。',pinned_enrollment_node_admission_unverified:'所选 Provider 写入能力未核验，未解除旧绑定。'}[e.message]??'没有解除绑定，请刷新后重试。');}}
      finally{confirm.disabled=cancel.disabled=false;}
     };
    }
@@ -442,7 +442,7 @@ const title=node('p','正在核验会话名称…','employee-binding-health-note
   const action=employeeEnrollmentAction(board,m);
   if(action?.label&&(m.state==='replacement_pending'||action.retry)){
    const target=board?.replacementEnrollmentNodes?.[m.id],where=target?'在所选节点「'+target+'」':'在项目配置的入职 Provider';
-   const paused=enrollmentFeedbackByProject.get(enrollmentKey(projectKey,m))?.state==='paused'&&action.requestId&&!action.retry;
+   const paused=['paused','receipt_missing'].includes(enrollmentFeedbackByProject.get(enrollmentKey(projectKey,m))?.state??enrollmentInitialFeedback(board,m)?.state)&&action.requestId&&!action.retry;
    const create=node('button',paused?'核对原回执':action.label),result=node('p','保留原员工和历史。新会话将'+where+'创建并入职。');
    create.type='button';create.dataset.enrollmentSubmit=enrollmentKey(projectKey,m);create.dataset.enrollmentCheck=String(!!action.requestId&&!action.retry);
    create.disabled=enrollmentFeedbackLocked((enrollmentFeedbackByProject.get(enrollmentKey(projectKey,m))??enrollmentInitialFeedback(board,m))?.state);
@@ -474,7 +474,7 @@ const title=node('p','正在核验会话名称…','employee-binding-health-note
      }
      const next=await advanceProjectEmployeeEnrollment({api,member:m,action,stillCurrent:current,replacementNodeId:chosenNode?.id});
      setEnrollmentFeedback(projectKey,m,{state:feedbackOutcome(next),checkedAt:Date.now()});
-     if(current()){result.textContent=next.ready?'已重新入职。':next.phase==='creation_not_submitted'?'Instant 模式未能核验，没有提交。请选择可用节点后重试。':'正在等待原请求回执。不要重复创建。';await refresh();if(boardProject===projectKey&&$('#employeeDetail').open)renderEmployeeDetail(board,m.id);}
+     if(current()){result.textContent=next.ready?'已重新入职。':next.phase==='creation_not_submitted'?'Instant 模式未能核验，没有提交。请选择可用节点后重试。':next.reconciliationReason==='receipt_not_observed'?'暂未找到原创建回执，不能确认未提交；不要重新创建。':'正在等待原请求回执。不要重复创建。';await refresh();if(boardProject===projectKey&&$('#employeeDetail').open)renderEmployeeDetail(board,m.id);}
     }catch(e){if(current())setEnrollmentFeedback(projectKey,m,{state:'error'});}
     finally{
      create.disabled=enrollmentFeedbackLocked(enrollmentFeedbackByProject.get(enrollmentKey(projectKey,m))?.state)||action.retry&&nodeOptions?.configurable&&!chosenNode;

@@ -25,3 +25,12 @@ test('paused enrollment can only read the original creation or acknowledgment',a
  assert.deepEqual(calls,[{action:'reconcileEmployeeChatCreation',input:{requestId:'original'}},
   {action:'reconcileEmployeeInitialization',input:{memberId:'qa',generation:3}}]);
 });
+
+test('missing original receipt renders read-only checking and no automatic UI retry',async()=>{
+ const {enrollmentInitialFeedback,employeeEnrollmentAction,enrollmentReceiptProbes,checkEmployeeEnrollmentReceipt}=await import('../console/web/team-enrollment-status-ui.js');
+ const m={id:'employee',generation:2,state:'replacement_pending'},row={memberId:m.id,generation:3,state:'uncertain',requestId:'original',reconciliationReason:'receipt_not_observed',reconciliationCheckedAt:123};
+ const board={members:[m],chatCreations:[row],employeeEnrollmentAvailable:true,projectChatBinding:{providerProjectId:'fixture'}};
+ assert.deepEqual(enrollmentInitialFeedback(board,m),{state:'receipt_missing',checkedAt:123});
+ const action=employeeEnrollmentAction(board,m);assert.deepEqual(action,{label:'核对原回执',requestId:'original'});assert.deepEqual(enrollmentReceiptProbes(board),[]);
+ const calls=[];assert.deepEqual(await checkEmployeeEnrollmentReceipt({member:m,action,api:async(...args)=>{calls.push(args);return row;}}),{state:'receipt_missing'});assert.deepEqual(calls,[['reconcileEmployeeChatCreation',{requestId:'original'}]]);
+});

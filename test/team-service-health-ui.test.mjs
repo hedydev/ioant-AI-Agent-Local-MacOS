@@ -12,3 +12,8 @@ test('an authenticated historical ACK does not claim the currently unavailable C
  const view=employeeBindingStatus('onboarded_unverified');
  assert.match(view.label,/已入职/);assert.match(view.label,/暂无法核验/);assert.match(view.detail,/暂不能发送/);
 });
+
+test('connected node with explicit write reconciliation requirement is danger and office shares it',()=>{
+ const rows=providerHealthRows({checkedAt:1,primary:{state:'verified',writeState:'reconciliation_required'},nodes:[{id:'m1',label:'M1',state:'verified',writeState:'reconciliation_required'},{id:'i7',label:'i7',state:'verified',writeState:'eligible'}]});
+ assert.equal(rows.find(r=>r.id==='m1').status,'写入待核对');assert.equal(rows.find(r=>r.id==='m1').tone,'danger');assert.equal(rows.find(r=>r.id==='default-provider').tone,'danger');assert.equal(rows.find(r=>r.id==='i7').tone,'success');
+});

@@ -43,3 +43,19 @@ test('model pre-submit failure is retryable only with exact negative proof, then
   assert.throws(()=>store.archiveUnsubmitted(ids.projectKey,r.request_id),/creation_not_found/);
  }finally{store.close();}
 });
+
+test('404 receipt is durable uncertainty, not retry authorization; later exact job still reconciles',async()=>{
+ const {mkdtempSync,rmSync}=await import('node:fs'),{join}=await import('node:path'),{tmpdir}=await import('node:os');const root=mkdtempSync(join(tmpdir(),'creation-missing-receipt-')),file=join(root,'ledger.sqlite');
+ let store=openTeamCreationStore(file);const ids={projectKey:'p',memberId:'m',generation:3,accountId:'a',projectId:'project',payloadDigest:'b'.repeat(64),continueEnrollment:true};
+ try{
+  const r=store.reserve(ids);store.transition('p',r.request_id,{expectedState:'reserved',state:'submitting',verified:true});
+  const missing=createTeamCreationRecovery({store,client:{jobByRequest:async()=>{throw Error('chatdock_http_404')}}});
+  const observed=await missing('p',r.request_id);assert.equal(observed.state,'uncertain');assert.equal(observed.reconciliationReason,'receipt_not_observed');assert.ok(observed.reconciliationCheckedAt>0);
+  assert.throws(()=>store.archiveUnsubmitted('p',r.request_id),/not_eligible/);assert.equal(store.reserve(ids).request_id,r.request_id);assert.equal(store.nextEnrollmentContinuation(),null);
+  store.close();store=openTeamCreationStore(file);assert.equal(store.get('p',r.request_id).reconciliationReason,'receipt_not_observed');
+  const wrong=createTeamCreationRecovery({store,client:{jobByRequest:async()=>({job:{requestId:'other'}})}});assert.equal((await wrong('p',r.request_id)).reconciliationReason,'receipt_not_observed');
+  const pending=createTeamCreationRecovery({store,client:{jobByRequest:async()=>({job:{accountId:'a',requestId:r.request_id,projectId:'project',id:'j',status:'submitting'}})}});
+  assert.equal((await pending('p',r.request_id)).reconciliationReason,undefined);assert.equal(store.get('p',r.request_id).state,'uncertain');
+  assert.equal(store.nextEnrollmentContinuation().request_id,r.request_id);
+ }finally{store.close();rmSync(root,{recursive:true,force:true});}
+});
