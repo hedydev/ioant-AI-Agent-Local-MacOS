@@ -543,3 +543,12 @@ summary.team-module-title>.team-module-icon{margin-inline:.3rem .35rem}
 .role-method>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .role-skill-row>div{min-width:0}
 @media(max-width:520px){.role-method>summary span{display:block;padding-left:1.2em;margin-top:2px}}
+
+.employee-succession[open] {padding:0 12px 12px}
+.employee-succession[open] > summary {margin-inline:-12px}
+.employee-succession[open] > :is(label,small,p,.succession-record) {display:grid;gap:5px;margin:10px 0;overflow-wrap:anywhere;line-height:1.55}
+.employee-succession :is(select,textarea) {box-sizing:border-box;width:100%;min-width:0;font:inherit;padding:8px}
+.employee-succession textarea {resize:vertical}
+.employee-succession .succession-record {padding-inline-start:10px;border-inline-start:3px solid currentColor}
+.employee-succession button {min-height:40px}
+.employee-succession p:empty {display:none}

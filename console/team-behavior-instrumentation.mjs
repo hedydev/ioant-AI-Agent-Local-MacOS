@@ -21,7 +21,7 @@ export function createEmployeeBehaviorObserver(recordBehavior){
 
 export function withOperatorBehavior(service,executeAction){
  const observed={stageFinalizedTaskPlan:'plan.tasks.stage',releaseFinalizedTaskPlan:'plan.tasks.release',postPlanRoom:'plan.room.post',submitProductRequest:'leader.request.submit',decideProductRequest:'leader.review',decideStaffing:'staffing.decision',
-  createEmployeeChat:'session.create',advanceEmployeeChatEnrollment:'onboarding.start',initializeEmployeeChat:'onboarding.start',
+  startLeadSuccession:'session.replace',createEmployeeChat:'session.create',advanceEmployeeChatEnrollment:'onboarding.start',initializeEmployeeChat:'onboarding.start',
   reconcileEmployeeInitialization:'onboarding.reconcile',bindMember:'session.bind',prepareEmployeeChatReplacement:'session.replace',
   retireMember:'employee.retire'};
  return async function execute(principal,request){
@@ -30,7 +30,7 @@ export function withOperatorBehavior(service,executeAction){
   if(action&&typeof service.recordOperatorBehavior==='function'){
    const target=request.memberId??request.id??request.requestId??null;
    const phase=output?.phase??output?.state;
-   const outcome=phase==='uncertain'||phase==='reconciliation_required'?'uncertain':
+   const outcome=key==='startLeadSuccession'?'pending':phase==='uncertain'||phase==='reconciliation_required'?'uncertain':
     ['creation_pending','reserved','submitting','acknowledged'].includes(phase)?'pending':'completed';
    service.recordOperatorBehavior(request.projectKey,{actorKind:'operator',actorId:'operator',action,outcome,source:'console',
     targetId:typeof target==='string'&&/^[a-zA-Z0-9_.:-]{1,128}$/.test(target)?target:null});

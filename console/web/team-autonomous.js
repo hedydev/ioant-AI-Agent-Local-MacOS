@@ -1,3 +1,4 @@
+import {renderSuccession} from './team-succession.js';
 import {bindOfficeStereo} from './team-office-stereo-ui.js';
 import {employeeBindingStatus,paintEmployeeBindingHealth} from './team-employee-binding-health-ui.js';
 import {bindServiceHealth,bindServiceHealthDialog} from './team-service-health-ui.js';
@@ -1317,6 +1318,15 @@ function renderEmployeeDetail(b,id){
  const work=node('details',undefined,'employee-detail-extra');work.append(node('summary','能力与技能'+(info?' · '+info.methods.length+' 项内置方法':'')));
  if(profile?.responsibilities&&(!info||info.customized))work.append(node('p','项目职责　'+profile.responsibilities,'employee-role-copy'));
  roleSkillsUI.render(work,m.role,roleLabel,m);body.append(work);
+ const project=boardProject;
+ const current=()=>dialog.open&&dialog.dataset.memberId===id&&boardProject===project&&$('#project').value===project&&body.contains(work);
+ const reload=async()=>{await refresh();if(current())renderEmployeeDetail(board,id);};
+ renderSuccession({node,body,b,m,confirm:confirmTeamAction,current,refresh:()=>run(reload),
+  submit:(input,status)=>run(async()=>{
+   if(!current())return;
+   try{await api('startLeadSuccession',input);await reload();}
+   catch(e){status.textContent='交接未确认，请刷新检查员工、任务版本和权限。';throw e;}
+  })});
  const persona=node('details',undefined,'employee-detail-extra');showEmployeePersona({body:persona,member:m,board:b,node});
  if(persona.childElementCount){persona.prepend(node('summary','机器人档案'));body.append(persona);}
  if(m.enrollmentStatus?.open&&!enrollmentInitialFeedback(b,m)){
