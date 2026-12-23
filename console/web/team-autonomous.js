@@ -723,9 +723,10 @@ const officeStereo=bindOfficeStereo({dialog:$('#officeStereoDialog'),trigger:$('
   openMember:id=>{
    if(view()!=='office'||boardProject!==$('#project').value||!board?.members.some(m=>m.id===id))return;
    if($('#officeDirectoryDialog').open)$('#officeDirectoryDialog').close();
-   officeWorkspace.openChat();
+   const openingOfficeChat=!officeWorkspace.isChatOpen();officeWorkspace.openChat();
    if(chatSending&&chatMember!==id){$('#workChatStatus').textContent='正在处理上一位员工的消息，请等待回执后切换。';return;}
    chooseWorkMember(id);
+   if(openingOfficeChat)requestAnimationFrame(()=>{const pin=chatViewportPins.get(workScroll);if(pin)pin.pinned=true;pinVisibleChat(workScroll);});
   }});
  serviceHealth?.subscribe(rows=>{officeStatus=officeHealthRows(rows);officeMode.refresh();});
  const officeApproval=$('#officeApprovalDialog');
@@ -901,7 +902,17 @@ function renderLeader(b){
 }
 let chatMember=null,chatTimer,chatCycle=0,chatSending=false,chatSignature='',chatRosterSignature='',pendingDraft=null;
 const chatLayout=$('[data-panel="work-chat"]');
-const setMobileChatThread=show=>{chatLayout.dataset.thread=String(show);};
+const chatViewportPins=new WeakMap();
+function pinVisibleChat(scroller){
+ if(!scroller)return;const state=chatViewportPins.get(scroller);if(!state)return;
+ if(scroller.clientHeight>0&&state.pinned)scroller.scrollTop=scroller.scrollHeight;
+}
+function trackChatViewport(scroller){
+ const state={height:scroller.clientHeight,pinned:true};chatViewportPins.set(scroller,state);
+ scroller.addEventListener('scroll',()=>{if(scroller.clientHeight>0&&scroller.clientHeight===state.height)state.pinned=scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight<64;},{passive:true});
+ if(window.ResizeObserver){new ResizeObserver(()=>{const h=scroller.clientHeight;if(!h||h===state.height)return;state.height=h;pinVisibleChat(scroller);}).observe(scroller);}
+}
+const setMobileChatThread=show=>{const opening=show&&chatLayout.dataset.thread!=='true';chatLayout.dataset.thread=String(show);if(opening)requestAnimationFrame(()=>{const active=$('#workDirectThread:not([hidden]) #workChatScroll')||$('#planRoomThread:not([hidden]) .im-scroll');if(active){const pin=chatViewportPins.get(active);if(pin)pin.pinned=true;active.scrollTop=active.scrollHeight;}});};
 const chatSearch=$('#workChatSearch');
 function filterWorkContacts(){
  const query=chatSearch.value.trim().toLocaleLowerCase();
@@ -979,6 +990,7 @@ function populateApprovals(b){
 }
 $('#closeApproval').onclick=()=>$('#approvalDetails').close();
 const workMessages=$('#workChatMessages'),workScroll=$('#workChatScroll');
+trackChatViewport(workScroll);const planScroll=$('#planRoomThread .im-scroll');if(planScroll)trackChatViewport(planScroll);
 const planRoomUI=createPlanRoomView({api,active:()=>workChatVisible()&&!!boardProject&&boardProject===picker.value,
  getBoard:()=>board,directEnabled:chatLayoutAvailable,roleLabel:memberRole,avatar:employeeAvatar});
 const localChatDrafts=new Map(), ownerSendIntents=new Map();
@@ -1153,7 +1165,7 @@ function refreshFormalChat(read=true){
  const enabled=isLead&&board.ownerLeadProposalEnabled===true&&selected.state!=='unbound';
  const availability=employeeAvailability(board,selected);
  const inProgress=directState?.rows?.some(row=>['queued','sending','uncertain'].includes(row.state)),live=memberLiveBinding(direct);
- if(direct&&!live&&read&&!bindingHealthReads.has(boardProject))void updateEmployeeBindingHealth(board);
+ if(direct&&!live&&workChatVisible()&&!bindingHealthReads.has(boardProject))void updateEmployeeBindingHealth(board);
  const canCompose=Boolean(direct)&&live?.state==='verified'&&!!directState&&!directState.error&&!chatSending&&!availability.busy&&!inProgress||!direct&&enabled;
  // Keep the composer and draft visible for any chosen employee, even when
  // readiness blocks dispatch. The disabled send control explains the state.
@@ -1167,7 +1179,7 @@ function refreshFormalChat(read=true){
  const next=JSON.stringify([board.employeeScreenshotReceipts,board.employeeScreenshotReviews,board.screenshotEvidenceRegistrationEnabled&&[board.tasks,board.recentMessages],selected?.id,enabled,directState,board.productRequests,board.ownerLeadPending,board.productReports,board.staffingRequests,board.leadPlanDrafts]);
  if(chatSignature!==next){
   chatSignature=next;cards.replaceChildren();
-  const scroll=workScroll.scrollTop,follow=!workMessages.childElementCount||workScroll.scrollHeight-workScroll.clientHeight-scroll<55;
+  const scroll=workScroll.scrollTop,follow=!workMessages.childElementCount||chatViewportPins.get(workScroll)?.pinned===true||workScroll.scrollHeight-workScroll.clientHeight-scroll<55;
  const conversation=direct&&isLead?node('div'):workMessages;
   if(isLead)renderFormalConversation(conversation,board,selected,{node,renderBody:renderWorkChatMessageBody,avatar:employeeAvatar,onApproval:(row,kind)=>{
    const card=approvalCard(row,kind,board,{entry:'工作聊天 · Leader'});
@@ -1564,12 +1576,18 @@ function reflectPreview(){
 function syncChatViewport(){
  const body=document.body,v=window.visualViewport;
  if(!['work-chat','office'].includes(body.dataset.consoleView)||!v||v.scale!==1||!Number.isFinite(v.height)||v.height<=0){
-  body.style.removeProperty('--team-visible-height');delete body.dataset.chatKeyboard;return;
+  body.style.removeProperty('--team-visible-height');body.style.removeProperty('--team-visible-top');delete body.dataset.chatKeyboard;return;
  }
  body.style.setProperty('--team-visible-height',Math.floor(v.height)+'px');
- body.dataset.chatKeyboard=String(window.innerHeight-v.height>100&&Boolean(document.activeElement?.matches('#workChatDraft,#planRoomDraft')));
+ body.style.setProperty('--team-visible-top',Math.max(0,Math.round(v.offsetTop||0))+'px');
+ // iOS WKWebView can change both innerHeight and visualViewport height, so
+ // their difference alone fails to detect an open keyboard. Focus is the
+ // reliable signal for the narrow chat shell; the visible viewport sizes it.
+ body.dataset.chatKeyboard=String(matchMedia('(max-width:700px)').matches&&Boolean(document.activeElement?.matches('#workChatDraft,#planRoomDraft')));
 }
 window.visualViewport?.addEventListener('resize',syncChatViewport);
+window.visualViewport?.addEventListener('scroll',syncChatViewport,{passive:true});
+window.addEventListener('resize',syncChatViewport);
 document.addEventListener('focusin',syncChatViewport);
 document.addEventListener('focusout',()=>requestAnimationFrame(syncChatViewport));
 function showView(){

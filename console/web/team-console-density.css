@@ -591,3 +591,13 @@ summary.team-module-title>.team-module-icon{margin-inline:.3rem .35rem}
 .employee-succession .succession-record {padding-inline-start:10px;border-inline-start:3px solid currentColor}
 .employee-succession button {min-height:40px}
 .employee-succession p:empty {display:none}
+
+/* Keep WKWebView's visual viewport anchored while the software keyboard pans
+   the layout viewport. The chat timeline, not the root, owns scrolling. */
+@media(max-width:700px){
+ .autonomous[data-console-view=work-chat][data-chat-keyboard=true],.autonomous[data-console-view=office][data-chat-keyboard=true]{position:fixed;top:var(--team-visible-top,0px);left:0;right:0;height:var(--team-visible-height,100dvh);max-height:var(--team-visible-height,100dvh);overflow:hidden}
+ .autonomous[data-console-view=work-chat][data-chat-keyboard=true] .workspace>header,.autonomous[data-console-view=work-chat][data-chat-keyboard=true] .service-health-strip{display:none}
+ .autonomous[data-console-view=work-chat][data-chat-keyboard=true] .workspace>main{padding-top:calc(5px + var(--team-safe-top));padding-bottom:5px}
+ .autonomous[data-console-view=work-chat][data-chat-keyboard=true] .im-composer textarea{max-height:4rem;min-height:2.5rem}
+ .autonomous[data-console-view=work-chat] .im-scroll,.office-chat-drawer .im-scroll{overflow-anchor:none}
+}
