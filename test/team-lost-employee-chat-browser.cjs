@@ -42,7 +42,7 @@ const server=http.createServer(async(req,res)=>{
    const close=detail.getByRole('button',{name:'关闭员工详情'});await close.waitFor();
    const header=await detail.locator('.employee-detail-header').boundingBox(),button=await close.boundingBox();
    assert.ok(button.x>header.x+header.width/2);
-   const config=detail.getByText('岗位职责与技能',{exact:true});await config.waitFor();assert.equal(await config.locator('..').getAttribute('open'),null);
+   const config=detail.locator('summary').filter({hasText:/^能力与技能(?: · \d+ 项内置方法)?$/});await config.waitFor();assert.equal(await config.locator('..').getAttribute('open'),null);
    await detail.getByRole('button',{name:'切换节点',exact:true}).waitFor();
    await detail.getByText('会话失联',{exact:true}).waitFor();
    assert.equal(await detail.getByRole('button',{name:'切换节点',exact:true}).isDisabled(),true);
