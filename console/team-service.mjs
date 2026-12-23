@@ -1,3 +1,4 @@
+import {openTeamSecretaryIngress,writeSecretaryWorkerGrant} from './team-secretary-ingress.mjs';
 import {projectBrowserBindingRows} from './team-browser-binding-display.mjs';
 import {boundEmployeeModelEvidence} from './team-chatdock-verification.mjs';
 import {createLabProviderWorkChatRoute} from "./team-lab-provider-workchat-route.mjs";
@@ -86,7 +87,7 @@ import {openTeamSkillRegistry} from './team-skill-registry.mjs';
 import {loadTeamRoleSkills} from './team-skill-loader.mjs';
 import {openTeamRoleProfiles} from './team-role-profile.mjs';
 import {openTeamProjectTypes} from './team-project-types.mjs';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync,existsSync} from 'node:fs';
 import {join,isAbsolute} from 'node:path';
 import {openTeamMembers} from './team-members.mjs';
 import {openTeamTaskPlan} from './team-task-plan.mjs';
@@ -125,6 +126,16 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const grants=open(openTeamCapabilityGrants,'capability-grants');
   const authorizeCapability=createTeamCapabilityPolicy({members,profiles:roleProfiles,resolveGrants:(_principal,lease)=>grants.resolve(lease)});
   const organization=open(openTeamOrganizationGraph,'organization',{members});
+  const secretaryRoot=join(dataRoot,'secretary');
+  const secretaryProjects=adapters.secretaryProjects??[];
+  if(!Array.isArray(secretaryProjects))throw Error('secretary_pilot_invalid');
+  // Default production is unchanged; explicit operator-selected project
+  // scope only. Revoking the pilot replaces the local grant with no projects.
+  const secretary=secretaryProjects.length?openTeamSecretaryIngress({root:secretaryRoot,projects:secretaryProjects,policy:adapters.policy,members,tasks,verifyEvidence:adapters.verifySecretaryEvidence}):null;
+  if(secretary)opened.push(secretary);
+  else if(existsSync(join(secretaryRoot,'worker-grant.json')))writeSecretaryWorkerGrant(secretaryRoot,[]);
+  const requireSecretary=p=>{ensure();if(!secretary?.isEnabled(p))throw Error('secretary_project_denied');return secretary;};
+
   const productReports=open(openProductReports,'product-reports');
   const productRequests=open(openTeamProductRequests,'product-requests');
   const planReview=open(openTeamPlanReview,'plan-review',{requests:productRequests,members});
@@ -977,7 +988,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async reconcileEmployeeChatCreation(projectKey,requestId){const row=await requireCreation(projectKey,requestId),ops=creationOperations(projectKey,row);if(!ops.recover)throw Error('creation_provider_unavailable');return creationSummary(await ops.recover(projectKey,requestId));},
    async prepareCreatedEmployeeChat(projectKey,requestId){const row=await requireCreation(projectKey,requestId),ops=creationOperations(projectKey,row);if(!ops.enroll)throw Error('creation_provider_unavailable');return ops.enroll(projectKey,requestId);},
    async listEmployeeChats(projectKey){ensure();return chatEnrollment.list(projectKey);},
-   createBoundDevelopmentTools({identity,verifyBinding,...options}={}){ensure();const transport=createTeamTransportBinding({identity,projectKey:identity?.projectKey,verifyBinding:async s=>await verifyBinding(s)===true&&(!sessionBindingVerifier||await sessionBindingVerifier(s)===true)});const verifyPrincipal=createTeamSessionVerifier({members,resolveIdentity:transport.resolveIdentity});const development=createTeamDevelopmentRuntime({...options,onLocalTool:(s,e)=>recordBehavior(s.projectKey,{actorKind:'employee',actorId:s.memberId,action:'tool.invoke',source:'local',...e}),members,dispatches,workspaces,git,authorizeCapability,verifyPrincipal,resolvePrincipal:transport.resolvePrincipal});const whoami=createTeamSelfAwareness({members,profiles:roleProfiles,skills,grants,tasks,projectTypes,resolveIdentity:transport.resolveIdentity});const onboarding=createTeamOnboarding({whoami,organization,resolveProjectBrief:adapters.resolveProjectBrief});const communication=createTeamCommunicationTools({members,profiles:roleProfiles,organization,mailbox,waits,staffing,enrollmentFollowups:(p,id,g)=>enrollmentIncidents.listAssigned(p,id,g),resolveIdentity:transport.resolveIdentity,authorizeProject:async p=>(await adapters.policy(p))?.authorized===true});const leader=createTeamLeaderTools({members,incidents:(p,lead)=>enrollmentIncidents.listOpen(p,{leadOwnerId:lead}),
+   createBoundDevelopmentTools({identity,verifyBinding,...options}={}){ensure();const transport=createTeamTransportBinding({identity,projectKey:identity?.projectKey,verifyBinding:async s=>await verifyBinding(s)===true&&(!sessionBindingVerifier||await sessionBindingVerifier(s)===true)});const verifyPrincipal=createTeamSessionVerifier({members,resolveIdentity:transport.resolveIdentity});const development=createTeamDevelopmentRuntime({...options,onLocalTool:(s,e)=>recordBehavior(s.projectKey,{actorKind:'employee',actorId:s.memberId,action:'tool.invoke',source:'local',...e}),members,dispatches,workspaces,git,authorizeCapability,verifyPrincipal,resolvePrincipal:transport.resolvePrincipal});const whoami=createTeamSelfAwareness({members,profiles:roleProfiles,skills,grants,tasks,projectTypes,resolveIdentity:transport.resolveIdentity});const onboarding=createTeamOnboarding({whoami,organization,resolveProjectBrief:adapters.resolveProjectBrief});const communication=createTeamCommunicationTools({members,profiles:roleProfiles,organization,mailbox,waits,staffing,enrollmentFollowups:(p,id,g)=>enrollmentIncidents.listAssigned(p,id,g),resolveIdentity:transport.resolveIdentity,authorizeProject:async p=>(await adapters.policy(p))?.authorized===true,secretary:secretary?.isEnabled(identity.projectKey)?secretary:null});const leader=createTeamLeaderTools({members,incidents:(p,lead)=>enrollmentIncidents.listOpen(p,{leadOwnerId:lead}),
      acknowledgeEnrollmentIncident:(p,lead,args)=>enrollmentIncidents.acknowledge(p,lead,args),
      delegateEnrollmentIncident:async(p,lead,args,pin)=>{
       const m=members.get(p,args.recipient);
@@ -1014,6 +1025,11 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     return withTeamPlanTools(bound,{plans:planReview,identity,transport,members,authorizeProject:async p=>(await adapters.policy(p))?.authorized===true,observe:observeEmployee});
    },
    createDevelopmentTools(options={}){ensure();return createTeamDevelopmentRuntime({...options,members,dispatches,workspaces,git,authorizeCapability});},
+   async secretarySubmit(p,request){return requireSecretary(p).ownerSubmit(p,request);},
+   async secretaryList(p){return {rows:await requireSecretary(p).ownerList(p)};},
+   async secretaryStatus(p,id){return requireSecretary(p).ownerStatus(p,id);},
+   async secretaryReview(p,id,review){return requireSecretary(p).ownerReview(p,id,review);},
+   async secretaryAccept(p,id,proof){return requireSecretary(p).ownerAccept(p,id,proof);},
    listProjects(){
     ensure();
     const linkedProjects=new Set(chatRegistry.listProjects().filter(p=>p.provider_project_id).map(p=>p.project_key));
