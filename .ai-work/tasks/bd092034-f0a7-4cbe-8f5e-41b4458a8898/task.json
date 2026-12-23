@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "task_id": "bd092034-f0a7-4cbe-8f5e-41b4458a8898",
+  "created_at": "2026-12-23T04:16:55.089887Z",
+  "created_by": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "6a501d47"
+  },
+  "ledger_branch": "main",
+  "development_branch": "docs/ai01-evidence-routing",
+  "objective": "AI-01: measure actual local model resource costs and verify typed execution routing in an isolated prototype without changing production MCP",
+  "scope": [
+    "experiments/ai01-routing",
+    "docs/MCP_LOW_MEMORY_ROUTING_20261223.md",
+    "docs/LOCAL_MODEL_ROUTING.md"
+  ],
+  "target_ids": [
+    "macos-audit-cli"
+  ],
+  "acceptance_criteria": [
+    "Report actual matched model/context residency and useful failure evidence",
+    "13 isolated routing and receipt tests pass",
+    "No production settings or live services changed; no claim of verified Dot ingress",
+    "Publish benchmark and tested prototype to main"
+  ],
+  "deduplication_key": "ai01-controlled-low-memory-routing-proof-20261223",
+  "parent_task_id": null,
+  "relations": []
+}

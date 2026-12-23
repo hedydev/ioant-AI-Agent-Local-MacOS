@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "event_id": "9c0b3285-2f44-4262-936f-3e8e7150d890",
+  "task_id": "bd092034-f0a7-4cbe-8f5e-41b4458a8898",
+  "event_type": "task_created",
+  "occurred_at": "2026-12-23T04:16:55.099492Z",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "6a501d47"
+  },
+  "ledger_branch": "main",
+  "development_branch": "docs/ai01-evidence-routing",
+  "observed_commit": "d98531e681216648013ce915f56fb1f875ad6b1d",
+  "message": "Owner requested measured OpenClaw/Hermes comparison and low-memory execution routing.",
+  "changes": {
+    "status": {
+      "from": null,
+      "to": "in_progress"
+    }
+  },
+  "evidence": [],
+  "supersedes_event_id": null
+}

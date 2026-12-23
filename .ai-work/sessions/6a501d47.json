@@ -1,0 +1,10 @@
+{
+  "schema_version": 2,
+  "ai_session_id": "6a501d47",
+  "ai_name": "ChatGPT",
+  "display_name": "dot-wow AI-01 benchmark",
+  "role": "writer",
+  "ledger_branch": "main",
+  "development_branch": "docs/ai01-evidence-routing",
+  "registered_at": "2026-12-23T04:16:55.089887Z"
+}

@@ -1,0 +1,28 @@
+{
+  "schema_version": 2,
+  "event_id": "6f80f056-5dba-4abd-9da5-376765f3727c",
+  "task_id": "bd092034-f0a7-4cbe-8f5e-41b4458a8898",
+  "event_type": "validation_recorded",
+  "occurred_at": "2026-12-23T04:16:55.099628Z",
+  "actor": {
+    "actor_type": "ai",
+    "ai_name": "ChatGPT",
+    "ai_session_id": "6a501d47"
+  },
+  "ledger_branch": "main",
+  "development_branch": "docs/ai01-evidence-routing",
+  "observed_commit": "d98531e681216648013ce915f56fb1f875ad6b1d",
+  "message": "Actual matched Granite context measurements, FunctionGemma failures, and 13/13 isolated queue checks recorded. Prototype is not a real MCP/Dot ingress; production unchanged.",
+  "changes": {},
+  "evidence": [
+    {
+      "kind": "document",
+      "path": "docs/MCP_LOW_MEMORY_ROUTING_20261223.md"
+    },
+    {
+      "kind": "test",
+      "path": "experiments/ai01-routing/test_router.py"
+    }
+  ],
+  "supersedes_event_id": null
+}
