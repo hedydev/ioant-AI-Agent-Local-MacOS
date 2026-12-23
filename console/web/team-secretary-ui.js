@@ -42,9 +42,9 @@ export function bindSecretaryInbox({request,confirm}){
      const block=el('div',undefined,'secretary-incidents');block.append(el('h4','员工异常巡检'));
      const scan=p.incidents.scan;
      block.append(el('p',p.settings?.teamEnabled!==true?'项目助理未开启，巡检暂停。':scan?.checked_at?'最近巡检 '+new Date(scan.checked_at).toLocaleTimeString()+' · '+(scan.status==='checked'?'已检查本地故障证据':'检查暂不可用'):'等待首次巡检','muted'));
-     const labels={message_not_submitted:'消息未提交',message_receipt_unverified:'消息回执未核实',execution_receipt_unverified:'执行回执未核实',dispatch_receipt_unverified:'派工回执未核实',provider_node_unavailable:'员工 Provider 节点异常'};
+     const labels={message_not_submitted:'消息未提交',message_receipt_unverified:'消息回执未核实',execution_receipt_unverified:'执行回执未核实',dispatch_receipt_unverified:'派工回执未核实',provider_node_unavailable:'员工 Provider 节点异常',attachment_receipt_unverified:'员工附件回执未核实'};
      for(const incident of p.incidents.rows??[]){
-      const row=el('div',undefined,'secretary-incident');row.style.overflowWrap='anywhere';row.append(el('p',labels[incident.code]??'待核实异常'),el('small',`员工 ${incident.member} · 代次 ${incident.generation} · ${incident.state==='node_recovered'?'原节点已恢复':incident.state==='receipt_verified'?'原回执已核实':incident.state==='not_submitted_verified'?'确认未提交，未自动重发':'待核实，不重复发送'} · ${incident.source==='provider_node'?'节点 '+incident.reference:'回执查询 '+incident.attempts+' 次'}`,'muted'));
+      const row=el('div',undefined,'secretary-incident');row.style.overflowWrap='anywhere';row.append(el('p',labels[incident.code]??'待核实异常'),el('small',`员工 ${incident.member} · 代次 ${incident.generation} · ${incident.state==='attachment_read_verified'?'合成图片读取已验证':incident.state==='attachment_read_reported'?'员工报告已阅读，未独立验证内容':incident.state==='node_recovered'?'原节点已恢复':incident.state==='receipt_verified'?'原回执已核实':incident.state==='not_submitted_verified'?'确认未提交，未自动重发':'待核实，不重复发送'} · ${incident.source==='provider_node'?'节点 '+incident.reference:'回执查询 '+incident.attempts+' 次'}`,'muted'));
       if(incident.checked_at)row.append(el('p','最近核对 '+new Date(incident.checked_at).toLocaleTimeString(),'muted'));
       block.append(row);
      }

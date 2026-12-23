@@ -10,7 +10,7 @@ test('persistent BR incidents, scoped opt-in, exact immutable receipt only, thro
  let time=1000000,enabled=false,generation=1,reads=0,receipt='uncertain',bad=false;
  let incidents=openSecretaryIncidents(file,{now:()=>time});
  const m=()=>({id:'member',generation,session_key:'fixture',state:'working'});
- const findings=[{code:'message_receipt_unverified',source:'owner_work_chat',reference:'message'},{code:'execution_receipt_unverified',source:'execution',reference:'lane'}];
+ const findings=[{code:'message_receipt_unverified',source:'owner_work_chat',reference:'message'},{code:'dispatch_receipt_unverified',source:'dispatch',reference:'dispatch'}];
  const watch=()=>createSecretaryIncidentWatch({projects:['lab'],enabled:async p=>p==='lab'&&enabled,members:p=>{assert.equal(p,'lab');return [m()];},
   recovery:(p,member)=>({projectKey:p,memberId:member.id,generation:member.generation,findings}),incidents,
   reconcileOriginal:async(p,id,g,ref)=>{reads++;assert.deepEqual([p,id,g,ref],['lab','member',generation,'message']);return {id:bad?'wrong':ref,memberId:id,generation:g,state:receipt};},now:()=>time});
@@ -25,7 +25,7 @@ test('persistent BR incidents, scoped opt-in, exact immutable receipt only, thro
  assert.equal(incidents.list('lab').rows.find(x=>x.source==='owner_work_chat').state,'open');
  time+=60000;bad=false;await w.poll();assert.equal(reads,3);
  assert.equal(incidents.list('lab').rows.find(x=>x.source==='owner_work_chat').state,'receipt_verified');
- assert.equal(incidents.list('lab').rows.find(x=>x.source==='execution').state,'open');
+ assert.equal(incidents.list('lab').rows.find(x=>x.source==='dispatch').state,'open');
  generation=2;await w.poll();assert.equal(reads,4);assert.equal(incidents.list('lab').rows.length,4);
  assert.deepEqual(incidents.list('private').rows,[]);
  enabled=false;time+=60000;await w.poll();assert.equal(reads,4);
@@ -56,4 +56,29 @@ test('node faults can recover and recur, and unknown is not recovery',async t=>{
  generation=1;await w.poll();assert.equal(i.list('lab').rows[0].state,'node_recovered');
  state='not_ready';await w.poll();assert.equal(i.list('lab').rows[0].state,'open');assert.equal(i.list('lab').rows.length,1);
  enabled=false;state='verified';await w.poll();assert.equal(i.list('lab').rows[0].state,'open');
+});
+
+test('employee-to-employee message lane independently reconciles the original request, no resending',async t=>{
+ let read=0,now=100000;const dir=mkdtempSync(join(tmpdir(),'br08-dialogue-')),i=openSecretaryIncidents(join(dir,'incidents.sqlite'),{now:()=>now});
+ const w=createSecretaryIncidentWatch({projects:['lab'],enabled:async()=>true,now:()=>now,
+  members:()=>[{id:'m',generation:1,state:'working',session_key:'fixture'}],
+  recovery:()=>({projectKey:'lab',memberId:'m',generation:1,findings:[{source:'execution',code:'execution_receipt_unverified',reference:'lane'}]}),
+  incidents:i,canCheckEmployee:()=>true,reconcileOriginal:async()=>assert.fail('not an owner chat'),
+  reconcileEmployee:async(p,m,g,ref)=>{read++;assert.deepEqual([p,m,g,ref],['lab','m',1,'lane']);return {id:ref,memberId:'m',generation:1,state:read===1?'uncertain':'complete'};}});
+ t.after(async()=>{await w.close();i.close();rmSync(dir,{recursive:true,force:true});});
+ await w.poll();assert.equal(read,1);assert.equal(i.list('lab').rows[0].state,'open');
+ await w.poll();assert.equal(read,1);now+=60000;await w.poll();assert.equal(read,2);assert.equal(i.list('lab').rows[0].state,'receipt_verified');
+ now+=60000;await w.poll();assert.equal(read,2);
+});
+
+test('old screenshot receipts are polled without reopening submission and reports are not independent verification',async t=>{
+ let now=100000,reads=0;const dir=mkdtempSync(join(tmpdir(),'br08-attachment-')),i=openSecretaryIncidents(join(dir,'incidents.sqlite'),{now:()=>now});
+ const w=createSecretaryIncidentWatch({projects:['lab'],enabled:async()=>true,now:()=>now,members:()=>[],recovery:()=>null,incidents:i,
+  attachmentCandidates:()=>[{memberId:'dev',generation:1,messageId:'image-msg'}],
+  reconcileOriginal:async()=>assert.fail('not an owner chat'),
+  reconcileAttachment:async(p,m,g,ref)=>{reads++;assert.deepEqual([p,m,g,ref],['lab','dev',1,'image-msg']);return {id:ref,memberId:m,generation:g,state:reads===1?'delivered':'read_reported'};}});
+ t.after(async()=>{await w.close();i.close();rmSync(dir,{recursive:true,force:true});});
+ await w.poll();assert.equal(i.list('lab').rows[0].state,'open');assert.equal(reads,1);
+ now+=60000;await w.poll();assert.equal(i.list('lab').rows[0].state,'attachment_read_reported');assert.equal(reads,2);
+ now+=60000;await w.poll();assert.equal(reads,2);
 });

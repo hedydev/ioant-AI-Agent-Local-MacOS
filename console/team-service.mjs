@@ -346,6 +346,29 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
      return node?[{memberId:scope.memberId,generation:scope.generation,nodeId:node.id,state:node.state}]:[];
     });
    },
+   attachmentCandidates:async p=>await screenshotAuthorized(p)?screenshotTransfers?.recoveryCandidates(p)??[]:[],
+   reconcileAttachment:async(p,memberId,generation,messageId)=>{
+    if(!screenshotTransfers||!await incidentEnabled(p))return null;
+    return screenshotTransfers.reconcileIncident(p,{memberId,generation,messageId});
+   },
+   canCheckEmployee:(p,memberId,generation,id)=>{
+    const lane=execution.get(p,id),m=members.get(p,memberId);
+    return !!messageDelivery&&m.generation===generation&&lane?.member===memberId&&lane.generation===generation&&
+     lane.kind==='message'&&['running','uncertain'].includes(lane.state)&&adapters.shouldPollMessage?.(lane)===true;
+   },
+   reconcileEmployee:async(p,memberId,generation,id)=>{
+    if(!messageDelivery||!await incidentEnabled(p))return null;
+    const lane=execution.get(p,id),member=members.get(p,memberId);
+    if(!lane||lane.member!==memberId||member.generation!==generation||lane.generation!==generation||
+       lane.kind!=='message'||!['running','uncertain'].includes(lane.state)||
+       adapters.shouldPollMessage?.(lane)!==true)return null;
+    try{
+     const result=await messageDelivery.reconcile(p,id,{});
+     if(result?.id===id&&result.member===memberId&&result.generation===generation&&result.state==='settled')
+      return {id,memberId,generation,state:'complete'};
+    }catch(e){if(e?.message!=='message_completion_unverified')throw e;}
+    return null;
+   },
    reconcileOriginal:async(p,memberId,expectedGeneration,messageId)=>{
     if(!ownerWorkChat||!await incidentEnabled(p))return null;
     return ownerWorkChat.reconcileOriginal(p,{memberId,expectedGeneration,messageId});

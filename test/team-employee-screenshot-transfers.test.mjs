@@ -143,3 +143,20 @@ test('Team service exposes the tool only with capability; bound sender and board
  allowed=false;
  assert.equal((await service.board(p)).employeeScreenshotReceipts.length,0);
 });
+
+test('old screenshot failures outside fast poll window remain scoped to original recipient and never resubmit',async t=>{
+ const f=setup(t);let time=Date.now(),posts=0,reads=0,allowed=true;
+ const trans=openTeamScreenshotTransfers(f,{stores,authorize:async project=>allowed&&project===p,
+  resolveArtifact:async()=>artifact,post:async()=>{posts++;throw Error('lost response');},
+  readback:async()=>{reads++;return {state:'read_reported'};},clock:()=>time});
+ t.after(()=>trans.close());
+ const result=await trans.submit(actor,{messageId,artifactId});assert.equal(result.state,'uncertain');
+ assert.deepEqual(trans.recoveryCandidates(p),[]);time+=120001;
+ await trans.poll(async()=>true);assert.equal(reads,0);
+ assert.deepEqual(trans.recoveryCandidates(p),[{memberId:'dev',generation:6,messageId}]);
+ assert.deepEqual(trans.recoveryCandidates('other'),[]);
+ assert.equal(await trans.reconcileIncident(p,{memberId:'dev',generation:5,messageId}),null);
+ allowed=false;assert.equal(await trans.reconcileIncident(p,{memberId:'dev',generation:6,messageId}),null);assert.equal(reads,0);
+ allowed=true;assert.deepEqual(await trans.reconcileIncident(p,{memberId:'dev',generation:6,messageId}),{id:messageId,memberId:'dev',generation:6,state:'read_reported'});
+ assert.equal(reads,1);assert.equal(posts,1);assert.deepEqual(trans.recoveryCandidates(p),[]);
+});

@@ -2,8 +2,8 @@ import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 
 const valid=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,160}$/.test(v);
-const allowedCodes=new Set(['message_not_submitted','message_receipt_unverified','execution_receipt_unverified','dispatch_receipt_unverified','provider_node_unavailable']);
-const terminal=new Set(['receipt_verified','not_submitted_verified','node_recovered']);
+const allowedCodes=new Set(['message_not_submitted','message_receipt_unverified','execution_receipt_unverified','dispatch_receipt_unverified','provider_node_unavailable','attachment_receipt_unverified']);
+const terminal=new Set(['receipt_verified','not_submitted_verified','node_recovered','attachment_read_reported','attachment_read_verified']);
 const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 
 // Only locally derived BR recovery facts are accepted. Text from an employee or
@@ -24,7 +24,7 @@ export function openSecretaryIncidents(file,{now=Date.now}={}){
  return {
   observe(p,m,g,f){
    if(![p,m,f?.reference].every(valid)||!Number.isSafeInteger(g)||g<1||!allowedCodes.has(f.code)||
-    !['owner_work_chat','execution','dispatch','provider_node'].includes(f.source))throw Error('incident_scope_invalid');
+    !['owner_work_chat','execution','dispatch','provider_node','attachment'].includes(f.source))throw Error('incident_scope_invalid');
    const id=digest([p,m,g,f.source,f.reference,f.code]),at=now();
    return tx(()=>{
     if(!get.get(p,id)){
@@ -49,7 +49,7 @@ export function openSecretaryIncidents(file,{now=Date.now}={}){
    });
   },
   checked(p,id,result){
-   if(!['unverified','read_failed','receipt_verified','not_submitted_verified'].includes(result))throw Error('incident_result_invalid');
+   if(!['unverified','read_failed','receipt_verified','not_submitted_verified','attachment_read_reported','attachment_read_verified'].includes(result))throw Error('incident_result_invalid');
    return tx(()=>{const r=get.get(p,id);if(!r||terminal.has(r.state))return r;
     const at=now(),state=terminal.has(result)?result:'open';
     db.prepare('UPDATE secretary_incidents SET state=?,checked_at=?,attempts=attempts+1,last_result=? WHERE project=? AND id=?').run(state,at,result,p,id);
@@ -68,7 +68,7 @@ export function openSecretaryIncidents(file,{now=Date.now}={}){
 
 // One exact original-receipt query per sweep. No send, retry, recruitment,
 // rebinding or task transfer methods are accepted by this interface.
-export function createSecretaryIncidentWatch({projects,enabled,members,recovery,incidents,reconcileOriginal,observeNodes=async()=>[],now=Date.now,minCheckMs=60000,onError=()=>{}}){
+export function createSecretaryIncidentWatch({projects,enabled,members,recovery,incidents,reconcileOriginal,reconcileEmployee=async()=>null,canCheckEmployee=()=>false,observeNodes=async()=>[],attachmentCandidates=()=>[],reconcileAttachment=async()=>null,now=Date.now,minCheckMs=60000,onError=()=>{}}){
  let pending=null,stopped=false,cursor=0;
  async function run(){
   const list=[...new Set(projects)];
@@ -92,18 +92,25 @@ export function createSecretaryIncidentWatch({projects,enabled,members,recovery,
     for(const f of card.findings){
      if(!allowedCodes.has(f.code))continue;
      const row=incidents.observe(p,m.id,m.generation,f);
-     if(f.source==='owner_work_chat'&&f.code==='message_receipt_unverified'&&row.state==='open'&&
+     if(((f.source==='owner_work_chat'&&f.code==='message_receipt_unverified')||(f.source==='execution'&&f.code==='execution_receipt_unverified'&&canCheckEmployee(p,m.id,m.generation,f.reference)===true))&&row.state==='open'&&
         (row.checked_at===null||now()-row.checked_at>=minCheckMs))candidates.push({m,row});
     }
+   }
+   if(!stopped&&await enabled(p))for(const a of await attachmentCandidates(p)){
+    if(stopped||!await enabled(p))return;
+    const row=incidents.observe(p,a.memberId,a.generation,{source:'attachment',reference:a.messageId,code:'attachment_receipt_unverified'});
+    if(row.state==='open'&&(row.checked_at===null||now()-row.checked_at>=minCheckMs))candidates.push({m:{id:a.memberId,generation:a.generation},row});
    }
    const next=candidates.sort((a,b)=>(a.row.checked_at??0)-(b.row.checked_at??0)||a.row.first_at-b.row.first_at)[0];
    if(next&&!stopped&&await enabled(p)){
     const {row,m}=next;let outcome='unverified';
     try{
-     const result=await reconcileOriginal(p,m.id,m.generation,row.reference);
+     const result=await (row.source==='owner_work_chat'?reconcileOriginal:row.source==='attachment'?reconcileAttachment:reconcileEmployee)(p,m.id,m.generation,row.reference);
      if(result?.id===row.reference&&result.memberId===m.id&&result.generation===m.generation){
-      if(result.state==='complete')outcome='receipt_verified';
-      else if(result.state==='not_sent')outcome='not_submitted_verified';
+      if(row.source==='attachment'&&result.state==='synthetic_read_verified')outcome='attachment_read_verified';
+      else if(row.source==='attachment'&&result.state==='read_reported')outcome='attachment_read_reported';
+      else if(row.source!=='attachment'&&result.state==='complete')outcome='receipt_verified';
+      else if(row.source!=='attachment'&&result.state==='not_sent')outcome='not_submitted_verified';
      }
     }catch{outcome='read_failed';}
     incidents.checked(p,row.id,outcome);

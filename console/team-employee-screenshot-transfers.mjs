@@ -103,6 +103,25 @@ export function openTeamScreenshotTransfers(file,{stores,authorize,resolveArtifa
    return transportView(get(p,messageId));
   },
   reconcile,
+  // Long-running failures leave the fast two-minute poll window. A separate
+  // owner-enabled incident watcher can continue reading exact old receipts.
+  recoveryCandidates(projectKey){
+   if(!safeKey(projectKey))return [];
+   const rows=db.prepare("SELECT message,scope,state FROM team_screenshot_transfers WHERE project=? AND state IN ('submitting','pending','uncertain','delivered') AND updated_at<=? ORDER BY updated_at,message LIMIT 100").all(projectKey,clock()-120000);
+   return rows.flatMap(r=>{
+    const scope=JSON.parse(r.scope);
+    return resolveScreenshotEmployeeBindings(stores,scope)?[{memberId:scope.recipientMemberId,generation:scope.recipientGeneration,messageId:r.message}]:[];
+   });
+  },
+  async reconcileIncident(projectKey,{memberId,generation,messageId}){
+   if(!safeKey(projectKey)||!safeKey(memberId)||!safeKey(messageId)||!Number.isSafeInteger(generation)||generation<1||await authorize(projectKey)!==true)return null;
+   const row=get(projectKey,messageId);if(!row)return null;
+   const scope=JSON.parse(row.scope);
+   if(scope.recipientMemberId!==memberId||scope.recipientGeneration!==generation||!resolveScreenshotEmployeeBindings(stores,scope))return null;
+   const result=await reconcile(projectKey,messageId);
+   if(await authorize(projectKey)!==true||!resolveScreenshotEmployeeBindings(stores,scope)||result?.requestId!==scope.requestId)return null;
+   return {id:messageId,memberId,generation,state:result.state};
+  },
   poll(allowProject){
    if(sweep)return sweep;
    sweep=(async()=>{
