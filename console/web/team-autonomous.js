@@ -1,3 +1,4 @@
+import {bindCeoWorkbench} from './team-ceo-workbench-ui.js';
 import {renderSuccession} from './team-succession.js';
 import {bindSecretaryInbox} from './team-secretary-ui.js';
 import {bindOfficeStereo} from './team-office-stereo-ui.js';
@@ -1653,7 +1654,7 @@ function navigate(){
  if(!ready||busy)return
  if(view()==='providers')void refreshProviderSettings()
  else if(view()==='talent')run(refreshTalent,true)
- else if(view()==='secretary')void secretaryInbox.refresh()
+ else if(view()==='secretary'){void secretaryInbox.refresh();void ceoWorkbench.refresh();}
  else if(globalView())renderProjects()
  else if(picker.value&&boardProject!==picker.value)run(async()=>{await refreshTalent();await refresh();})
 }
@@ -1772,6 +1773,7 @@ async function refreshDashboard(){
  renderProjects()
  ready=true
 }
+const ceoWorkbench=bindCeoWorkbench({request:teamSession,visible:()=>view()==='secretary'});
 const secretaryInbox=bindSecretaryInbox({request:teamSession,confirm:confirmTeamAction});
 function refreshProjectSecretary(){const p=projects.find(p=>p.projectKey===picker.value);return secretaryInbox.refreshProject(p?.assistantAvailable===true?p:null);}
 $('#refreshDashboard').onclick=()=>run(refreshDashboard).then(navigate)

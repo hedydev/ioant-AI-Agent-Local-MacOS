@@ -1,0 +1,52 @@
+const $=id=>document.getElementById(id);
+const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+const time=n=>Number.isFinite(n)?new Date(n).toLocaleString():'—';
+const allowedStatus=['待开发','进行中','等待回执','待验收','阻塞','已完成','已暂停','协同','研究完成'];
+const allowedPriority=['P0','P1','P2','P3','未排序'];
+export function bindCeoWorkbench({request,visible}){
+ let rows=[],activity=null,editing=null,loading=false,savePending=false,loaded=false,observed=0;
+ const tbody=$('ceoRows'),dialog=$('ceoEdit'),form=$('ceoForm');
+ const fill=(node,items)=>{for(const i of items)node.append(new Option(i,i));};
+ fill($('ceoFilter'),allowedStatus);fill($('ceoPriority'),allowedPriority);fill($('ceoState'),allowedStatus);
+ function paintActivity(){
+  const n=$('ceoActivity'),age=activity?Math.max(0,Date.now()-activity.at):Infinity;
+  const known=activity&&age<=300000&&Date.now()-observed<=90000;
+  const label=known?({working:'最近报告：工作中',waiting:'最近报告：等待回执',idle:'最近报告：空闲',paused:'最近报告：已暂停'}[activity.state]??'状态未知'):'当前活动未知';
+  n.dataset.state=known?activity.state:'unknown';n.replaceChildren(el('strong',label),el('span',activity?(' · '+(activity.task_id??'')+' '+activity.note+' · '+time(activity.at)):' · 没有可信的实时工作回报'));
+ }
+ function paint(){
+  const search=$('ceoSearch').value.trim().toLowerCase(),filter=$('ceoFilter').value;
+  const list=rows.filter(r=>(!filter||r.status===filter)&&(!search||[r.id,r.project,r.title].some(v=>v.toLowerCase().includes(search)))).sort((a,b)=>allowedPriority.indexOf(a.priority)-allowedPriority.indexOf(b.priority)||a.id.localeCompare(b.id));
+  tbody.replaceChildren();if(!list.length){const row=el('tr'),cell=el('td',loaded?'暂无匹配任务':'正在读取…');cell.colSpan=7;row.append(cell);tbody.append(row);}
+  for(const r of list){
+   const row=el('tr');const fields=[r.id,r.project,r.title,r.priority,r.status,time(r.updated_at)];
+   for(const [i,value] of fields.entries()){const cell=el('td');cell.dataset.label=['编号','项目','工作内容','优先级','状态','最后更新'][i];const valueNode=el('span',value);if(i===4){valueNode.className='ceo-state';valueNode.dataset.state=r.status;}if(i===3)valueNode.className='ceo-priority';cell.append(valueNode);row.append(cell);}
+   const action=el('td');action.dataset.label='操作';const edit=el('button','详情 / 编辑');edit.type='button';edit.onclick=()=>open(r);action.append(edit);row.append(action);tbody.append(row);
+  }paintActivity();
+ }
+ async function refresh(){
+  if(loading)return;loading=true;$('ceoRefresh').disabled=true;
+  try{const res=await request({action:'ceoWorkbenchList'});if(!Array.isArray(res?.rows))throw Error('unavailable');rows=res.rows;activity=res.activity;observed=Date.now();loaded=true;paint();$('ceoStatus').textContent='共 '+rows.length+' 项 · 已更新 '+time(res.observedAt);}
+  catch{$('ceoStatus').textContent='工作台读取失败，保留上次数据；请刷新。';paintActivity();}
+  finally{loading=false;$('ceoRefresh').disabled=false;}
+ }
+ async function open(row){
+  if(savePending)return;editing=row;$('ceoEditHeading').textContent=row?'编辑 '+row.id:'新建工作';
+  $('ceoId').value=row?.id??'';$('ceoId').readOnly=!!row;
+  $('ceoProject').value=row?.project??'';$('ceoTitle').value=row?.title??'';$('ceoPriority').value=row?.priority??'未排序';$('ceoState').value=row?.status??'待开发';$('ceoEvidence').value=row?.evidence??'';
+  $('ceoEditStatus').textContent='';$('ceoHistory').hidden=!row;$('ceoHistory').open=false;$('ceoHistoryRows').replaceChildren();dialog.showModal();
+  if(row)try{const data=await request({action:'ceoWorkbenchHistory',id:row.id});if(editing?.id!==row.id||!dialog.open)return;
+   for(const e of data.events??[]){$('ceoHistoryRows').append(el('p','v'+e.revision+' · '+time(e.at)+' · '+e.snapshot.status+' / '+e.snapshot.priority),el('pre',e.snapshot.evidence??''));}
+  }catch{if(dialog.open)$('ceoHistoryRows').textContent='历史版本读取失败';}
+ }
+ form.onsubmit=async e=>{e.preventDefault();if(savePending)return;savePending=true;$('ceoSave').disabled=true;
+  const id=$('ceoId').value.trim(),patch={project:$('ceoProject').value.trim(),title:$('ceoTitle').value.trim(),priority:$('ceoPriority').value,status:$('ceoState').value,evidence:$('ceoEvidence').value.trim().replace(/[\r\n]+/g,' ')};
+  try{await request(editing?{action:'ceoWorkbenchUpdate',id,expectedRevision:editing.revision,patch}:{action:'ceoWorkbenchAdd',row:{id,...patch}});dialog.close();await refresh();}
+  catch{$('ceoEditStatus').textContent='保存未获确认；原数据仍保留。关闭并刷新后核对，避免重复保存。';}
+  finally{savePending=false;$('ceoSave').disabled=false;}
+ };
+ $('closeCeoEdit').onclick=()=>dialog.close();$('ceoAdd').onclick=()=>open(null);$('ceoRefresh').onclick=refresh;$('ceoSearch').oninput=paint;$('ceoFilter').onchange=paint;
+ $('ceoExport').onclick=()=>{if(!loaded)return;const esc=x=>String(x).replaceAll('|','\\|').replace(/[\r\n]+/g,' ');const md=['# CEO 助理工作台','| 编号 | 项目 | 工作内容 | 优先级 | 状态 | 最后更新 | 验收记录 |','|---|---|---|---|---|---|---|',...rows.map(r=>'| '+[r.id,r.project,r.title,r.priority,r.status,time(r.updated_at),r.evidence].map(esc).join(' | ')+' |')].join('\n');const url=URL.createObjectURL(new Blob([md],{type:'text/markdown;charset=utf-8'}));const a=el('a');a.href=url;a.download='CEO-WORKBENCH.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+ setInterval(()=>{if(visible()&&!dialog.open)void refresh();},30000);
+ return {refresh};
+}

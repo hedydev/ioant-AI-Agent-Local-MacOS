@@ -11,6 +11,7 @@
  <link rel="stylesheet" href="/team-console-density.css">
  <link rel="stylesheet" href="/team-mobile-controls.css">
  <link rel="stylesheet" href="/team-office-mode.css">
+ <link rel="stylesheet" href="/team-ceo-workbench.css">
  <script type="module" src="/team-autonomous.js"></script>
 </head>
 <body class="autonomous">
@@ -86,7 +87,13 @@
     </dialog>
    </section>
    <section data-panel="secretary" hidden aria-labelledby="secretaryHeading">
-    <div class="projects-head"><h2 id="secretaryHeading" data-module-icon="secretary">CEO 助理 · 任务收件箱</h2><button id="refreshSecretary" type="button">刷新</button></div>
+    <div class="projects-head"><h2 id="secretaryHeading" data-module-icon="secretary">CEO 助理 · 工作台</h2><button id="ceoAdd" type="button">＋ 新建工作</button></div>
+    <div id="ceoActivity" class="ceo-activity" role="status">尚未观察到助理活动</div>
+    <div class="ceo-toolbar"><input id="ceoSearch" type="search" placeholder="搜索编号、项目、工作" aria-label="搜索助理工作"><select id="ceoFilter" aria-label="工作状态筛选"><option value="">全部状态</option></select><button id="ceoRefresh" type="button">刷新</button><button id="ceoExport" type="button">导出 Markdown</button></div>
+    <p id="ceoStatus" role="status" class="muted"></p>
+    <div class="ceo-table-wrap"><table class="ceo-table"><thead><tr><th>编号</th><th>项目</th><th>工作内容</th><th>优先级</th><th>状态</th><th>最后更新</th><th>操作</th></tr></thead><tbody id="ceoRows"></tbody></table></div>
+    <dialog id="ceoEdit" aria-labelledby="ceoEditHeading"><form id="ceoForm"><h2 id="ceoEditHeading">编辑工作</h2><label>编号<input id="ceoId" required pattern="[A-Z]{2,12}-[0-9]{2,6}" maxlength="19"></label><label>项目<input id="ceoProject" required maxlength="120"></label><label>工作内容<input id="ceoTitle" required maxlength="500"></label><div class="ceo-toolbar"><label>优先级<select id="ceoPriority"></select></label><label>状态<select id="ceoState"></select></label></div><label>验收记录 / 下一步<textarea id="ceoEvidence" rows="7" maxlength="30000"></textarea></label><p id="ceoEditStatus" role="status"></p><div class="actions"><button type="button" id="closeCeoEdit">关闭</button><button type="submit" id="ceoSave">保存</button></div><details id="ceoHistory"><summary>历史版本</summary><div id="ceoHistoryRows"></div></details></form></dialog>
+    <div class="projects-head ceo-inbox-heading"><h3>项目员工任务收件箱</h3><button id="refreshSecretary" type="button">刷新收件箱</button></div>
     <p class="muted">CEO 助理服务于所有已授权项目，协助 CEO 协调团队。员工提出的复杂任务需要审核；固定查询仍由 MCP 执行。执行回执不等于独立验收。</p>
     <p id="secretaryStatus" role="status"></p><div id="secretaryRows"></div>
    </section>

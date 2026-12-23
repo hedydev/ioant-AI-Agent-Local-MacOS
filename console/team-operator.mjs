@@ -26,7 +26,7 @@ function employeeOverview(board,projectKey){
 }
 
 // Transport must authenticate the operator independently of request content.
-export function createTeamOperator({service,authorize,projectLabels=new Map(),talentCatalog,authorizeTalent,authorizeProjectSetup}={}){
+export function createTeamOperator({service,authorize,projectLabels=new Map(),talentCatalog,authorizeTalent,authorizeProjectSetup,ceoWorkbench}={}){
  if(!service||typeof authorize!=='function')throw new Error('operator_dependencies_required');
  async function executeAction(principal,request){
   if(!request||typeof request!=='object'||Array.isArray(request))throw new Error('invalid_operator_request');
@@ -78,6 +78,15 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
     if(rows.length)projects.push({projectKey:p.projectKey,label:projectLabels.get(p.projectKey)??p.label??p.projectKey,rows});
    }
    return {projects,readOnly:true};
+  }
+  if(['ceoWorkbenchList','ceoWorkbenchAdd','ceoWorkbenchUpdate','ceoWorkbenchHistory'].includes(action)){
+   if(principal?.kind!=='local-console'||!ceoWorkbench)throw Error('operator_access_denied');
+   const keys={ceoWorkbenchList:['action'],ceoWorkbenchAdd:['action','row'],ceoWorkbenchUpdate:['action','id','expectedRevision','patch'],ceoWorkbenchHistory:['action','id']}[action];
+   if(Object.keys(request).length!==keys.length||!keys.every(k=>Object.hasOwn(request,k)))throw Error('invalid_operator_action');
+   if(action==='ceoWorkbenchList')return ceoWorkbench.list();
+   if(action==='ceoWorkbenchAdd')return ceoWorkbench.add(request.row);
+   if(action==='ceoWorkbenchHistory')return ceoWorkbench.history(request.id);
+   return ceoWorkbench.update({id:request.id,expectedRevision:request.expectedRevision,patch:request.patch});
   }
   if(action==='secretaryDashboard'){
    if(principal?.kind!=='local-console'||Object.keys(request).some(k=>k!=='action'))throw Error('operator_access_denied');
