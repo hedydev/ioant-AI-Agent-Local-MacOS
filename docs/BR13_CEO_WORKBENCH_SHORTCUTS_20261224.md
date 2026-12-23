@@ -1,0 +1,7 @@
+# BR-13 — CEO assistant workbench compact shortcuts
+
+CEO request: keep numbered private task list as the primary view; move project assistant capabilities, employee inbox and employee incident details into three compact button entries with live summary counts. Each entry opens the same accessible app-owned modal in the appropriate mode. Project Team's read-only “查看助理/开启助理” still opens the exact project's capabilities. Counts reflect available snapshot data; incomplete or failed reads are explicitly labeled. The original project-scoped approval payload, revision, digest, capability validation, worker and permission semantics remain unchanged. Existing global dialog close, scroll locking and safe-area behavior are reused.
+
+Hero Skills local revision 23ed3132c5aef3cfcaede4c8fb353ef21a33e8f7 (AGENTS, AI_START_HERE, Theme Design and Git Delivery). No new app shell, service permissions or automation.
+
+Validation: 6 actual isolated Chromium desktop/mobile light/dark inbox cases (1240/390/320 px), including compact entry bounds, hidden details, focus restoration, incident evidence, exact approval, project setting navigation and two-checkbox cancellation/save; 3 workbench browser widths; 3 global dialog desktop/touch scroll lock checks; 22 Node tests for queue/ingress/incident/HTTP/ledger. Browser fixture data was synthetic. The running server serves these static assets directly; no backend restart or iOS binary rebuild is required. Physical mobile acceptance is not claimed.

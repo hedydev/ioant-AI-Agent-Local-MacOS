@@ -18,8 +18,20 @@ const server=http.createServer(async(req,res)=>{
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({executablePath:process.env.QA_CHROME_EXECUTABLE});try{
  for(const width of [1240,390,320])for(const colorScheme of ["light","dark"]){
   state='awaiting_review';flags={teamEnabled:false,mcpEnabled:false,revision:0,workerState:'not_observed',counts:{}};const page=await browser.newPage({viewport:{width,height:850},colorScheme});page.setDefaultTimeout(8000);await page.goto('http://127.0.0.1:'+server.address().port+'/autonomous#secretary');
-  await page.getByText('待审核',{exact:true}).waitFor();assert.equal(await page.locator('#projectScopeBar').isVisible(),false);assert.equal(await page.locator('#secretaryRows img').count(),0);assert.ok(await page.getByText(row.summary,{exact:true}).isVisible());assert.ok(await page.getByText('消息回执未核实',{exact:true}).isVisible());assert.ok(await page.getByText(/待核实，不重复发送 · 回执查询 2 次/).isVisible());assert.equal(await page.locator('.secretary-incidents button').count(),0);assert.ok(await page.getByText('原节点连续两次未找到登记会话',{exact:true}).isVisible());assert.ok(await page.getByText(/原任务或执行锁未核对，禁止移交/).isVisible());
+  const details=page.locator('#secretaryDetails');
+  const open=async mode=>{await page.locator('[data-secretary-mode="'+mode+'"]').click();await details.waitFor();};
+  const close=async()=>{await details.locator('#closeSecretaryDetails').click();await details.waitFor({state:'hidden'});};
+  await page.getByText('1 待审',{exact:true}).waitFor();assert.equal(await details.isVisible(),false);
+  assert.equal(await page.locator('.ceo-shortcuts button').count(),3);for(const b of await page.locator('.ceo-shortcuts button').all()){const rect=await b.boundingBox();assert.ok(rect.x>=0&&rect.x+rect.width<=width+1);}
+  assert.equal(await page.getByText(row.summary,{exact:true}).isVisible(),false);
+  await open('incidents');assert.ok(await page.getByText('消息回执未核实',{exact:true}).isVisible());
+  assert.ok(await page.getByText(/待核实，不重复发送 · 回执查询 2 次/).isVisible());assert.equal(await page.locator('.secretary-incidents button').count(),0);
+  assert.ok(await page.getByText('原节点连续两次未找到登记会话',{exact:true}).isVisible());assert.ok(await page.getByText(/原任务或执行锁未核对，禁止移交/).isVisible());
+  assert.equal(await page.getByText(row.summary,{exact:true}).isVisible(),false);
+  const modalBounds=await details.boundingBox();assert.ok(modalBounds.x>=0&&modalBounds.x+modalBounds.width<=width+1);
+  await close();assert.equal(await page.locator('[data-secretary-mode=incidents]').evaluate(e=>document.activeElement===e),true);await open('inbox');await page.getByText('待审核',{exact:true}).waitFor();assert.equal(await page.locator('#projectScopeBar').isVisible(),false);assert.equal(await page.locator('#secretaryRows img').count(),0);assert.ok(await page.getByText(row.summary,{exact:true}).isVisible());assert.equal(await page.getByText('消息回执未核实',{exact:true}).isVisible(),false);
   await page.getByRole('button',{name:'批准任务',exact:true}).click();await page.locator('#teamGlobalConfirmation').waitFor();assert.equal(state,'awaiting_review');await page.locator('#teamGlobalConfirmation').getByRole('button',{name:'批准任务',exact:true}).click();await page.getByText('已排队',{exact:true}).waitFor();assert.equal(state,'queued');
+  await close();await page.getByText('0 待审',{exact:true}).waitFor();await open('settings');
   assert.equal(await page.locator('#secretaryRows input[type=checkbox]').count(),0);
   await page.getByRole('button',{name:'配置能力',exact:true}).click();const dialog=page.locator('#secretaryCapabilities');await dialog.waitFor();
   assert.equal(await dialog.locator('input[type=checkbox]').count(),2);

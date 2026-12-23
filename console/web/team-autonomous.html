@@ -90,12 +90,22 @@
     <div class="projects-head"><h2 id="secretaryHeading" data-module-icon="secretary">CEO 助理 · 工作台</h2><button id="ceoAdd" type="button">＋ 新建工作</button></div>
     <div id="ceoActivity" class="ceo-activity" role="status">尚未观察到助理活动</div>
     <div class="ceo-toolbar"><input id="ceoSearch" type="search" placeholder="搜索编号、项目、工作" aria-label="搜索助理工作"><select id="ceoFilter" aria-label="工作状态筛选"><option value="">全部状态</option></select><button id="ceoRefresh" type="button">刷新</button><button id="ceoExport" type="button">导出 Markdown</button></div>
+    <div class="ceo-shortcuts" role="group" aria-label="助理功能">
+     <button type="button" data-secretary-mode="settings" aria-haspopup="dialog" aria-controls="secretaryDetails">项目助理 <span data-secretary-count="settings">—</span></button>
+     <button type="button" data-secretary-mode="inbox" aria-haspopup="dialog" aria-controls="secretaryDetails">任务收件箱 <span data-secretary-count="inbox">—</span></button>
+     <button type="button" data-secretary-mode="incidents" aria-haspopup="dialog" aria-controls="secretaryDetails">异常巡检 <span data-secretary-count="incidents">—</span></button>
+     <small id="secretaryOverview" role="status" class="muted">等待读取</small>
+    </div>
     <p id="ceoStatus" role="status" class="muted"></p>
     <div class="ceo-table-wrap"><table class="ceo-table"><thead><tr><th>编号</th><th>项目</th><th>工作内容</th><th>优先级</th><th>状态</th><th>最后更新</th><th>操作</th></tr></thead><tbody id="ceoRows"></tbody></table></div>
     <dialog id="ceoEdit" aria-labelledby="ceoEditHeading"><form id="ceoForm"><h2 id="ceoEditHeading">编辑工作</h2><label>编号<input id="ceoId" required pattern="[A-Z]{2,12}-[0-9]{2,6}" maxlength="19"></label><label>项目<input id="ceoProject" required maxlength="120"></label><label>工作内容<input id="ceoTitle" required maxlength="500"></label><div class="ceo-toolbar"><label>优先级<select id="ceoPriority"></select></label><label>状态<select id="ceoState"></select></label></div><label>验收记录 / 下一步<textarea id="ceoEvidence" rows="7" maxlength="30000"></textarea></label><p id="ceoEditStatus" role="status"></p><div class="actions"><button type="button" id="closeCeoEdit">关闭</button><button type="submit" id="ceoSave">保存</button></div><details id="ceoHistory"><summary>历史版本</summary><div id="ceoHistoryRows"></div></details></form></dialog>
-    <div class="projects-head ceo-inbox-heading"><h3>项目员工任务收件箱</h3><button id="refreshSecretary" type="button">刷新收件箱</button></div>
-    <p class="muted">CEO 助理服务于所有已授权项目，协助 CEO 协调团队。员工提出的复杂任务需要审核；固定查询仍由 MCP 执行。执行回执不等于独立验收。</p>
-    <p id="secretaryStatus" role="status"></p><div id="secretaryRows"></div>
+    <dialog id="secretaryDetails" aria-labelledby="secretaryDetailsTitle">
+     <button type="button" id="closeSecretaryDetails" data-team-dialog-close="true" aria-label="关闭弹窗">关闭</button>
+     <h2 id="secretaryDetailsTitle">项目助理</h2>
+     <p id="secretaryDetailsHint" class="muted"></p>
+     <div class="secretary-detail-toolbar"><p id="secretaryStatus" role="status" class="muted"></p><button id="refreshSecretary" type="button">刷新</button></div>
+     <div id="secretaryRows"></div>
+    </dialog>
    </section>
    <section data-panel="talent" hidden><div class="projects-head"><h2 data-module-icon="talent" data-icon-tone="info">人力资源中心</h2><button id="newTalent">＋ 新建职业</button></div><div class="team-tabs" role="group" aria-label="人才分类"><button id="talentRoleTab" aria-pressed="true">职业人才库</button><button id="talentTeamTab" aria-pressed="false">团队模板</button></div><div id="talentRolePanel"><p class="muted">模板可复用，员工归属各自项目。</p><p id="talentStatus" role="status"></p><div id="talentCards" class="talent-grid"></div></div><div id="talentTeamPanel" hidden><p id="teamTemplateStatus" role="status"></p><div id="teamTemplateCards" class="talent-grid"></div></div></section>
    <section data-panel="work-chat" class="work-chat" hidden>

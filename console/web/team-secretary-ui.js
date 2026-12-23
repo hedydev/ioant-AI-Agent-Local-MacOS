@@ -5,7 +5,34 @@ const types={'reason.text':'文本分析','reason.visual':'视觉分析','review
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
 export function bindSecretaryInbox({request,confirm}){
  const root=document.querySelector('#secretaryRows'),status=document.querySelector('#secretaryStatus'),refreshButton=document.querySelector('#refreshSecretary');
- let busy=false,projectCycle=0;
+ let busy=false,projectCycle=0,mode='settings',detailTrigger=null,loaded=false;
+ const detail=document.querySelector('#secretaryDetails'),overview=document.querySelector('#secretaryOverview');
+ const shortcuts=[...document.querySelectorAll('[data-secretary-mode]')];
+ const modes={
+  settings:['项目助理','按项目查看助理和 MCP 委派能力，配置后才启用。'],
+  inbox:['项目员工任务收件箱','复杂任务需要审核；固定查询仍由 MCP 执行。执行回执不等于独立验收。'],
+  incidents:['员工异常巡检','只显示已授权项目的故障证据与会话诊断，不自动重发不确定的任务。']
+ };
+ function selectMode(next){
+  mode=next;document.querySelector('#secretaryDetailsTitle').textContent=modes[mode][0];
+  document.querySelector('#secretaryDetailsHint').textContent=modes[mode][1];
+  for(const section of root.querySelectorAll('[data-secretary-pane]'))section.hidden=section.dataset.secretaryPane!==mode;
+ }
+ function openDetails(next,trigger){
+  detailTrigger=trigger??shortcuts.find(b=>b.dataset.secretaryMode===next);
+  selectMode(next);if(!detail.open)detail.showModal();
+  if(!loaded&&!busy)void refresh();
+ }
+ for(const button of shortcuts)button.onclick=()=>openDetails(button.dataset.secretaryMode,button);
+ document.querySelector('#closeSecretaryDetails').onclick=()=>detail.close();
+ detail.addEventListener('close',()=>{if(detailTrigger?.isConnected)detailTrigger.focus({preventScroll:true});});
+ window.addEventListener('hashchange',()=>{if(detail.open&&location.hash!=='#secretary')detail.close();});
+ function setSummary(projects){
+  const count=(key,value,unknown)=>document.querySelector('[data-secretary-count="'+key+'"]').textContent=unknown?'数据不全':String(value);
+  count('settings',projects.filter(p=>p.settings?.teamEnabled===true||p.settings?.mcpEnabled===true).length+' 启用',projects.some(p=>p.unavailable||!p.settings));
+  count('inbox',projects.reduce((n,p)=>n+(p.rows??[]).filter(r=>r.state==='awaiting_review').length,0)+' 待审',projects.some(p=>p.unavailable));
+  count('incidents',projects.reduce((n,p)=>n+(p.incidents?.rows??[]).filter(r=>!['attachment_read_verified','node_recovered','receipt_verified','not_submitted_verified'].includes(r.state)).length+(p.incidents?.chatDiagnostics??[]).filter(r=>r.state!=='verified').length,0)+' 待核对',projects.some(p=>p.unavailable||!p.incidents));
+ }
  const projectRoot=document.querySelector('#projectSecretaryCard');
  const capabilityDetails=[
   ['teamEnabled','项目 CEO 助理','允许本项目员工向 CEO 助理申请复杂问题分析、交付复核和异常协调；项目故障巡检随此项启用。实际任务仍遵循项目授权和审核。'],
@@ -72,13 +99,17 @@ export function bindSecretaryInbox({request,confirm}){
  }
 
  async function refresh(){
-  if(busy)return;busy=true;refreshButton.disabled=true;status.textContent='正在读取项目任务…';
+  if(busy)return;busy=true;refreshButton.disabled=true;status.textContent='正在读取项目任务…';overview.textContent='正在刷新…';
   try{
    const snapshot=await request({action:'secretaryDashboard'});root.replaceChildren();
    const projects=Array.isArray(snapshot?.projects)?snapshot.projects:[];
-   if(!projects.length)root.append(el('p','当前没有已启用的CEO 助理项目。','muted'));
+   const panes={};
+   for(const key of Object.keys(modes)){const pane=el('div');pane.dataset.secretaryPane=key;panes[key]=pane;root.append(pane);if(!projects.length)pane.append(el('p','当前没有可查看的 CEO 助理项目。','muted'));}
+   setSummary(projects);
    for(const p of projects){
-    const section=el('section',undefined,'card');section.append(el('h3',p.label??p.projectKey));if(p.settings)section.append(settingsCard(p,p.settings,refresh,{editable:true}));
+    const group=key=>{const section=el('section',undefined,'secretary-detail-section');section.append(el('h3',p.label??p.projectKey));panes[key].append(section);return section;};
+    const settings=group('settings');if(p.settings)settings.append(settingsCard(p,p.settings,refresh,{editable:true}));else settings.append(el('p','助理设置暂不可用。','muted'));
+    const incidents=group('incidents');const section=group('inbox');
     if(p.incidents){
      const block=el('div',undefined,'secretary-incidents');block.append(el('h4','员工异常巡检'));
      const scan=p.incidents.scan;
@@ -96,12 +127,12 @@ export function bindSecretaryInbox({request,confirm}){
       const line=el('div',undefined,'secretary-incident');line.style.overflowWrap='anywhere';line.append(el('p',label),el('small',`员工 ${c.member} · 代次 ${c.generation} · 节点 ${c.node} · ${advice??''} · 核对于 ${new Date(c.checked_at).toLocaleTimeString()}`,'muted'));block.append(line);
      }
      if(!p.incidents.rows?.length&&!p.incidents.chatDiagnostics?.some(c=>c.state!=='verified'))block.append(el('p','暂无已记录异常。','muted'));
-     section.append(block);
-    }
+     incidents.append(block);
+    }else incidents.append(el('p','巡检信息暂不可用。','muted'));
     if(p.unavailable)section.append(el('p','任务队列暂时不可用，请刷新。','muted'));
     else if(!p.rows?.length)section.append(el('p','暂无任务。','muted'));
     for(const row of p.rows??[]){
-     const box=el('article',undefined,'card');box.append(el('h4',types[row.action]??'任务'),el('p',states[row.state]??'未知状态','muted'),el('p',row.summary??''),el('small',`任务：${row.task_ref??'—'} · ${row.actor_kind==='owner'?'负责人':'员工'} ${row.actor_kind==='employee'?row.actor_id:''}`));
+     const box=el('article',undefined,'secretary-task-row');box.append(el('h4',types[row.action]??'任务'),el('p',states[row.state]??'未知状态','muted'),el('p',row.summary??''),el('small',`任务：${row.task_ref??'—'} · ${row.actor_kind==='owner'?'负责人':'员工'} ${row.actor_kind==='employee'?row.actor_id:''}`));
      if(row.input_text){const material=el('details');material.append(el('summary','审核输入材料'),el('pre',row.input_text),el('small',row.input_digest,'muted'));box.append(material);}
      if(row.report)box.append(el('p',row.report),el('small',`证据摘要：${row.evidence_digest??'—'}`,'muted'));
      if(row.state==='awaiting_review'){
@@ -117,11 +148,13 @@ export function bindSecretaryInbox({request,confirm}){
        };actions.append(button);
       }box.append(actions);
      }section.append(box);
-    }root.append(section);
+    }
    }
+   loaded=true;selectMode(mode);
    status.textContent='已更新 · '+new Date(snapshot?.observedAt??Date.now()).toLocaleTimeString();
-   if(focusProject){const target=[...root.querySelectorAll('[data-secretary-project]')].find(n=>n.dataset.secretaryProject===focusProject);target?.scrollIntoView({block:'nearest'});target?.querySelector('button')?.focus({preventScroll:true});focusProject='';}
-  }catch{status.textContent='读取失败，保留上次内容。请刷新重试。';}
+   overview.textContent=status.textContent;
+   if(focusProject&&location.hash==='#secretary'){openDetails('settings');const target=[...root.querySelectorAll('[data-secretary-project]')].find(n=>n.dataset.secretaryProject===focusProject);target?.scrollIntoView({block:'nearest'});target?.querySelector('button')?.focus({preventScroll:true});focusProject='';}
+  }catch{status.textContent='读取失败，保留上次内容。请刷新重试。';overview.textContent='刷新失败 · '+(loaded?'保留上次数据':'尚无数据');}
   finally{busy=false;refreshButton.disabled=false;}
  }
  refreshButton.onclick=refresh;return {refresh,refreshProject};
