@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {constants,closeSync,fstatSync,openSync,readFileSync} from 'node:fs';
 const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const PROJECT=/^g-p-[0-9a-f]{32}$/;
@@ -57,4 +58,44 @@ function createBridgeRouteClient({baseUrl,tokenFile,nodeId,profileIds,registryCl
    return {profileId:scope.profileId,projectId:scope.providerProjectId,conversationId:scope.conversationId,actionId:receipt.actionId,pageReady:receipt.pageReady,accountVerified:false,dispatchAuthorized:false,state:receipt.state};
   }catch{return null;}finally{inFlight.delete(key);}
  }});
+}
+
+/** Explicit ordinary message job client. No default scheduling or CDP fallback.
+ * Exact independently granted route; a lost submit is never silently retried.
+ */
+export function createBridgeMessageJobClient({baseUrl,tokenFile,nodeId,profileIds,preparationClient,accountProofClient,fetchImpl=fetch,now=Date.now}){
+ const root=new URL(baseUrl);if(root.protocol!=='http:'||!['127.0.0.1','[::1]','localhost'].includes(root.hostname)||root.pathname!=='/'||root.username||root.password||root.search||root.hash)throw Error('ordinary_job_loopback_required');
+ if(!KEY.test(nodeId||'')||!Array.isArray(profileIds)||!profileIds.length||profileIds.length>100||profileIds.some(id=>!UUID.test(id))||new Set(profileIds).size!==profileIds.length||typeof preparationClient?.prepare!=='function'||typeof accountProofClient?.verifyAccount!=='function')throw Error('ordinary_job_scope_required');
+ const profiles=new Set(profileIds),inFlight=new Set();
+ const scoped=(pin,id)=>pin?.nodeId===nodeId&&profiles.has(pin.profileId)&&pin.accountId===pin.profileId&&PROJECT.test(pin.providerProjectId||'')&&UUID.test(pin.conversationId||'')&&UUID.test(id||'')?{profileId:pin.profileId,projectId:pin.providerProjectId,conversationId:pin.conversationId,requestId:id}:null;
+ const call=async(route,body)=>{
+  try{const token=privateText(tokenFile);if(!/^[a-f0-9]{64}$/.test(token))return null;
+   const res=await fetchImpl(new URL(route,root),{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(10000)});
+   const result=await res.json();if(res.status===409&&result?.error==='JOB_NOT_FOUND')return {absent:true};if(!res.ok)return null;return result;
+  }catch{return null;}
+ };
+ const receipt=(scope,r)=>{
+  if(!r||r.profileId!==scope.profileId||r.projectId!==scope.projectId||r.conversationId!==scope.conversationId||r.requestId!==scope.requestId||!['dispatching','sent','streaming','complete','uncertain','not_submitted'].includes(r.state)||!/^[a-f0-9]{64}$/.test(r.payloadFingerprint||'')||!['instant','default'].includes(r.modelMode)||typeof r.modelVerified!=='boolean'||![null,true,false].includes(r.submitted)||typeof r.verifiedCompletion!=='boolean')return null;
+  if(r.state==='complete'&&(!r.verifiedCompletion||r.submitted!==true||typeof r.reply!=='string'||!r.reply.trim()||r.modelMode==='instant'&&!r.modelVerified))return null;
+  if(r.state!=='complete'&&(r.verifiedCompletion||r.reply!==null))return null;
+  return {requestId:scope.requestId,profileId:scope.profileId,projectId:scope.projectId,conversationId:scope.conversationId,state:r.state,payloadFingerprint:r.payloadFingerprint,submitted:r.submitted,verifiedCompletion:r.verifiedCompletion,reply:r.reply,modelMode:r.modelMode,modelVerified:r.modelVerified,updatedAt:r.updatedAt};
+ };
+ return Object.freeze({
+  async inspect(pin,requestId){const scope=scoped(pin,requestId);if(!scope)return null;return receipt(scope,await call('/v1/provider/ordinary-job-state',scope));},
+  async submit(pin,{requestId,text,modelMode='instant'}={}){
+   const scope=scoped(pin,requestId);if(!scope||typeof text!=='string'||!text.trim()||Buffer.byteLength(text.trim())>40000||!['instant','default'].includes(modelMode)||inFlight.has(requestId))return null;
+   const body=text.trim(),hash=createHash('sha256').update(JSON.stringify([body,modelMode])).digest('hex');inFlight.add(requestId);
+   try{
+    const existing=await call('/v1/provider/ordinary-job-state',scope);
+    if(!existing)return null;
+    if(existing.absent!==true){const prior=receipt(scope,existing);return prior?.payloadFingerprint===hash?prior:null;}
+    const prepared=await preparationClient.prepare(pin);
+    if(!prepared?.pageReady||prepared.dispatchAuthorized!==false||prepared.profileId!==scope.profileId||prepared.projectId!==scope.projectId||prepared.conversationId!==scope.conversationId)return null;
+    const proof=await accountProofClient.verifyAccount(pin);
+    if(proof?.accountVerified!==true||proof.dispatchAuthorized!==false||proof.profileId!==scope.profileId||proof.projectId!==scope.projectId||proof.conversationId!==scope.conversationId||!UUID.test(proof.actionId||'')||!Number.isSafeInteger(proof.expiresAt)||proof.expiresAt<=now())return null;
+    const result=receipt(scope,await call('/v1/provider/ordinary-jobs',{...scope,proofId:proof.actionId,text:body,modelMode}));
+    return result?.payloadFingerprint===hash?result:null;
+   }finally{inFlight.delete(requestId);}
+  }
+ });
 }

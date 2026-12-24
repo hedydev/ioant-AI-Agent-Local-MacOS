@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import crypto from 'node:crypto';import {createRegistryRouteProofClient,createBridgePreparationClient,createBridgeAccountProofClient} from '../console/team-registry-route-proof.mjs';import {createProviderRoutePilot} from '../console/team-provider-route-pilot.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import crypto from 'node:crypto';import {createRegistryRouteProofClient,createBridgePreparationClient,createBridgeAccountProofClient,createBridgeMessageJobClient} from '../console/team-registry-route-proof.mjs';import {createProviderRoutePilot} from '../console/team-provider-route-pilot.mjs';
 const uuid=()=>crypto.randomUUID();
 function fixture(t){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'br-registry-proof-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));const tokenFile=path.join(dir,'token'),token='a'.repeat(64);fs.writeFileSync(tokenFile,token,{mode:0o600});const profileId=uuid(),registryNodeId=uuid(),pin={nodeId:'i7',projectKey:'qa',memberId:'m',generation:1,profileId,accountId:profileId,providerProjectId:'g-p-'+'a'.repeat(32),conversationId:uuid()};const response={mode:'shadow',verified:true,dispatchAuthorized:false,provider:'session_manager',nodeId:registryNodeId,profileId,projectId:pin.providerProjectId,conversationId:pin.conversationId,verifiedAt:1000,expiresAt:16000};const opts={baseUrl:'http://127.0.0.1:38493/',tokenFile,nodeMap:[{nodeId:'i7',registryNodeId}],now:()=>1000,fetchImpl:async(url,init)=>{assert.equal(url.pathname,'/v1/registry/verify-route');assert.equal(init.redirect,'error');assert.equal(init.method,'POST');assert.equal(init.headers.authorization,'Bearer '+token);assert.deepEqual(JSON.parse(init.body),{profileId:pin.profileId,projectId:pin.providerProjectId,conversationId:pin.conversationId});return Response.json(response);}};return {pin,response,opts,tokenFile};}
 test('exact scoped proof rejects mismatched source, stale evidence, unsafe write grant and non-loopback',async t=>{const f=fixture(t),c=createRegistryRouteProofClient(f.opts);assert.equal((await c.verify(f.pin)).registryNodeId,f.response.nodeId);for(const [k,v] of [['nodeId',uuid()],['conversationId',uuid()],['profileId',uuid()],['projectId','g-p-'+'b'.repeat(32)],['expiresAt',1000],['dispatchAuthorized',true]]){const prev=f.response[k];f.response[k]=v;assert.equal(await c.verify(f.pin),null,k);f.response[k]=prev;}assert.throws(()=>createRegistryRouteProofClient({...f.opts,baseUrl:'https://example.com'}),/loopback/);fs.chmodSync(f.tokenFile,0o644);assert.equal(await c.verify(f.pin),null);});
@@ -28,4 +28,23 @@ test('real account proof is separate, precise and expires without dispatch autho
  const c=createBridgeAccountProofClient({baseUrl:f.opts.baseUrl,tokenFile:f.tokenFile,nodeId:f.pin.nodeId,profileIds:[f.pin.profileId],registryClient:{inspectBridge:async()=>observation},now:()=>1000,fetchImpl:async(url,init)=>{assert.equal(url.pathname,'/v1/provider/verify-account-route');assert.deepEqual(JSON.parse(init.body),expected);return Response.json(receipt);}});
  assert.equal((await c.verifyAccount(f.pin)).accountVerified,true);
  for(const [key,value] of [['accountVerified',false],['dispatchAuthorized',true],['profileId',uuid()],['expiresAt',1000],['verifiedAt',999],['state','page_ready']]){const previous=receipt[key];receipt[key]=value;assert.equal(await c.verifyAccount(f.pin),null,key);receipt[key]=previous;}
+});
+
+test('ordinary job client only submits a new request after exact preparation and proof; duplicate reads receipt',async t=>{
+ const f=fixture(t),id=uuid(),scope={profileId:f.pin.profileId,projectId:f.pin.providerProjectId,conversationId:f.pin.conversationId,requestId:id};
+ let submitted=0,prepared=0,proofs=0,record=null;
+ const c=createBridgeMessageJobClient({baseUrl:f.opts.baseUrl,tokenFile:f.tokenFile,nodeId:f.pin.nodeId,profileIds:[f.pin.profileId],now:()=>1000,
+ preparationClient:{prepare:async()=>{prepared++;return {...scope,pageReady:true,dispatchAuthorized:false}}},
+ accountProofClient:{verifyAccount:async()=>{proofs++;return {...scope,accountVerified:true,dispatchAuthorized:false,actionId:uuid(),expiresAt:16000}}},
+ fetchImpl:async(url,init)=>{const body=JSON.parse(init.body);
+  if(url.pathname.endsWith('ordinary-job-state')){assert.deepEqual(body,scope);return record?Response.json(record):Response.json({error:'JOB_NOT_FOUND'},{status:409});}
+  assert.equal(url.pathname,'/v1/provider/ordinary-jobs');submitted++;assert.equal(body.text,'fixture');
+  record={...scope,state:'dispatching',payloadFingerprint:crypto.createHash('sha256').update(JSON.stringify(['fixture','instant'])).digest('hex'),submitted:null,verifiedCompletion:false,reply:null,modelMode:'instant',modelVerified:false};return Response.json(record,{status:202});
+ }});
+ assert.equal((await c.submit(f.pin,{requestId:id,text:'fixture'})).state,'dispatching');
+ assert.equal((await c.submit(f.pin,{requestId:id,text:'fixture'})).state,'dispatching');
+ assert.equal(await c.submit(f.pin,{requestId:id,text:'different'}),null);
+ assert.equal(submitted,1);assert.equal(prepared,1);assert.equal(proofs,1);
+ record={...record,state:'complete',submitted:true,verifiedCompletion:true,reply:'actual reply',modelVerified:true};assert.equal((await c.inspect(f.pin,id)).reply,'actual reply');
+ record.verifiedCompletion=false;assert.equal(await c.inspect(f.pin,id),null);
 });
