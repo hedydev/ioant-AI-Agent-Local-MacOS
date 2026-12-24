@@ -475,7 +475,8 @@ const title=node('p','正在核验会话名称…','employee-binding-health-note
     choose.onchange=()=>{chosenProfile=ordinaryOptions.find(p=>p.profileId===choose.value)??null;create.dataset.enrollmentChoiceReady=String(!!chosenProfile);create.disabled=!chosenProfile||enrollmentFeedbackLocked((enrollmentFeedbackByProject.get(enrollmentKey(projectKey,m))??enrollmentInitialFeedback(board,m))?.state);result.textContent=chosenProfile?'将在 '+chosenProfile.nodeLabel+' · '+chosenProfile.profileLabel+' 核验账号和 Instant 后创建会话。不可用时不会切换账户。':'请选择已配置的 Profile。';};choose.onchange();
    }
 
-   if(action.retry){
+   if(action.ordinaryRetry){const p=(board.ordinaryCreationProfiles??[]).find(x=>x.profileId===action.profileId);result.textContent='原请求已明确未提交，只能使用原 Profile '+(p?p.nodeLabel+' · '+p.profileLabel:'')+'重新核验；不会回落其他账户。';}
+   if(action.retry&&!action.ordinaryRetry){
     const options=node('label','重试使用的 Provider 节点'),choose=node('select');options.hidden=true;choose.setAttribute('aria-label','重试使用的 Provider 节点');options.append(choose);section.insertBefore(options,create);
     create.disabled=true;create.dataset.enrollmentChoiceReady='false';result.textContent='选择具备 Instant 的节点后再确认创建。';
     void api('lostEmployeeChatNodeOptions',{memberId:m.id,expectedGeneration:m.generation}).then(r=>{

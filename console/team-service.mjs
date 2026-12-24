@@ -741,7 +741,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     enroll:createTeamCreationEnrollment({store:chatCreations,members,client:kit.client,enrollment:chatEnrollment,authorizeProject:authorizeCreationProject}),
     start:createTeamSessionCreation({store:chatCreations,members,creator:kit.employeeChatCreator,inspection:kit.client,authorizeScope})};
   }
-  const creationSummary=r=>({requestId:r.request_id,memberId:r.member_id,generation:r.generation,state:r.state,updatedAt:r.updated_at,...(r.verifiedInstant?{verifiedInstant:true,actualModel:r.actualModel}:{} ),...(r.continuation?{continuation:r.continuation,continuationCheckedAt:r.continuationCheckedAt}:{}),...(r.reconciliationReason?{reconciliationReason:r.reconciliationReason,reconciliationCheckedAt:r.reconciliationCheckedAt}:{})});
+  const creationSummary=r=>({requestId:r.request_id,memberId:r.member_id,generation:r.generation,state:r.state,updatedAt:r.updated_at,...(r.creationTransport?.kind==='ordinary_chrome'?{transport:'ordinary_chrome',profileId:r.creationTransport.profileId,nodeId:r.creationTransport.nodeId}:{}),...(r.verifiedInstant?{verifiedInstant:true,actualModel:r.actualModel}:{} ),...(r.continuation?{continuation:r.continuation,continuationCheckedAt:r.continuationCheckedAt}:{}),...(r.reconciliationReason?{reconciliationReason:r.reconciliationReason,reconciliationCheckedAt:r.reconciliationCheckedAt}:{})});
   const advancingEnrollment=new Map();
   const requireCreation=async(p,id)=>{if(!await authorizeCreationProject(p))throw Error('project_not_authorized');if(typeof id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))throw Error('invalid_creation_request');const row=chatCreations.get(p,id);if(!await authorizeCreationScope(p,row))throw Error('creation_scope_not_authorized');return row;};
   function chatRegistryScope(projectKey,memberId,expectedGeneration){
@@ -1141,7 +1141,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async retryUnsubmittedEmployeeChat(projectKey,{requestId,confirm,replacementNodeId=null,continueEnrollment=false}){
     if(confirm!==true)throw Error('creation_retry_confirmation_required');
     const initial=await requireCreation(projectKey,requestId);
-    if(initial.creationTransport?.kind==='ordinary_chrome')throw Error('ordinary_creation_retry_requires_exact_route');
+    if(initial.creationTransport?.kind==='ordinary_chrome'){if(!ordinaryCreation)throw Error('ordinary_creation_provider_unconfigured');return creationSummary(await ordinaryCreation.retryNotSubmitted(projectKey,requestId,{confirm,continueEnrollment,replacementNodeId}));}
     const priorPin=members.enrollmentNode(projectKey,initial.member_id,initial.generation),policy=await adapters.policy(projectKey);
     const first=initial.state==='not_submitted'&&priorPin&&priorPin.accountId!==initial.account_id&&policy.employeeChatAccountId===initial.account_id?
       {client:creationClient}:creationOperations(projectKey,initial);

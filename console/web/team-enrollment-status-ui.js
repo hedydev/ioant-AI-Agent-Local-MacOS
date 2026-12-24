@@ -95,7 +95,7 @@ export function employeeEnrollmentAction(board,member){
  if(member.enrollmentStatus?.state==='onboarding_running'||ready||(!board.employeeEnrollmentAvailable&&!board.managedStaffingEnabled))return null;
  if(!board.projectChatBinding?.providerProjectId)return member.state==='unbound'?{blocked:'请先在项目设置关联 ChatGPT Project'}:null;
  if(!board.employeeEnrollmentAvailable)return member.state==='unbound'?{blocked:'当前项目的 ChatDock 入职尚不可用'}:null;
- if(creation?.state==='not_submitted'&&['unbound','replacement_pending'].includes(member.state))return {label:'重新创建并入职',requestId:creation.requestId,retry:true};
+ if(creation?.state==='not_submitted'&&['unbound','replacement_pending'].includes(member.state))return {label:'重新创建并入职',requestId:creation.requestId,retry:true,...(creation.transport==='ordinary_chrome'?{ordinaryRetry:true,profileId:creation.profileId}:{})};
  if(creation&&['unbound','replacement_pending','idle'].includes(member.state))return {label:creation.reconciliationReason==='receipt_not_observed'?'核对原回执':'继续入职',requestId:creation.requestId};
  return member.state==='replacement_pending'?{label:'创建新会话并重新入职'}:member.state==='unbound'?{label:'创建会话并入职'}:null;
 }
