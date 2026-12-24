@@ -19,5 +19,13 @@ export function createRegistryRouteProofClient({baseUrl,tokenFile,nodeMap,fetchI
    if(proof?.mode!=='shadow'||proof.verified!==true||proof.dispatchAuthorized!==false||proof.provider!=='session_manager'||proof.nodeId!==registryNodeId||proof.profileId!==pin.profileId||proof.projectId!==pin.providerProjectId||proof.conversationId!==pin.conversationId||!Number.isSafeInteger(proof.verifiedAt)||!Number.isSafeInteger(proof.expiresAt)||proof.verifiedAt<started||proof.verifiedAt>at||proof.expiresAt<=at||proof.expiresAt-proof.verifiedAt!==15000)return null;
    return {verifiedAt:proof.verifiedAt,expiresAt:proof.expiresAt,registryNodeId,profileId:pin.profileId,projectId:pin.providerProjectId,conversationId:pin.conversationId,dispatchAuthorized:false};
   }catch{return null;}
+ },async inspectBridge(pin){
+  const registryNodeId=nodes.get(pin?.nodeId);if(!registryNodeId||typeof pin.profileId!=='string'||!UUID.test(pin.profileId)||pin.accountId!==pin.profileId||typeof pin.providerProjectId!=='string'||!PROJECT.test(pin.providerProjectId)||typeof pin.conversationId!=='string'||!UUID.test(pin.conversationId))return null;
+  const started=now();try{const token=privateText(tokenFile);if(!/^[a-f0-9]{64}$/.test(token))return null;
+   const response=await fetchImpl(new URL('/v1/registry/inspect-bridge-route',root),{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({profileId:pin.profileId,projectId:pin.providerProjectId,conversationId:pin.conversationId}),redirect:'error',signal:AbortSignal.timeout(10000)});if(!response.ok)return null;
+   const result=await response.json(),at=now();
+   if(result?.mode!=='bridge_observation'||result.provider!=='chrome_bridge'||result.nodeId!==registryNodeId||result.profileId!==pin.profileId||result.projectId!==pin.providerProjectId||result.conversationId!==pin.conversationId||result.accountVerified!==false||result.dispatchAuthorized!==false||typeof result.transportConnected!=='boolean'||typeof result.ownerBindingRegistered!=='boolean'||typeof result.openTabObserved!=='boolean'||(!result.transportConnected&&(result.openTabObserved||result.ownerBindingRegistered))||!Number.isSafeInteger(result.observedAt)||result.observedAt<started||result.observedAt>at)return null;
+   return {mode:'bridge_observation',registryNodeId,profileId:pin.profileId,projectId:pin.providerProjectId,conversationId:pin.conversationId,observedAt:result.observedAt,transportConnected:result.transportConnected,ownerBindingRegistered:result.ownerBindingRegistered,openTabObserved:result.openTabObserved,accountVerified:false,dispatchAuthorized:false};
+  }catch{return null;}
  }});
 }

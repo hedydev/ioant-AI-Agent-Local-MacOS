@@ -1,0 +1,2 @@
+# CD-25 ordinary Chrome profile pilot
+The optional BR registry client exposes an exact read-only inspectBridge(pin) operation, separate from verified CDP shadow proof. It rejects a different node, profile, project, conversation, stale timestamp, or any assertion of dispatch authority/account verification. No dispatcher integration or migration is implied. The existing CDP receipt fence is unchanged. Three client tests including negative routes passed. Follow CD-25 ChatDock implementation for actual activation and verified message receipts before enabling employee routing.
