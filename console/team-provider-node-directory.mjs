@@ -75,7 +75,7 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWr
     const exact=accounts.filter(a=>a?.id===n.accountId&&a.profileId===n.profileId);
     const a=exact.length===1?exact[0]:null;
     return a?.authorized===true&&a?.state==='ready'?{...profile,state:'verified'}:
-      {...profile,state:'account_unverified',reason:!a?'profile_mismatch':a.state==='error'?'browser_session_error':['login_required','expired','logged_out'].includes(a.state)?'login_required':'profile_not_ready'};
+      {...profile,state:'account_unverified',reason:!a?'profile_mismatch':a.state==='error'?(a.runtime?.lastError==='CDP is not connected'?'cdp_disconnected':'browser_session_error'):['login_required','expired','logged_out'].includes(a.state)?'login_required':'profile_not_ready'};
    }catch(error){const reason=['chatdock_http_401','chatdock_http_403'].includes(error?.message)?'authorization_failed':error?.name==='AbortError'||error?.name==='TimeoutError'?'connection_timeout':'connection_failed';return {...profile,state:'unreachable',reason};}
   })).then(rows=>latest={state:nodes.size?'observing':'unconfigured',readOnly:true,checkedAt:now(),nodes:rows}).finally(()=>{healthPromise=null;});
   return healthPromise;
@@ -181,7 +181,13 @@ export function createProviderNodeDirectory({catalog,readToken,fetchImpl,pilotWr
   const n=nodes.get(nodeId),client=clients.get(nodeId);
   if(!n||n.accountId!==accountId||!project(projectId)||!uuid(chatId))return {writeState:'unverified'};
   try{
-   const a=(await client.activeJob(accountId,chatId))?.sendAdmission;
+   const result=await client.activeJob(accountId,chatId),a=result?.sendAdmission,u=result?.uncertainJob;
+   // The provider may report SESSION_UNAVAILABLE before returning an
+   // admission code, while its persistent, exact original receipt remains
+   // uncertain. This is evidence to DISPLAY a fence, never to clear it.
+   if(u){
+    return {writeState:u.status==='uncertain'&&u.accountId===accountId&&u.projectId===projectId&&u.conversationId===chatId&&typeof u.requestId==='string'&&u.requestId.length>0?'reconciliation_required':'unverified'};
+   }
    return {writeState:['eligible','busy','reconciliation_required'].includes(a?.state)?a.state:'unverified'};
   }catch{return {writeState:'unverified'};}
  }

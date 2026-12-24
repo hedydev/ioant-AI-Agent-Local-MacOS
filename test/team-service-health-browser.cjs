@@ -11,7 +11,7 @@ const native=http.createServer(async(req,res)=>{
   if(q.action==='board')data={members,tasks:[],operatorControls:{},productRequests:[],roleProfiles:[],onboarding:[{ready:true,memberId,generation:3}],
    chatCreations:[{state:'complete',memberId,generation:3}],ownerWorkChatReady:{qa:true},ownerDmAttachmentReady:{}};
   const primary=defaultGood?{state:'verified',...(writeBlocked?{writeState:'reconciliation_required'}:{})}:{state:'unreachable',reason:'authorization_failed'};
-  const nodes=[{id:'m1',label:'m1 pro',state:good?'verified':'account_unverified',...(!good?{reason:badReason}:writeBlocked?{writeState:'reconciliation_required'}:{})},{id:'i7',label:'mac i7',state:'verified'}];
+  const nodes=[{id:'m1',label:'m1 pro',state:good?'verified':'account_unverified',...(!good?{reason:badReason}:{}),...(writeBlocked?{writeState:'reconciliation_required'}:{})},{id:'i7',label:'mac i7',state:'verified'}];
   if(q.action==='providerNodeSignals')data={checkedAt:Date.now()+clockOffset,nodes,primary};
   if(q.action==='providerConnectionStatus')data={checkedAt:Date.now()+clockOffset,configured:true,reachable:defaultGood,compatible:defaultGood,ready:defaultGood,primary,providerNodes:{nodes,checkedAt:Date.now()+clockOffset}};
   if(q.action==='readEmployeeBindingHealth')data={projectKey:id,checkedAt:Date.now(),members:[{memberId,generation:3,state:good?'verified':'unverified'}]};
@@ -80,7 +80,11 @@ const native=http.createServer(async(req,res)=>{
    badReason='connection_timeout';await page.locator('#checkChatDock').click();
    await page.locator('#providerNodesList').getByText('m1 pro · 连接超时',{exact:true}).waitFor();
    await m1.getByText('连接超时',{exact:true}).waitFor();
-   good=true;await page.locator('#checkChatDock').click();await m1.getByText('正常',{exact:true}).waitFor();
+   badReason='cdp_disconnected';writeBlocked=true;await page.locator('#checkChatDock').click();
+   await m1.getByText('浏览器 CDP 断开 · 写入待核对',{exact:true}).waitFor();
+   await page.locator('#providerNodesList').getByText('m1 pro · 浏览器 CDP 断开 · 写入待核对',{exact:true}).waitFor();
+   assert.equal(await strip.locator('a',{hasText:'mac i7'}).getByText('正常',{exact:true}).count(),1);
+   good=true;writeBlocked=false;await page.locator('#checkChatDock').click();await m1.getByText('正常',{exact:true}).waitFor();
    const box=await strip.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width+1,JSON.stringify({box,width}));
    await page.close();
    // Initial persistent provider fault must survive opening a project from the global dashboard.

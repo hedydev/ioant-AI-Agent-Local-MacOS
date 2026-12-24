@@ -162,3 +162,12 @@ test('explicit node transfer requires same upstream identity and positive origin
  assert.equal(await fixture({...both,guarded:false}).dir.verifySwitchCandidate(b.id,scope,a.id),false);
  assert.equal(await fixture({...both,activities:{...both.activities,[a.id]:target}}).dir.verifySwitchCandidate(b.id,scope,a.id),false);
 });
+
+test('unavailable CDP with exact persisted uncertain receipt still exposes reconciliation fence, and mismatched receipt fails closed',async()=>{
+ const uncertain={status:'uncertain',accountId:a.accountId,projectId:proj,conversationId:id(11),requestId:'original-private',assistantText:'private'};
+ const response={job:null,sendAdmission:{state:'unavailable',code:'SESSION_UNAVAILABLE'},uncertainJob:uncertain};
+ const f=fixture({activities:{[a.id]:response}});
+ assert.deepEqual(await f.dir.writeSignal(a.id,{accountId:a.accountId,projectId:proj,chatId:id(11)}),{writeState:'reconciliation_required'});
+ assert.deepEqual(await f.dir.writeSignal(a.id,{accountId:a.accountId,projectId:proj,chatId:id(12)}),{writeState:'unverified'});
+ assert.deepEqual(await f.dir.writeSignal(a.id,{accountId:a.accountId,projectId:'g-p-'+'c'.repeat(32),chatId:id(11)}),{writeState:'unverified'});
+});

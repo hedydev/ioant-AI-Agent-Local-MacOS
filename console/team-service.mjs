@@ -728,7 +728,9 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     if(scope?.writerNodeId&&!candidates.has(scope.writerNodeId))candidates.set(scope.writerNodeId,scope);
    }
    const nodes=await Promise.all((snapshot.nodes??[]).map(async n=>{
-    const s=candidates.get(n.id);if(n.state!=='verified'||!s)return n;
+    const s=candidates.get(n.id);
+    const sessionFault=n.state==='account_unverified'&&['browser_session_error','cdp_disconnected'].includes(n.reason);
+    if((n.state!=='verified'&&!sessionFault)||!s)return n;
     const key=JSON.stringify([projectKey,n.id,s.memberId,s.generation,s.conversationId]);
     let cached=writeSignalCache.get(key);
     if(!cached||Date.now()-cached.at>=10000){
@@ -737,7 +739,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     }
     const proof=await cached.promise;let fresh;try{fresh=chatRegistryScope(projectKey,s.memberId,s.generation);}catch{return n;}
     if(JSON.stringify(fresh)!==JSON.stringify(s))return n;
-    return {...n,writeState:proof?.writeState??'unverified'};
+    return {...n,writeState:sessionFault&&proof?.writeState!=='reconciliation_required'?'unverified':proof?.writeState??'unverified'};
    }));return {...snapshot,nodes};
   }
   let primaryProbe=null,primaryLatest=null;

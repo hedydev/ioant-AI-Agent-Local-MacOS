@@ -39,7 +39,8 @@ function renderNodeDirectory(summary,list,data,rename){
  summary.textContent=data?.state==='configuration_error'?'节点配置无效，未启用多节点检查。':
   !data?'暂时无法核对节点。':rows.length?'已配置 '+rows.length+' 个节点。':'尚未配置额外的 Provider 节点。';
  list.replaceChildren(...rows.map(row=>{
-  const li=document.createElement('li'),label=row.state==='verified'&&row.writeState==='reconciliation_required'?['账号已核对 · 写入待核对','danger']:row.state==='verified'&&row.writeState==='busy'?['账号已核对 · 正在执行','warning']:providerHealthReason(row.reason)??(Object.hasOwn(nodeLabels,row.state)?nodeLabels[row.state]:nodeLabels.unknown);
+  const li=document.createElement('li'),connection=providerHealthReason(row.reason)??(Object.hasOwn(nodeLabels,row.state)?nodeLabels[row.state]:nodeLabels.unknown),
+    label=row.writeState==='reconciliation_required'?[connection[0]+' · 写入待核对','danger']:row.state==='verified'&&row.writeState==='busy'?['账号已核对 · 正在执行','warning']:connection;
   li.dataset.tone=label[1];const line=document.createElement('span');line.textContent=row.label+' · '+label[0];li.append(line);
   if(data.editable&&rename){
    const edit=document.createElement('button'),field=document.createElement('input'),save=document.createElement('button'),feedback=document.createElement('small');

@@ -27,3 +27,8 @@ test('unexpected status reason cannot crash or pretend known health',()=>{
  const rows=providerHealthRows({checkedAt:100,nodes:[{id:'a',label:'M1',state:'unreachable',reason:'constructor'},{id:'b',label:'i7',state:'__proto__',reason:'__proto__'}]});
  assert.deepEqual(rows.slice(2).map(r=>[r.status,r.tone]),[['未连接','danger'],['未检查','neutral']]);
 });
+
+test('connection failure and known reconciliation fence are simultaneously visible, never healthy',()=>{
+ const row=providerHealthRows({checkedAt:100,nodes:[{id:'m1',label:'M1',state:'account_unverified',reason:'cdp_disconnected',writeState:'reconciliation_required'}]}).find(r=>r.id==='m1');
+ assert.equal(row.status,'浏览器 CDP 断开 · 写入待核对');assert.equal(row.tone,'danger');
+});

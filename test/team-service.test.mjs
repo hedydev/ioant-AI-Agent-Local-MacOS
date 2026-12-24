@@ -227,3 +227,29 @@ test('replacement create, restart recovery and strict onboarding use only persis
   const displayAfter=await service.browserBindingDisplayRows();assert.equal(displayAfter.length,1);assert.equal(displayAfter[0].conversationId,fresh);assert.equal(displayAfter[0].node,'mac i7');assert.equal(displayAfter[0].generation,3);assert.equal(displayAfter[0].employee,'Synthetic developer');
  }finally{await service?.close();rmSync(root,{recursive:true,force:true});}
 });
+
+test('service health reads only exact registered faulted node receipt and preserves simultaneous fence',async()=>{
+ const root=realpathSync(mkdtempSync(join(tmpdir(),'team-service-faulted-write-')));
+ const p='lab',projectId='g-p-'+'a'.repeat(32),accountId='11111111-1111-4111-8111-111111111111',chatId='22222222-2222-4222-8222-222222222222';
+ let service,proof='reconciliation_required',calls=0;
+ const denied=async()=>{throw Error('not needed')};
+ try{
+  service=openTeamService({dataRoot:join(root,'data'),workspaceRoot:join(root,'workspaces'),providers:new Map(),adapters:{
+   policy:async x=>({authorized:x===p,paused:true,employeeChatAccountId:accountId}),
+   providerNodeDirectory:{snapshot:async()=>({state:'observing',nodes:[{id:'m1',label:'M1',state:'account_unverified',reason:'cdp_disconnected'},{id:'i7',label:'i7',state:'verified'}]}),
+    defaultNodeForAccount:id=>id===accountId?'m1':null,
+    writeSignal:async(node,scope)=>{assert.equal(node,'m1');assert.deepEqual(scope,{accountId,projectId,chatId});calls++;return {writeState:proof};}},
+   chatdockStatus:async()=>({configured:true,reachable:true,compatible:true,accountsChecked:true,ready:false}),
+   resolveSession:denied,resolveRepository:denied,resolveBase:denied,acquireLeases:denied,verifyLeases:denied,buildContext:denied,health:async()=>[],verifyTaskEvidence:denied,withSettlementLock:denied,verifyAcceptance:denied,revokeTaskAccess:denied
+  }});
+  await service.registerProjectType(p,'development');await service.registerChatProject(p,{alias:p,providerProjectId:projectId,projectName:'Fixture'});
+  const member=await service.createMember(p,{name:'Fixture QA',role:'qa'});
+  service.stores.chatRegistry.registerChat({projectKey:p,memberId:member.id,memberLabel:'qa',generation:1,url:'https://chatgpt.com/g/'+projectId+'/c/'+chatId,createdAt:Date.now()});
+  service.stores.chatRegistry.recordVerification(p,chatId,{accountId,generation:1,verifiedAt:Date.now()});
+  service.stores.members.bind(p,member.id,{sessionKey:chatId,expectedGeneration:0});
+  await assert.rejects(service.readProviderNodeSignals('other'),/project_not_authorized/);assert.equal(calls,0);
+  const out=await service.readProviderNodeSignals(p);
+  assert.equal(out.nodes[0].state,'account_unverified');assert.equal(out.nodes[0].reason,'cdp_disconnected');assert.equal(out.nodes[0].writeState,'reconciliation_required');assert.equal(out.nodes[1].state,'verified');assert.equal(calls,1);
+  assert.equal(JSON.stringify(out).includes(chatId),false);
+ }finally{service?.close();rmSync(root,{recursive:true,force:true});}
+});
