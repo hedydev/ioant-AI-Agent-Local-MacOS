@@ -1,6 +1,6 @@
 const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const base=path.join(__dirname,'../console/web');
-const id='fixture',memberId='qa';let good=true,defaultGood=true,writeBlocked=false,badReason="browser_session_error",clockOffset=0;const requests=[];
+const id='fixture',memberId='qa';let good=true,defaultGood=true,writeBlocked=false,badReason="browser_session_error",clockOffset=0,ordinaryEnabled=false;const requests=[];
 const members=[{id:memberId,name:'Archived acknowledgment',state:'idle',role:'developer',generation:3,chatBinding:{state:'bound'},enrollmentStatus:{state:'ready'}}];
 const native=http.createServer(async(req,res)=>{
  const u=new URL(req.url,'http://fixture');
@@ -12,8 +12,9 @@ const native=http.createServer(async(req,res)=>{
    chatCreations:[{state:'complete',memberId,generation:3}],ownerWorkChatReady:{qa:true},ownerDmAttachmentReady:{}};
   const primary=defaultGood?{state:'verified',...(writeBlocked?{writeState:'reconciliation_required'}:{})}:{state:'unreachable',reason:'authorization_failed'};
   const nodes=[{id:'m1',label:'m1 pro',state:good?'verified':'account_unverified',...(!good?{reason:badReason}:{}),...(writeBlocked?{writeState:'reconciliation_required'}:{})},{id:'i7',label:'mac i7',state:'verified'}];
-  if(q.action==='providerNodeSignals')data={checkedAt:Date.now()+clockOffset,nodes,primary};
-  if(q.action==='providerConnectionStatus')data={checkedAt:Date.now()+clockOffset,configured:true,reachable:defaultGood,compatible:defaultGood,ready:defaultGood,primary,providerNodes:{nodes,checkedAt:Date.now()+clockOffset}};
+  const ordinaryProfiles=ordinaryEnabled?[{id:'ordinary-a',label:'m1 pro · ab',transport:'chrome_bridge',state:'account_unverified',reason:'bridge_connected_unverified'},{id:'ordinary-b',label:'m1 pro · Free QA',transport:'chrome_bridge',state:'unknown',reason:'bridge_not_observed'}]:[];
+  if(q.action==='providerNodeSignals')data={checkedAt:Date.now()+clockOffset,nodes,primary,ordinaryProfiles};
+  if(q.action==='providerConnectionStatus')data={checkedAt:Date.now()+clockOffset,configured:true,reachable:defaultGood,compatible:defaultGood,ready:defaultGood,primary,providerNodes:{nodes,ordinaryProfiles,checkedAt:Date.now()+clockOffset}};
   if(q.action==='readEmployeeBindingHealth')data={projectKey:id,checkedAt:Date.now(),members:[{memberId,generation:3,state:good?'verified':'unverified'}]};
   if(q.action==='listOwnerWorkChat')data={messages:[]};
   if(q.action==='talentCatalog'||q.action==='teamTemplates')data={templates:[]};
@@ -86,6 +87,15 @@ const native=http.createServer(async(req,res)=>{
    assert.equal(await strip.locator('a',{hasText:'mac i7'}).getByText('正常',{exact:true}).count(),1);
    good=true;writeBlocked=false;await page.locator('#checkChatDock').click();await m1.getByText('正常',{exact:true}).waitFor();
    const box=await strip.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width+1,JSON.stringify({box,width}));
+   ordinaryEnabled=true;good=false;badReason='login_required';
+   await page.locator('#checkChatDock').click();
+   await page.locator('#providerNodesList').getByText('m1 pro · 需要重新登录',{exact:true}).waitFor();
+   await page.locator('#ordinaryProviderProfilesList').getByText('m1 pro · ab · 已连接 · 账号待核验',{exact:true}).waitFor();
+   await page.locator('#ordinaryProviderProfilesList').getByText('m1 pro · Free QA · 尚无精确连接证据',{exact:true}).waitFor();
+   await strip.locator('a',{hasText:'m1 pro · ab · Chrome Bridge'}).getByText('已连接 · 账号待核验',{exact:true}).waitFor();
+   assert.equal(await strip.locator('a',{hasText:'m1 pro · Provider API'}).getByText('需要重新登录',{exact:true}).count(),1);
+   const mixedBox=await strip.boundingBox();assert.ok(mixedBox.x>=0&&mixedBox.x+mixedBox.width<=width+1);
+   ordinaryEnabled=false;
    await page.close();
    // Initial persistent provider fault must survive opening a project from the global dashboard.
    if(width<=700){

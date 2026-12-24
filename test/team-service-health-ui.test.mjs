@@ -32,3 +32,10 @@ test('connection failure and known reconciliation fence are simultaneously visib
  const row=providerHealthRows({checkedAt:100,nodes:[{id:'m1',label:'M1',state:'account_unverified',reason:'cdp_disconnected',writeState:'reconciliation_required'}]}).find(r=>r.id==='m1');
  assert.equal(row.status,'浏览器 CDP 断开 · 写入待核对');assert.equal(row.tone,'danger');
 });
+
+test('legacy CDP login and ordinary Bridge connectivity remain separate without claiming account proof',()=>{
+ const data={checkedAt:100,primary:{state:'unreachable',reason:'login_required'},nodes:[{id:'m1',label:'M1',state:'unreachable',reason:'login_required'}],ordinaryProfiles:[{id:'ordinary-a',label:'M1 · ab',transport:'chrome_bridge',state:'account_unverified',reason:'bridge_connected_unverified'},{id:'ordinary-b',label:'M1 · Free QA',transport:'chrome_bridge',state:'unknown',reason:'bridge_not_observed'}]};
+ const rows=providerHealthRows(data);
+ assert.deepEqual(rows.slice(1).map(r=>[r.name,r.status,r.tone]),[['默认 Provider API','需要重新登录','danger'],['M1 · Provider API','需要重新登录','danger'],['M1 · ab · Chrome Bridge','已连接 · 账号待核验','warning'],['M1 · Free QA · Chrome Bridge','尚无精确连接证据','neutral']]);
+ assert.ok(providerHealthRows(data,{stale:true}).every(r=>r.tone==='neutral'));
+});

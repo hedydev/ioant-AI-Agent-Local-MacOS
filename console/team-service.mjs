@@ -1,4 +1,5 @@
 import {createTeamOrdinaryChromeCreation} from './team-ordinary-chrome-creation.mjs';
+import {createOrdinaryProviderHealth} from './team-ordinary-provider-health.mjs';
 import {createOrdinaryChromeOnboardingTransport} from './team-ordinary-chrome-onboarding.mjs';
 import {createOrdinaryChromeInitialTask,ordinaryInitialTaskProviderKey} from './team-ordinary-chrome-initial-task.mjs';
 import {openOrdinaryChromeSelection} from './team-ordinary-chrome-selection.mjs';
@@ -758,6 +759,13 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   }
   // Read at most one registered candidate per node. Scope is the currently
   // authorized project. Never expose a Chat, account, or job ID in health.
+  const readOrdinaryHealth=createOrdinaryProviderHealth({config:ordinaryConfig});
+  async function observeOrdinaryProfileSignals(projectKey){
+   if(!ordinaryConfig)return [];
+   const projectId=chatRegistry.listProjects().find(p=>p.project_key===projectKey)?.provider_project_id;
+   const scopes=[];for(const m of members.list(projectKey)){if(!m.session_key||m.state==='retired')continue;try{const scope=chatRegistryScope(projectKey,m.id,m.generation);if(scope)scopes.push(scope);}catch{}}
+   return readOrdinaryHealth({projectKey,projectId,scopes,currentScope:chatRegistryScope});
+  }
   const writeSignalCache=new Map();
   async function observeNodeWriteSignals(projectKey,snapshot){
    if(!snapshot||typeof nodeDirectory?.writeSignal!=='function')return snapshot;
@@ -765,7 +773,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    for(const m of members.list(projectKey)){
     if(!m.session_key||m.state==='retired')continue;
     let scope;try{scope=chatRegistryScope(projectKey,m.id,m.generation);}catch{continue;}
-    if(scope?.writerNodeId&&!candidates.has(scope.writerNodeId))candidates.set(scope.writerNodeId,scope);
+    if(scope?.writerNodeId&&scope.route!=='ordinary_chrome'&&scope.route!=='ordinary_selection_required'&&!candidates.has(scope.writerNodeId))candidates.set(scope.writerNodeId,scope);
    }
    const nodes=await Promise.all((snapshot.nodes??[]).map(async n=>{
     const s=candidates.get(n.id);
@@ -1078,14 +1086,14 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    },
    async readProviderNodeSignals(projectKey){
     ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw Error('project_not_authorized');ensure();
-    const [snapshot,primary]=await Promise.all([nodeDirectory?.snapshot(),readPrimaryProviderSignal(projectKey)]);
+    const [snapshot,primary,ordinaryProfiles]=await Promise.all([nodeDirectory?.snapshot(),readPrimaryProviderSignal(projectKey),observeOrdinaryProfileSignals(projectKey)]);
     ensure();const observed=await observeNodeWriteSignals(projectKey,snapshot);
     if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
     const nodes=nodeSelection&&observed?nodeSelection.labelSnapshot(observed):observed??{state:'unconfigured',nodes:[]};
     const primaryNode=nodeDirectory?.defaultNodeForAccount?.(policy.employeeChatAccountId),writeState=nodes.nodes?.find(n=>n.id===primaryNode)?.writeState;
-    return {...nodes,checkedAt:Date.now(),primary:{...primary,...(writeState?{writeState}:{})}};
+    return {...nodes,ordinaryProfiles,checkedAt:Date.now(),primary:{...primary,...(writeState?{writeState}:{})}};
    },
-   async chatdockStatus(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const [status,providerNodes]=await Promise.all([adapters.chatdockStatus?.(projectKey),adapters.providerNodeDirectory?.snapshot()]);ensure();const nodes=await observeNodeWriteSignals(projectKey,providerNodes)??{state:'unconfigured',readOnly:true,nodes:[]};const named=await canUseNodeSelection(projectKey)?nodeSelection.labelSnapshot(nodes):nodes;ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw Error('project_not_authorized');const primaryNode=nodeDirectory?.defaultNodeForAccount?.(policy.employeeChatAccountId),writeState=named.nodes?.find(n=>n.id===primaryNode)?.writeState;return {providerNodes:named,checkedAt:Date.now(),primary:{...publishPrimary(status),...(writeState?{writeState}:{})},diagnostics:teamProviderDiagnosticView(status?.diagnostics),configured:status?.configured===true,reachable:status?.reachable===true,compatible:status?.compatible===true,accountsChecked:status?.accountsChecked===true,ready:status?.ready===true,verifiedCompletion:status?.verifiedCompletion===true,persistentRequestIds:status?.persistentRequestIds===true,instantSelectionSupported:status?.instantSelectionSupported===true};},
+   async chatdockStatus(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const [status,providerNodes,ordinaryProfiles]=await Promise.all([adapters.chatdockStatus?.(projectKey),adapters.providerNodeDirectory?.snapshot(),observeOrdinaryProfileSignals(projectKey)]);ensure();const nodes=await observeNodeWriteSignals(projectKey,providerNodes)??{state:'unconfigured',readOnly:true,nodes:[]};const named=await canUseNodeSelection(projectKey)?nodeSelection.labelSnapshot(nodes):nodes;ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw Error('project_not_authorized');const primaryNode=nodeDirectory?.defaultNodeForAccount?.(policy.employeeChatAccountId),writeState=named.nodes?.find(n=>n.id===primaryNode)?.writeState;return {providerNodes:{...named,ordinaryProfiles},checkedAt:Date.now(),primary:{...publishPrimary(status),...(writeState?{writeState}:{})},diagnostics:teamProviderDiagnosticView(status?.diagnostics),configured:status?.configured===true,reachable:status?.reachable===true,compatible:status?.compatible===true,accountsChecked:status?.accountsChecked===true,ready:status?.ready===true,verifiedCompletion:status?.verifiedCompletion===true,persistentRequestIds:status?.persistentRequestIds===true,instantSelectionSupported:status?.instantSelectionSupported===true};},
    async provisionStandaloneChatProject(p){return runStandaloneChatProvision(p);},
    async standaloneChatProjectOptions(p){
     ensure();

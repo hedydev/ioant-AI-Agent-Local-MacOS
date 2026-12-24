@@ -33,11 +33,11 @@ export function providerDiagnosticsText(d){
  })};
 }
 const nodeLabels={verified:['账号已核对','success'],incompatible:['版本不兼容','danger'],not_ready:['服务未就绪','warning'],account_unverified:['账号或会话配置未核对','warning'],unreachable:['无法连接','danger'],unknown:['状态未知','neutral']};
-function renderNodeDirectory(summary,list,data,rename){
+function renderNodeDirectory(summary,list,data,rename,{ordinary=false}={}){
  if(!summary||!list)return;
  const rows=Array.isArray(data?.nodes)?data.nodes:[];
  summary.textContent=data?.state==='configuration_error'?'节点配置无效，未启用多节点检查。':
-  !data?'暂时无法核对节点。':rows.length?'已配置 '+rows.length+' 个节点。':'尚未配置额外的 Provider 节点。';
+  !data?'暂时无法核对节点。':rows.length?'已配置 '+rows.length+(ordinary?' 个普通 Chrome Profile。':' 个节点。'):ordinary?'当前授权项目没有普通 Chrome Profile 记录。':'尚未配置额外的 Provider 节点。';
  list.replaceChildren(...rows.map(row=>{
   const li=document.createElement('li'),connection=providerHealthReason(row.reason)??(Object.hasOwn(nodeLabels,row.state)?nodeLabels[row.state]:nodeLabels.unknown),
     label=row.writeState==='reconciliation_required'?[connection[0]+' · 写入待核对','danger']:row.state==='verified'&&row.writeState==='busy'?['账号已核对 · 正在执行','warning']:connection;
@@ -59,6 +59,7 @@ function renderNodeDirectory(summary,list,data,rename){
 }
 export function bindProviderSettings({root,load,rename,onSignal}){
  const nodeSummary=root.querySelector('#providerNodesSummary'),nodeList=root.querySelector('#providerNodesList');
+ const ordinarySummary=root.querySelector('#ordinaryProviderProfilesSummary'),ordinaryList=root.querySelector('#ordinaryProviderProfilesList');
  const status=root.querySelector('#chatDockStatus'), button=root.querySelector('#checkChatDock');
  const checked=root.querySelector('#chatDockChecked'), config=root.querySelector('#chatDockConfiguration');
  const diag=root.querySelector('#chatDockRunSummary'),runs=root.querySelector('#chatDockRunOperations');
@@ -79,6 +80,7 @@ export function bindProviderSettings({root,load,rename,onSignal}){
    const state=providerSummary(value);
    renderDiagnostic(value.diagnostics);
    renderNodeDirectory(nodeSummary,nodeList,value.providerNodes??{state:'unconfigured'},rename);
+   renderNodeDirectory(ordinarySummary,ordinaryList,{nodes:value.providerNodes?.ordinaryProfiles??[]},null,{ordinary:true});
    status.textContent=state.label;status.dataset.tone=state.tone;
    const fields=[
     ['连接凭据',value.configured?'已配置 · 由服务器保管':'未配置',value.configured?'success':'warning'],
@@ -93,7 +95,7 @@ export function bindProviderSettings({root,load,rename,onSignal}){
    }));
   }catch(error){
    status.textContent=error.message==='operator_access_denied'?'无权查看连接状态':'无法读取连接状态';
-   status.dataset.tone='danger';config.replaceChildren();renderDiagnostic(null);renderNodeDirectory(nodeSummary,nodeList,null);
+   status.dataset.tone='danger';config.replaceChildren();renderDiagnostic(null);renderNodeDirectory(nodeSummary,nodeList,null);renderNodeDirectory(ordinarySummary,ordinaryList,null,null,{ordinary:true});
   }finally{checked.textContent='最近检查：'+new Date().toLocaleString();pending=false;button.disabled=false;}
  }
  button.onclick=refresh;

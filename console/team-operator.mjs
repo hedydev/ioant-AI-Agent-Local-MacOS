@@ -53,7 +53,8 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
   }
   if(action==='providerNodeSignals'){
    if(principal?.kind!=='local-console'||Object.keys(request).some(k=>k!=='action'))throw Error('operator_access_denied');
-   for(const project of await service.listProjects())
+   const ordered=[...await service.listProjects()].sort((a,b)=>Number(b.projectKey==='ai-team-lab')-Number(a.projectKey==='ai-team-lab'));
+   for(const project of ordered)
     if(await authorize(principal,{projectKey:project.projectKey,action:'chatdockStatus'})===true)return service.readProviderNodeSignals(project.projectKey);
    throw Error('operator_access_denied');
   }
