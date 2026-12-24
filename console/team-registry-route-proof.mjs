@@ -29,3 +29,28 @@ export function createRegistryRouteProofClient({baseUrl,tokenFile,nodeMap,fetchI
   }catch{return null;}
  }});
 }
+
+/** Optional owner-configured preparation lane. The read-only registry consumer
+ * token cannot open tabs. Require a separate local Provider credential, exact
+ * node/Profile allowlist and a fresh scoped registry observation before acting.
+ * A successful page receipt still grants no message dispatch.
+ */
+export function createBridgePreparationClient({baseUrl,tokenFile,nodeId,profileIds,registryClient,fetchImpl=fetch}){
+ const root=new URL(baseUrl);if(root.protocol!=='http:'||!['127.0.0.1','[::1]','localhost'].includes(root.hostname)||root.pathname!=='/'||root.username||root.password||root.search||root.hash)throw Error('bridge_preparation_loopback_required');
+ if(!KEY.test(nodeId||'')||!Array.isArray(profileIds)||!profileIds.length||profileIds.length>100||profileIds.some(id=>!UUID.test(id))||new Set(profileIds).size!==profileIds.length||typeof registryClient?.inspectBridge!=='function')throw Error('bridge_preparation_scope_required');
+ const profiles=new Set(profileIds),inFlight=new Set();
+ return Object.freeze({async prepare(pin){
+  if(pin?.nodeId!==nodeId||!profiles.has(pin.profileId)||pin.accountId!==pin.profileId||!PROJECT.test(pin.providerProjectId||'')||!UUID.test(pin.conversationId||''))return null;
+  const scope={nodeId,profileId:pin.profileId,accountId:pin.accountId,providerProjectId:pin.providerProjectId,conversationId:pin.conversationId};
+  const key=scope.profileId+':'+scope.conversationId;if(inFlight.has(key))return null;inFlight.add(key);
+  try{
+   const observation=await registryClient.inspectBridge(scope);
+   if(!observation||observation.mode!=='bridge_observation'||observation.transportConnected!==true||observation.accountVerified!==false||observation.dispatchAuthorized!==false||observation.profileId!==scope.profileId||observation.projectId!==scope.providerProjectId||observation.conversationId!==scope.conversationId)return null;
+   const token=privateText(tokenFile);if(!/^[a-f0-9]{64}$/.test(token))return null;
+   const response=await fetchImpl(new URL('/v1/provider/activate-chat',root),{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({profileId:scope.profileId,projectId:scope.providerProjectId,conversationId:scope.conversationId}),redirect:'error',signal:AbortSignal.timeout(30000)});
+   if(!response.ok)return null;const receipt=await response.json();
+   if(receipt?.profileId!==scope.profileId||receipt.projectId!==scope.providerProjectId||receipt.conversationId!==scope.conversationId||!UUID.test(receipt.actionId||'')||receipt.accountVerified!==false||receipt.dispatchAuthorized!==false||typeof receipt.pageReady!=='boolean'||receipt.state!==(receipt.pageReady?'page_ready':'not_verified'))return null;
+   return {profileId:scope.profileId,projectId:scope.providerProjectId,conversationId:scope.conversationId,actionId:receipt.actionId,pageReady:receipt.pageReady,accountVerified:false,dispatchAuthorized:false,state:receipt.state};
+  }catch{return null;}finally{inFlight.delete(key);}
+ }});
+}
