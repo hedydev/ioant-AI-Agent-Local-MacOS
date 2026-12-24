@@ -36,7 +36,7 @@ export function bindSecretaryInbox({request,confirm}){
  const projectRoot=document.querySelector('#projectSecretaryCard');
  const capabilityDetails=[
   ['teamEnabled','项目 CEO 助理','允许本项目员工向 CEO 助理申请复杂问题分析、交付复核和异常协调；项目故障巡检随此项启用。实际任务仍遵循项目授权和审核。'],
-  ['mcpEnabled','MCP 复杂任务委派','允许已认证的项目 MCP 提案进入 CEO 助理工作队列，复杂分析可由助理协助。固定查询和原有 MCP 功能仍走原通道，不会自动扩大权限。']
+  ['mcpEnabled','MCP 复杂任务委派','允许经认证的项目 MCP 文本分析请求进入 CEO 助理工作队列。仅已明确授权的只读分析可自动排队；实际系统操作、外部写入和权限变更不由此能力授权。固定查询仍走原 MCP。']
  ];
  let capabilityDialog=null,capabilityPending=null,focusProject='';
  function ensureCapabilityDialog(){
@@ -86,8 +86,8 @@ export function bindSecretaryInbox({request,confirm}){
   header.append(button);box.append(header);
   const chips=el('div',undefined,'secretary-setting-chips');
   for(const [key,title] of capabilityDetails){const chip=el('span',title+'：'+(flags[key]===true?'已开启':'未开启'),'secretary-setting-chip');chip.dataset.enabled=String(flags[key]===true);chips.append(chip);}box.append(chips);
-  const worker=flags.workerState==='recent'?'近期轮询已确认':flags.workerState==='stale'?'轮询已超时':'尚未观察到轮询';
-  const counts=flags.counts??{};const meta=el('p',worker+(flags.lastPollAt?' · '+new Date(flags.lastPollAt).toLocaleTimeString():'')+` · 待审 ${counts.awaiting_review??0} · 排队 ${counts.queued??0} · 执行 ${counts.running??0} · 不确定 ${counts.uncertain??0}`,'muted secretary-setting-meta');box.append(meta);
+  const worker=flags.workerState==='recent'?'近5分钟已轮询':flags.workerState==='stale'?'近5分钟无轮询':'尚未观察到轮询';
+  const counts=flags.counts??{};const meta=el('p',worker+(flags.lastPollAt?' · '+new Date(flags.lastPollAt).toLocaleTimeString():'')+` · 待审 ${counts.awaiting_review??0} · 排队 ${counts.queued??0} · 执行 ${counts.running??0} · 已回复 ${counts.reported??0} · 不确定 ${counts.uncertain??0}`,'muted secretary-setting-meta');box.append(meta);
   return box;
  }
  async function refreshProject(project){
@@ -133,6 +133,7 @@ export function bindSecretaryInbox({request,confirm}){
     else if(!p.rows?.length)section.append(el('p','暂无任务。','muted'));
     for(const row of p.rows??[]){
      const box=el('article',undefined,'secretary-task-row');box.append(el('h4',types[row.action]??'任务'),el('p',states[row.state]??'未知状态','muted'),el('p',row.summary??''),el('small',`任务：${row.task_ref??'—'} · ${row.actor_kind==='owner'?'负责人':row.actor_kind==='mcp_client'?'MCP 独立连接':'员工'} ${['employee','mcp_client'].includes(row.actor_kind)?row.actor_id:''}`));
+     if(Number.isFinite(row.updated_at))box.append(el('small',`更新 ${new Date(row.updated_at).toLocaleString()} · ${row.channel==='mcp'?'MCP': '团队'} · rev ${row.revision}`,'muted'));
      if(row.input_text){const material=el('details');material.append(el('summary','审核输入材料'),el('pre',row.input_text),el('small',row.input_digest,'muted'));box.append(material);}
      if(row.report)box.append(el('p',row.report),el('small',`证据摘要：${row.evidence_digest??'—'}`,'muted'));
      if(row.state==='awaiting_review'){

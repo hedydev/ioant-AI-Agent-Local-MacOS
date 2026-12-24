@@ -13,7 +13,7 @@ const fixture=t=>{
  const root=realpathSync(mkdtempSync(join(tmpdir(),'br-assistant-mcp-')));chmodSync(root,0o700);
  const file=join(root,'secretary.sqlite'),grant=join(root,'mcp-proposal-grant.json'),p='qa-project';
  const q=openTeamSecretaryQueue(file,{settingsRequired:true,resolveActor:async(s,{project})=>project===p&&['owner','secretary'].includes(s)?{verified:true,project:p,kind:s,id:s,generation:0}:null,authorize:async()=>true,verifyTaskRef:async()=>true,verifyEvidence:async(_a,r)=>r.evidence_digest===hash('fixture independent evidence')});chmodSync(file,0o600);
- const write=(connectionId='test-client',enabled=true)=>writeFileSync(grant,JSON.stringify({schemaVersion:1,enabled,project:p,connectionId,generation:1}),{mode:0o600});write();t.after(()=>{q.close();rmSync(root,{recursive:true,force:true});});return{root,p,q,write};
+ const write=(connectionId='test-client',enabled=true,autoQueueText)=>writeFileSync(grant,JSON.stringify({schemaVersion:1,enabled,project:p,connectionId,generation:1,...(autoQueueText===undefined?{}:{autoQueueText})}),{mode:0o600});write();t.after(()=>{q.close();rmSync(root,{recursive:true,force:true});});return{root,p,q,write};
 };
 test('real SDK MCP protocol: scoped proposal → exact owner review → assistant claim/report → original receipt',async t=>{
  const f=fixture(t);await f.q.updateSettings('owner',f.p,{expectedRevision:0,teamEnabled:false,mcpEnabled:true});
@@ -71,4 +71,17 @@ test('pilot mux retains exact generic tool schemas and adds only two scoped prop
   const r=await c.callTool({name:'openclaw_assistant_propose',arguments:{request_key:'mux-qa',summary:'Synthetic reasoning',input_text:'Only assess whether to defer restart; no action.'}});assert.notEqual(r.isError,true);assert.equal(JSON.parse(r.content[0].text).state,'awaiting_review');
   const g=await c.callTool({name:'openclaw_projects',arguments:{}});assert.notEqual(g.isError,true);assert.equal(JSON.parse(g.content[0].text).state,'registered_projects');
  }finally{await c.close();}
+});
+
+
+test('explicit local auto-text grant queues only bounded analysis; caps backlog and claims',async t=>{
+ const f=fixture(t);await f.q.updateSettings('owner',f.p,{expectedRevision:0,teamEnabled:false,mcpEnabled:true});f.write('test-client',true,true);const a=createProposalTools(f.root);t.after(()=>a.close());
+ const req={request_key:'auto-01',summary:'Analyze supplied text only',input_text:'Synthetic data with no operational authority.'};
+ const first=await a.call('openclaw_assistant_propose',req);assert.equal(first.state,'queued');assert.equal(first.verified,false);assert.equal((await a.call('openclaw_assistant_propose',req)).id,first.id);
+ await assert.rejects(a.call('openclaw_assistant_propose',{...req,autoQueueText:true}),/unsupported/);
+ const second=await a.call('openclaw_assistant_propose',{...req,request_key:'auto-02'});
+ const claim=await f.q.claim('secretary',f.p,first.id,{expectedRevision:1});assert.equal(claim.row.state,'running');await assert.rejects(f.q.claim('secretary',f.p,second.id,{expectedRevision:1}),/worker_busy/);
+ for(let i=3;i<=20;i++)await a.call('openclaw_assistant_propose',{...req,request_key:'auto-'+i});await assert.rejects(a.call('openclaw_assistant_propose',{...req,request_key:'auto-21'}),/queue_full/);assert.equal((await a.call('openclaw_assistant_propose',req)).id,first.id);
+ await f.q.updateSettings('owner',f.p,{expectedRevision:1,teamEnabled:false,mcpEnabled:false});await assert.rejects(a.call('openclaw_assistant_propose',{...req,request_key:'auto-22'}),/channel_disabled/);
+ const report=await f.q.report('secretary',f.p,first.id,{expectedRevision:2,claim:claim.claim,summary:'Analysis only; no execution.',evidenceDigest:hash('fixture independent evidence')});assert.equal(report.state,'reported');assert.equal((await a.call('openclaw_assistant_receipt',{id:first.id})).verified,false);
 });

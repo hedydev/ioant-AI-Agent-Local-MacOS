@@ -14,8 +14,8 @@ const sameSecret=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.l
 // A single private queue; authority is derived by the caller's independently
 // authenticated transport. No request field may designate an actor or grant.
 // Employee requests are proposals, never executable instructions.
-export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRef,verifyEvidence,now=Date.now,settingsRequired=false}={}){
- if([resolveActor,authorize,verifyTaskRef,verifyEvidence,now].some(f=>typeof f!=='function'))throw Error('secretary_dependencies_required');
+export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRef,verifyEvidence,now=Date.now,settingsRequired=false,allowAutomaticMcpText=async()=>false}={}){
+ if([resolveActor,authorize,verifyTaskRef,verifyEvidence,now,allowAutomaticMcpText].some(f=>typeof f!=='function'))throw Error('secretary_dependencies_required');
  const db=new DatabaseSync(file);
  db.exec(`PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS secretary_jobs(
@@ -71,13 +71,17 @@ export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRe
    if(actor.kind==='mcp_client'&&(normalized.action!=='reason.text'||normalized.taskRef!=='project:'+project||typeof normalized.inputText!=='string'))throw Error('secretary_task_scope_denied');
    const requestDigest=digest(JSON.stringify(channel==='team'?normalized:{...normalized,channel}));
    if(await verifyTaskRef(actor,normalized)!==true)throw Error('secretary_task_scope_denied');
+   // Only a separately provisioned local owner grant may bypass review for
+   // text analysis; the MCP arguments can never assert this permission.
+   const autoText=actor.kind==='mcp_client'&&await allowAutomaticMcpText(actor,normalized)===true;
    return tx(()=>{
     if(!enabled(project,channel))throw Error('secretary_channel_disabled');
     const old=db.prepare('SELECT * FROM secretary_jobs WHERE project=? AND actor_kind=? AND actor_id=? AND generation=? AND request_key=?').get(project,actor.kind,actor.id,actor.generation,normalized.requestKey);
     if(old){if(old.request_digest!==requestDigest)throw Error('secretary_request_id_conflict');return {created:false,row:view(old)};}
-    const id=randomUUID(),t=now(),state=actor.kind==='owner'?'queued':'awaiting_review';
+    if(actor.kind==='mcp_client'&&db.prepare("SELECT count(*) AS n FROM secretary_jobs WHERE project=? AND actor_kind='mcp_client' AND actor_id=? AND generation=? AND state IN ('awaiting_review','queued','running','uncertain')").get(project,actor.id,actor.generation).n>=20)throw Error('secretary_connection_queue_full');
+    const id=randomUUID(),t=now(),state=actor.kind==='owner'||autoText?'queued':'awaiting_review';
     db.prepare('INSERT INTO secretary_jobs (project,id,request_key,actor_kind,actor_id,generation,action,task_ref,summary,input_digest,request_digest,revision,state,worker_id,claim_digest,report,evidence_digest,created_at,updated_at,input_text,channel) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?,NULL,NULL,NULL,NULL,?,?,?,?)').run(project,id,normalized.requestKey,actor.kind,actor.id,actor.generation,normalized.action,normalized.taskRef,normalized.summary,normalized.inputDigest,requestDigest,state,t,t,normalized.inputText??null,channel);
-    const row=get(project,id);event(row,'submitted',actor);return {created:true,row:view(row)};
+    const row=get(project,id);event(row,autoText?'auto_queued_text':'submitted',actor);return {created:true,row:view(row)};
    });
   },
   async list(principal,project,{limit=100}={}){
@@ -109,6 +113,7 @@ export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRe
    const actor=await actorFor(principal,project,'claim',['secretary']);
    // Claim is a single, durable fence; there is no automatic lease expiry/replay.
    return tx(()=>{const old=checked(project,id,expectedRevision,['queued']),claim=randomUUID();if(!enabled(project,old.channel))throw Error('secretary_channel_disabled');
+    if(db.prepare("SELECT count(*) AS n FROM secretary_jobs WHERE project=? AND worker_id=? AND state='running'").get(project,actor.id).n>0)throw Error('secretary_worker_busy');
     db.prepare("UPDATE secretary_jobs SET state='running',worker_id=?,claim_digest=?,revision=revision+1,updated_at=? WHERE project=? AND id=? AND revision=?").run(actor.id,digest(claim),now(),project,id,old.revision);
     const row=get(project,id);event(row,'claimed',actor);return {row:view(row),claim};});
   },
