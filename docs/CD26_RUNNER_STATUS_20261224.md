@@ -7,3 +7,6 @@
 - 590/590 团队及 CEO 工作台回归，实际受控子进程和真实团队测试中读回 `CD-26 / test / working`（文件 0600）、退出回执与过期未知。并发租约、非 owner 读取、错误任务、未来时钟、权限、单步骤非整任务通过。
 - BR 真实独立 Chrome 1240/390/320 三宽度回归通过，无用户 Chrome 操作。ChatDock 客户端候选独立验证并发布另见 CD 仓库。
 - 规则：Hero Skills 本机 23ed313 `code-modularity.md`、`git-delivery.md`、`execute-staged-work/SKILL.md` 已按需阅读；隔离候选不触及旧生产 checkout。当前只是受控本地命令，不可观测 Dot 云端推理；无可信信号显示未知。
+
+## 正式服务验收 20:24
+实际 BR 正式监听 18542/18543 切换至 d665a39，原程序及 SQLite 可回滚备份通过，员工/创建/消息回执行前后一致，无在途或不确定员工写操作被改变。正式 owner-only `ceoRunnerStatus` 真实读回 CD-26 / build / working（正在执行 ChatDock 1770 Mac 构建），i7 原 Provider verified、M1 原 CDP unverified 防护保持，AI-Team-Lab 普通 Chrome 试点配置不变。正式 GitHub release/ai-team-desktop 已正常快进。此次 BR 为服务端 Web 功能，原 Mac/iOS 1422/1423 壳继续兼容，不额外重打相同壳。
