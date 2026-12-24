@@ -101,3 +101,23 @@ export function createBridgeMessageJobClient({baseUrl,tokenFile,nodeId,profileId
   }
  });
 }
+
+// Separate, exact Profile+Project creation lane. A receipt cannot grant
+// ordinary message dispatch; that requires an independent conversation grant.
+export function createOrdinaryChromeCreationClient({baseUrl,tokenFile,profileProjects,fetchImpl=fetch}){
+ const root=new URL(baseUrl);if(root.protocol!=='http:'||!['127.0.0.1','[::1]','localhost'].includes(root.hostname)||root.pathname!=='/'||root.username||root.password||root.search||root.hash)throw Error('ordinary_creation_loopback_required');
+ if(!Array.isArray(profileProjects)||!profileProjects.length||profileProjects.length>128||profileProjects.some(p=>!p||Object.keys(p).length!==2||!UUID.test(p.profileId||'')||!PROJECT.test(p.projectId||'')))throw Error('ordinary_creation_scope_required');
+ const allowed=new Set(profileProjects.map(p=>p.profileId+':'+p.projectId)),running=new Set();if(allowed.size!==profileProjects.length)throw Error('ordinary_creation_scope_duplicate');
+ const scope=(p,g,id)=>allowed.has(p+':'+g)&&UUID.test(id||'')?{profileId:p,projectId:g,requestId:id}:null;
+ async function call(route,body){try{const token=privateText(tokenFile);if(!/^[a-f0-9]{64}$/.test(token))return null;const res=await fetchImpl(new URL(route,root),{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(10000)}),r=await res.json();if(res.status===409&&r?.error==='CREATION_NOT_FOUND')return {absent:true};return res.ok?r:null;}catch{return null;}}
+ function receipt(s,r){
+  if(!r||r.profileId!==s.profileId||r.projectId!==s.projectId||r.requestId!==s.requestId||!['reserved','dispatching','complete','uncertain','not_submitted'].includes(r.state)||!/^sha256:[a-f0-9]{64}$/.test(r.payloadFingerprint||'')||!['instant','default'].includes(r.requestedMode)||typeof r.modelVerified!=='boolean'||typeof r.eligibleForAutomation!=='boolean')return null;
+  if(r.state==='complete'){if(!UUID.test(r.conversationId||'')||r.url!==`https://chatgpt.com/g/${s.projectId}/c/${r.conversationId}`||r.receiptSource!=='browser_submission'||r.eligibleForAutomation!==(r.requestedMode==='instant'&&r.modelVerified===true))return null;}
+  else if(r.conversationId!==null||r.url!==null||r.eligibleForAutomation)return null;
+  return {...s,state:r.state,payloadFingerprint:r.payloadFingerprint,requestedMode:r.requestedMode,modelVerified:r.modelVerified,conversationId:r.conversationId,url:r.url,receiptSource:r.receiptSource,eligibleForAutomation:r.eligibleForAutomation,updatedAt:r.updatedAt};
+ }
+ return Object.freeze({
+  async inspect({profileId,projectId,requestId}){const s=scope(profileId,projectId,requestId);if(!s)return null;return receipt(s,await call('/v1/provider/ordinary-creation-state',s));},
+  async create({profileId,projectId,requestId,text,modelMode='instant'}){const s=scope(profileId,projectId,requestId);if(!s||typeof text!=='string'||!text.trim()||text.length>40000||Buffer.byteLength(text)>120000||!['instant','default'].includes(modelMode)||running.has(requestId))return null;const hash='sha256:'+createHash('sha256').update(JSON.stringify([profileId,projectId,text,modelMode])).digest('hex');running.add(requestId);try{const existing=await call('/v1/provider/ordinary-creation-state',s);if(!existing)return null;if(existing.absent!==true){const prior=receipt(s,existing);return prior?.payloadFingerprint===hash?prior:null;}const r=receipt(s,await call('/v1/provider/ordinary-creations',{...s,text,modelMode}));return r?.payloadFingerprint===hash?r:null;}finally{running.delete(requestId);}}
+ });
+}
