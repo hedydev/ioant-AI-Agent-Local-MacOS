@@ -126,3 +126,8 @@ Ollama服务状态和模型驻留内存。近期完成复用原有2分钟完成�
 只重启本伴随浮窗，项目任务、MCP/Tunnel和Ollama均未重启。
 `--preview-compact <snapshot.json> <output.png>` 可渲染相同迷你布局；
 离屏渲染跳过不产生视觉内容的原生鼠标拖动层，避免ImageRenderer占位符。
+
+### Monitor child recovery
+The floating panel supervises only its own metadata bridge process. An unexpected exit, EOF, or 45 seconds without a valid status frame causes a single-child recovery with 1–60 second exponential backoff. Successful frames reset the backoff; intentional app quit cancels retry and watchdog timers. If a child has been asked to terminate but has not exited, no duplicate child is launched. None of these actions restarts the Gateway, cancels a project task, or loads/unloads an Ollama model. The UI continues to hide stale model readings instead of showing guessed zero.
+
+2026-12-25 local acceptance: Swift build and 15 status/queue tests passed. Real disposable app process was launched, its exact metadata process received SIGTERM, a different child automatically appeared with one child maximum, remained live, and no child remained after intentional app exit. Existing installed companion and actual jobs were left untouched in that acceptance.
