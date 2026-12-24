@@ -10,6 +10,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
    if(q.action==='dashboard')result={projects:[]};
    if(q.action==='secretaryDashboard')result={projects:[]};
    if(q.action==='ceoWorkbenchList')result=db.list();
+   if(q.action==='ceoRunnerStatus')result={runnerActivity:db.runner.observation(),observedAt:Date.now()};
    if(q.action==='ceoWorkbenchHistory')result=db.history(q.id);
    if(q.action==='ceoWorkbenchUpdate')result=db.update({id:q.id,expectedRevision:q.expectedRevision,patch:q.patch});
    if(q.action==='ceoWorkbenchAdd')result=db.add(q.row);

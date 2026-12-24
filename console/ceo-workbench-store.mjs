@@ -1,3 +1,4 @@
+import {createCeoRunnerState} from './ceo-runner-state.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {openSync,closeSync} from 'node:fs';
 const ID=/^[A-Z]{2,12}-[0-9]{2,6}$/;
@@ -29,8 +30,10 @@ export function openCeoWorkbench(file,{now=Date.now}={}){
  const log=(r,actor)=>db.prepare('INSERT INTO ceo_task_events VALUES(?,?,?,?,?)').run(r.id,r.revision,JSON.stringify(r),actor,r.updated_at);
  const validate=r=>{if(!exact(r,['id','project','title','status','priority','evidence'])||!ID.test(r.id)||!text(r.project,120)||!text(r.title,500)||!statuses.includes(r.status)||!priorities.includes(r.priority)||!(r.evidence===''||text(r.evidence,30000)))throw Error('ceo_task_invalid');};
  const insert=(r,actor)=>{validate(r);db.prepare('INSERT INTO ceo_tasks VALUES(?,?,?,?,?,?,1,?)').run(r.id,r.project,r.title,r.status,r.priority,r.evidence,now());const row=q(r.id);log(row,actor);return row;};
+ const runner=createCeoRunnerState(db,file,{now,tx,taskExists:id=>!!q(id)});
  return {
-  list(){return {rows:db.prepare('SELECT * FROM ceo_tasks ORDER BY id').all(),activity:db.prepare('SELECT * FROM ceo_activity WHERE id=1').get()??null,observedAt:now(),statuses,priorities};},
+  runner,
+  list(){return {runnerActivity:runner.observation(),rows:db.prepare('SELECT * FROM ceo_tasks ORDER BY id').all(),activity:db.prepare('SELECT * FROM ceo_activity WHERE id=1').get()??null,observedAt:now(),statuses,priorities};},
   importMarkdown(source){const rows=parseTaskMarkdown(source);return tx(()=>{if(db.prepare('SELECT count(*) AS n FROM ceo_tasks').get().n!==0)throw Error('ceo_import_already_initialized');for(const r of rows)insert(r,'migration');return {count:rows.length};});},
   add(r){return tx(()=>insert(r,'owner'));},
   update({id,expectedRevision,patch}){if(!ID.test(id)||!Number.isSafeInteger(expectedRevision)||!patch||typeof patch!=='object'||Array.isArray(patch)||!Object.keys(patch).length||Object.keys(patch).some(k=>!['project','title','status','priority','evidence'].includes(k)))throw Error('ceo_task_invalid');
