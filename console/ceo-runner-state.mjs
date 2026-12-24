@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {closeSync,constants,fstatSync,lstatSync,openSync,readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
 import {dirname,join} from 'node:path';
+import {homedir} from 'node:os';
 export const RUNNER_TTL=15_000;
 export const RUNNER_STEPS=Object.freeze(['test','build','git','diagnose','publish','receipt','inspect']);
 const tasks=/^[A-Z]{2,12}-[0-9]{2,6}$/;
@@ -17,12 +18,20 @@ export function observeRunner(record,stamp=Date.now()){
  if(!record||Object.keys(record).length!==7||record.version!==1||!uuid.test(record.runId??'')||!tasks.test(record.taskId??'')||!RUNNER_STEPS.includes(record.step)||!states.has(record.state)||!Number.isSafeInteger(record.startedAt)||!Number.isSafeInteger(record.observedAt)||record.startedAt<=0||record.observedAt<record.startedAt)return null;
  return fresh(record,stamp)?record:{...record,state:'unknown'};
 }
-function publish(file,record){
- if(file===':memory:')return;
- const dest=pathFor(file);try{privateFile(dest);}catch(e){if(e.code!=='ENOENT')throw e;}
+function publishAt(dest,record){try{privateFile(dest);}catch(e){if(e.code!=='ENOENT')throw e;}
  const tmp=dest+'.'+randomUUID()+'.tmp';let fd;
  try{fd=openSync(tmp,'wx',0o600);writeFileSync(fd,JSON.stringify(record));closeSync(fd);fd=undefined;renameSync(tmp,dest);}
  finally{if(fd!==undefined)closeSync(fd);try{unlinkSync(tmp);}catch(e){if(e.code!=='ENOENT')throw e;}}
+}
+// macOS launch agents must never open Documents or another protected path.
+// Only the local, owner-enabled supervisor mirrors into ICD's own data dir.
+function publish(file,record){
+ if(file===':memory:')return;
+ publishAt(pathFor(file),record);
+ const marker=join(dirname(file),'ceo-runner-local-mirror.json');
+ try{const m=privateFile(marker);if(m.size>256)return;const config=JSON.parse(readFileSync(marker,'utf8'));if(Object.keys(config).length!==2||config.version!==1||config.chatDockLocalMirror!==true)return;
+  const dir=join(homedir(),'Library/Application Support/com.ioant.chatdock'),d=lstatSync(dir);if(!d.isDirectory()||d.uid!==process.getuid()||d.mode&0o077)return;publishAt(join(dir,'ceo-runner-status.json'),record);
+ }catch(e){if(e.code!=='ENOENT')console.warn('runner_local_mirror_unavailable');}
 }
 export function readRunnerProjection(file,stamp=Date.now()){
  let fd;try{const a=privateFile(file);fd=openSync(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);const b=fstatSync(fd);if(!b.isFile()||b.ino!==a.ino||b.dev!==a.dev||b.uid!==process.getuid()||(b.mode&0o077)!==0||b.size>2048)return null;return observeRunner(JSON.parse(readFileSync(fd,'utf8')),stamp);}catch{return null;}finally{if(fd!==undefined)closeSync(fd);}
