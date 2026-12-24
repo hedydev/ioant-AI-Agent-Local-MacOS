@@ -63,6 +63,11 @@ export function openSecretaryIncidents(file,{now=Date.now}={}){
     return get.get(p,id);
    });
   },
+  openReceiptPage(p,after=''){
+   // Stable keyset rotation across historical unresolved incidents. Local
+   // misses do not modify checked_at or consume network retry budget.
+   return db.prepare("SELECT * FROM secretary_incidents WHERE project=? AND state='open' AND source IN ('dispatch','execution','owner_work_chat','attachment') AND id>? ORDER BY id LIMIT 16").all(p,after);
+  },
   conversationDue(p,x,minMs=120000){
    const row=db.prepare('SELECT checked_at FROM secretary_chat_diagnostics WHERE project=? AND member=? AND generation=? AND binding=?').get(p,x.memberId,x.generation,x.binding);
    return row?now()-row.checked_at>=minMs:true;
@@ -90,8 +95,8 @@ export function openSecretaryIncidents(file,{now=Date.now}={}){
 
 // One exact original-receipt query per sweep. No send, retry, recruitment,
 // rebinding or task transfer methods are accepted by this interface.
-export function createSecretaryIncidentWatch({projects,enabled,members,recovery,incidents,reconcileOriginal,reconcileEmployee=async()=>null,canCheckEmployee=()=>false,observeNodes=async()=>[],attachmentCandidates=()=>[],reconcileAttachment=async()=>null,conversationCandidates=()=>[],checkConversation=async()=>null,now=Date.now,minCheckMs=60000,onError=()=>{}}){
- let pending=null,stopped=false,cursor=0;const projectProbe=new Map(),memberCursor=new Map();
+export function createSecretaryIncidentWatch({projects,enabled,members,recovery,incidents,reconcileOriginal,reconcileEmployee=async()=>null,canCheckEmployee=()=>false,observeNodes=async()=>[],attachmentCandidates=()=>[],reconcileAttachment=async()=>null,conversationCandidates=()=>[],checkConversation=async()=>null,readLocalReceipt=async()=>null,now=Date.now,minCheckMs=60000,onError=()=>{}}){
+ let pending=null,stopped=false,cursor=0;const projectProbe=new Map(),memberCursor=new Map(),receiptCursor=new Map();
  async function run(){
   const list=[...new Set(projects)];
   if(!list.length||stopped)return;
@@ -104,6 +109,21 @@ export function createSecretaryIncidentWatch({projects,enabled,members,recovery,
    if(!stopped&&await enabled(p))for(const n of nodes){
     if(![n.memberId,n.nodeId].every(valid)||!Number.isSafeInteger(n.generation)||n.generation<1)continue;
     incidents.nodeHealth(p,n.memberId,n.generation,n.nodeId,n.state,n.kind);
+   }
+
+   // A native scheduler or verified receipt consumer may settle the original
+   // request before its next incident sweep. The live finding then disappears,
+   // but the old incident must converge to the original durable evidence.
+   let old=incidents.openReceiptPage(p,receiptCursor.get(p)??'');
+   if(!old.length){receiptCursor.delete(p);old=incidents.openReceiptPage(p);}
+   for(const row of old){
+    if(stopped||!await enabled(p))return;
+    receiptCursor.set(p,row.id);
+    const result=await readLocalReceipt(p,row);
+    if(stopped||!await enabled(p))return;
+    if(result?.id!==row.reference||result.memberId!==row.member||result.generation!==row.generation||result.source!==row.source)continue;
+    const allowed=row.source==='attachment'?['attachment_read_verified','attachment_read_reported']:row.source==='owner_work_chat'?['receipt_verified','not_submitted_verified']:['receipt_verified'];
+    if(allowed.includes(result.state))incidents.checked(p,row.id,result.state);
    }
 
    for(const m of members(p)){

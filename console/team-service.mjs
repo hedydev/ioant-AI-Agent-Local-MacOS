@@ -1,6 +1,7 @@
 import {createTeamOrdinaryChromeCreation} from './team-ordinary-chrome-creation.mjs';
 import {createOrdinaryProviderHealth} from './team-ordinary-provider-health.mjs';
 import {createIncidentNodeObserver} from './team-incident-node-observer.mjs';
+import {createIncidentLocalReceiptReader} from './team-incident-local-receipts.mjs';
 import {createOrdinaryChromeOnboardingTransport} from './team-ordinary-chrome-onboarding.mjs';
 import {createOrdinaryChromeInitialTask,ordinaryInitialTaskProviderKey} from './team-ordinary-chrome-initial-task.mjs';
 import {openOrdinaryChromeSelection} from './team-ordinary-chrome-selection.mjs';
@@ -355,6 +356,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const secretaryIncidentWatch=secretaryIncidents?createSecretaryIncidentWatch({
    projects:secretaryProjects,enabled:incidentEnabled,members:p=>members.list(p),
    recovery:makeChatRecovery,incidents:secretaryIncidents,
+   readLocalReceipt:(p,row)=>createIncidentLocalReceiptReader({dispatches,execution,ownerWorkChat,screenshotTransfers})(p,row),
    observeNodes:createIncidentNodeObserver({members:p=>members.list(p),scopeFor:chatRegistryScope,nodeDirectory,
     ordinaryHealth:readOrdinaryHealth,enabled:incidentEnabled,onError:adapters.onError}),
    conversationCandidates:p=>members.list(p).filter(m=>m.session_key&&['idle','working','waiting'].includes(m.state)).flatMap(m=>{

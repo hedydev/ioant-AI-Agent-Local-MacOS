@@ -32,8 +32,8 @@ function setup(t){
  return join(dir,'state.sqlite');
 }
 test('authenticated sender forwards exact artifact once and readback updates durable work chat status',async t=>{
- const f=setup(t);let submit=0,out='delivered',captured;
- const trans=openTeamScreenshotTransfers(f,{stores,authorize:async()=>true,resolveArtifact:async()=>artifact,post:async v=>{submit++;captured=v;},readback:async()=>({state:out})});
+ const f=setup(t);let submit=0,reads=0,out='delivered',captured;
+ const trans=openTeamScreenshotTransfers(f,{stores,authorize:async()=>true,resolveArtifact:async()=>artifact,post:async v=>{submit++;captured=v;},readback:async()=>{reads++;return {state:out};}});
  t.after(()=>trans.close());
  const tool=(name,args,user=actor)=>callEmployeeScreenshotTool('openclaw_team_screenshot_'+name,args,user,{stores,transfers:trans,authorize:async()=>true});
  const sent=await tool('forward',{messageId,artifactId});
@@ -42,6 +42,7 @@ test('authenticated sender forwards exact artifact once and readback updates dur
  assert.equal((await tool('status',{messageId})).state,'delivered');
  out='read_reported';
  assert.equal((await tool('status',{messageId},{...actor,memberId:dev.id,generation:dev.generation,sessionKey:devChat})).state,'read_reported');
+ const count=reads;assert.deepEqual(await trans.readIncidentReceipt(p,{memberId:'dev',generation:6,messageId}),{id:messageId,memberId:'dev',generation:6,state:'read_reported'});assert.equal(await trans.readIncidentReceipt(p,{memberId:'dev',generation:7,messageId}),null);assert.equal(reads,count);
  const row=trans.list(p,[messageId])[0];assert.equal(row.state,'read_reported');assert.equal(row.commit,artifact.commit);
  assert.equal(trans.list('other',[messageId]).length,0);assert.ok(!('bytes' in row));assert.ok(!('accountId' in row));
  await assert.rejects(tool('forward',{messageId,artifactId},{...actor,verified:false}),/not_authorized/);

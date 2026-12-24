@@ -202,6 +202,13 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
    if(scope.role!=='lead'||!store.fits(row,scope)||row.state!=='complete'||manifestOf(row).length)throw Error('owner_chat_promotion_not_allowed');
    return row.body;
   },
+  // Local read only: do not query the provider or return message bodies.
+  async readIncidentReceipt(p,{memberId,expectedGeneration,messageId}){
+   await authorize(p,'reconcile');if(!uuid(messageId))return null;
+   const scope=pin(p,memberId,expectedGeneration),r=store.get(p,messageId);
+   if(!store.fits(r,scope)||!['complete','not_sent'].includes(r.state))return null;
+   return {id:r.id,memberId:r.member,generation:r.generation,state:r.state};
+  },
   async reconcileOriginal(p,{memberId,expectedGeneration,messageId}){
    await authorize(p,'reconcile');if(!uuid(messageId))throw Error('owner_chat_invalid_message');
    const s=pin(p,memberId,expectedGeneration),r=store.get(p,messageId);

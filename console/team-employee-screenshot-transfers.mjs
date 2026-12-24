@@ -113,6 +113,14 @@ export function openTeamScreenshotTransfers(file,{stores,authorize,resolveArtifa
     return resolveScreenshotEmployeeBindings(stores,scope)?[{memberId:scope.recipientMemberId,generation:scope.recipientGeneration,messageId:r.message}]:[];
    });
   },
+  // Return terminal local evidence only. Never invoke readback or upload.
+  async readIncidentReceipt(projectKey,{memberId,generation,messageId}){
+   if(!safeKey(projectKey)||!safeKey(memberId)||!safeKey(messageId)||!Number.isSafeInteger(generation)||generation<1||await authorize(projectKey)!==true)return null;
+   const row=get(projectKey,messageId);if(!row||!['synthetic_read_verified','read_reported'].includes(row.state))return null;
+   const scope=JSON.parse(row.scope);
+   if(scope.recipientMemberId!==memberId||scope.recipientGeneration!==generation||!resolveScreenshotEmployeeBindings(stores,scope))return null;
+   return {id:messageId,memberId,generation,state:row.state};
+  },
   async reconcileIncident(projectKey,{memberId,generation,messageId}){
    if(!safeKey(projectKey)||!safeKey(memberId)||!safeKey(messageId)||!Number.isSafeInteger(generation)||generation<1||await authorize(projectKey)!==true)return null;
    const row=get(projectKey,messageId);if(!row)return null;

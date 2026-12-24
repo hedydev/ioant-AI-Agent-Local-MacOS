@@ -47,6 +47,7 @@ test('formal employee DM verifies real registry shape, sends once, and records p
  assert.equal(await f.api.availability(f.projectKey,'dev-a',1),true);
  const r=await f.api.send(f.projectKey,f.input);
  assert.equal(r.state,'complete');assert.equal(r.reply,'已收到');assert.equal(r.repliedAt,1240);
+ assert.deepEqual(await f.api.readIncidentReceipt(f.projectKey,f.input),{id:r.id,memberId:'dev-a',generation:1,state:'complete'});
  const source={provider:'chatgpt',adapter:'chatdock',format:'markdown',model:'instant_fallback'};
  assert.deepEqual(r.replySource,source);
  assert.deepEqual((await f.api.list(f.projectKey,f.input)).messages[0].replySource,source);
