@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+export const ordinaryProfileHealthId=p=>'ordinary-'+createHash('sha256').update(JSON.stringify([p.nodeId,p.profileId])).digest('hex').slice(0,16);
 
 // This is display-only. A transport observation never grants an account or
 // dispatch proof. Use the existing exact scoped registry consumer, not admin API.
@@ -25,7 +26,7 @@ export function createOrdinaryProviderHealth({config,now=Date.now,cacheMs=15000,
   // proofs. Unobserved or stale profiles stay unknown; oldest scopes go first.
   const results=[];
   for(const {profile:p,scope:s} of candidates.values()){
-   const row={id:'ordinary-'+createHash('sha256').update(JSON.stringify([p.nodeId,p.profileId])).digest('hex').slice(0,16),label:p.nodeLabel+' · '+p.profileLabel,transport:'chrome_bridge',state:'unknown',reason:'bridge_not_observed'};
+   const row={id:ordinaryProfileHealthId(p),label:p.nodeLabel+' · '+p.profileLabel,transport:'chrome_bridge',state:'unknown',reason:'bridge_not_observed'};
    if(s&&typeof config.registryProof?.inspectBridge==='function'){
     const pin=pinFor(p,s);
     const key=keyFor(p,s);let c=cache.get(key);const at=now();

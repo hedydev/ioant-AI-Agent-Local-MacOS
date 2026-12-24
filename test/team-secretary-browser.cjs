@@ -4,7 +4,7 @@ const server=http.createServer(async(req,res)=>{
  const u=new URL(req.url,'http://fixture');if(u.pathname==='/api/team/operator'){
   let input='';for await(const c of req)input+=c;const q=JSON.parse(input);calls.push(q);let data={};
   if(q.action==='dashboard')data={projects:[{projectKey:'lab',label:'Lab',members:[],assistantAvailable:true}]};
-  if(q.action==='secretaryDashboard')data={projects:[{projectKey:'lab',label:'Lab',settings:flags,rows:[{...row,state}],incidents:{scan:{checked_at:Date.now(),status:'checked'},chatDiagnostics:[{member:'dev-fixture',generation:1,node:'m1',state:'missing',missing_count:2,handoff:'old_work_unsettled',checked_at:Date.now()}],rows:[{code:'message_receipt_unverified',member:'dev-fixture',generation:1,state:'open',attempts:2}]}}]};
+  if(q.action==='secretaryDashboard')data={projects:[{projectKey:'lab',label:'Lab',settings:flags,rows:[{...row,state}],incidents:{scan:{checked_at:Date.now(),status:'checked'},chatDiagnostics:[{member:'dev-fixture',generation:1,node:'m1',state:'missing',missing_count:2,handoff:'old_work_unsettled',checked_at:Date.now()}],rows:[{code:'message_receipt_unverified',member:'dev-fixture',generation:1,state:'open',attempts:2},{code:'bridge_transport_unavailable',source:'provider_node',reference:'ordinary-0000000000000000',member:'ordinary-dev',generation:1,state:'node_recovered',attempts:0}]}}]};
   if(q.action==='secretarySettings')data=flags;
   if(q.action==='board')data={members:[],tasks:[],operatorControls:{},scheduler:{automatic:false},productRequests:[]};
   if(q.action==='updateSecretarySettings'){assert.equal(q.projectKey,'lab');assert.equal(q.expectedRevision,flags.revision);flags={...flags,revision:flags.revision+1,teamEnabled:q.teamEnabled,mcpEnabled:q.mcpEnabled};data=flags;}
@@ -26,6 +26,7 @@ const server=http.createServer(async(req,res)=>{
   assert.equal(await page.getByText(row.summary,{exact:true}).isVisible(),false);
   await open('incidents');assert.ok(await page.getByText('消息回执未核实',{exact:true}).isVisible());
   assert.ok(await page.getByText(/待核实，不重复发送 · 回执查询 2 次/).isVisible());assert.equal(await page.locator('.secretary-incidents button').count(),0);
+  assert.ok(await page.getByText('员工普通 Chrome 通道断开',{exact:true}).isVisible());assert.ok(await page.getByText(/Bridge 连接已恢复，账号仍待核验/).isVisible());
   assert.ok(await page.getByText('原节点连续两次未找到登记会话',{exact:true}).isVisible());assert.ok(await page.getByText(/原任务或执行锁未核对，禁止移交/).isVisible());
   assert.equal(await page.getByText(row.summary,{exact:true}).isVisible(),false);
   const modalBounds=await details.boundingBox();assert.ok(modalBounds.x>=0&&modalBounds.x+modalBounds.width<=width+1);

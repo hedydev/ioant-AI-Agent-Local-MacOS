@@ -1,5 +1,6 @@
 import {createTeamOrdinaryChromeCreation} from './team-ordinary-chrome-creation.mjs';
 import {createOrdinaryProviderHealth} from './team-ordinary-provider-health.mjs';
+import {createIncidentNodeObserver} from './team-incident-node-observer.mjs';
 import {createOrdinaryChromeOnboardingTransport} from './team-ordinary-chrome-onboarding.mjs';
 import {createOrdinaryChromeInitialTask,ordinaryInitialTaskProviderKey} from './team-ordinary-chrome-initial-task.mjs';
 import {openOrdinaryChromeSelection} from './team-ordinary-chrome-selection.mjs';
@@ -347,38 +348,26 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    return card?{...card,reviewedAt:chatRecoveryReviews.find(card)}:null;
   };
   const chatBindingDigest=s=>createHash('sha256').update(JSON.stringify([s.projectKey,s.memberId,s.generation,s.conversationId,s.projectId,s.accountId,s.writerNodeId,s.route])).digest('hex');
+  const readOrdinaryHealth=createOrdinaryProviderHealth({config:ordinaryConfig});
   const secretaryIncidents=secretary?open(openSecretaryIncidents,'secretary-incidents'):null;
   const incidentEnabled=async p=>!closed&&secretary?.isEnabled(p)===true&&
    (await adapters.policy(p))?.authorized===true&&(await secretary.ownerSettings(p)).teamEnabled===true;
   const secretaryIncidentWatch=secretaryIncidents?createSecretaryIncidentWatch({
    projects:secretaryProjects,enabled:incidentEnabled,members:p=>members.list(p),
    recovery:makeChatRecovery,incidents:secretaryIncidents,
-   observeNodes:async p=>{
-    if(!nodeDirectory||!await incidentEnabled(p))return [];
-    const pins=members.list(p).filter(m=>m.session_key&&['idle','working','waiting'].includes(m.state)).flatMap(m=>{
-     try{const scope=chatRegistryScope(p,m.id,m.generation);return scope?.writerNodeId?[scope]:[];}catch{return [];}
-    });
-    if(!pins.length)return [];
-    const snapshot=await nodeDirectory.snapshot();
-    if(!await incidentEnabled(p))return [];
-    return pins.flatMap(scope=>{
-     let current;try{current=chatRegistryScope(p,scope.memberId,scope.generation);}catch{return [];}
-     if(JSON.stringify(current)!==JSON.stringify(scope))return [];
-     const node=snapshot?.nodes?.find(n=>n.id===scope.writerNodeId);
-     return node?[{memberId:scope.memberId,generation:scope.generation,nodeId:node.id,state:node.state}]:[];
-    });
-   },
+   observeNodes:createIncidentNodeObserver({members:p=>members.list(p),scopeFor:chatRegistryScope,nodeDirectory,
+    ordinaryHealth:readOrdinaryHealth,enabled:incidentEnabled,onError:adapters.onError}),
    conversationCandidates:p=>members.list(p).filter(m=>m.session_key&&['idle','working','waiting'].includes(m.state)).flatMap(m=>{
     try{
      const s=chatRegistryScope(p,m.id,m.generation);
-     if(!s?.writerNodeId||!nodeDirectory?.accountMatches(s.writerNodeId,s.accountId))return [];
+     if(!s?.writerNodeId||s.route==='ordinary_chrome'||s.route==='ordinary_selection_required'||!nodeDirectory?.accountMatches(s.writerNodeId,s.accountId))return [];
      return [{memberId:m.id,generation:m.generation,nodeId:s.writerNodeId,binding:chatBindingDigest(s)}];
     }catch{return [];}
    }),
    checkConversation:async(p,x)=>{
     if(!await incidentEnabled(p))return null;
     const s=chatRegistryScope(p,x.memberId,x.generation);
-    if(!s||chatBindingDigest(s)!==x.binding)return null;
+    if(!s||s.route==='ordinary_chrome'||s.route==='ordinary_selection_required'||chatBindingDigest(s)!==x.binding)return null;
     const proof=await nodeDirectory.enrollmentBindingHealth({nodeId:s.writerNodeId,accountId:s.accountId,profileId:s.accountId,projectId:s.projectId},s.conversationId);
     if(!await incidentEnabled(p))return null;
     const fresh=chatRegistryScope(p,x.memberId,x.generation);
@@ -759,7 +748,6 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   }
   // Read at most one registered candidate per node. Scope is the currently
   // authorized project. Never expose a Chat, account, or job ID in health.
-  const readOrdinaryHealth=createOrdinaryProviderHealth({config:ordinaryConfig});
   async function observeOrdinaryProfileSignals(projectKey){
    if(!ordinaryConfig)return [];
    const projectId=chatRegistry.listProjects().find(p=>p.project_key===projectKey)?.provider_project_id;

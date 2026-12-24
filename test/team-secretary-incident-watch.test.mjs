@@ -96,3 +96,18 @@ test('two exact missing observations, unknown resets confidence; changed binding
  time+=120000;binding='b'.repeat(64);state='missing';await w.poll();assert.equal(i.list('lab').chatDiagnostics[0].missing_count,1);
  time+=120000;mismatch=true;await w.poll();assert.equal(i.list('lab').chatDiagnostics[0].missing_count,1);
 });
+
+test('ordinary Bridge transport incident never clears legacy account fault or grants handoff',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'br08-ordinary-node-')),i=openSecretaryIncidents(join(dir,'incidents.sqlite'));
+ const nodeId='ordinary-'+'a'.repeat(16);let bridge='disconnected',legacy='unreachable',complete=true;
+ const w=createSecretaryIncidentWatch({projects:['lab'],enabled:async()=>true,members:()=>[],recovery:()=>null,incidents:i,
+  observeNodes:async()=>({complete,nodes:[{memberId:'m',generation:1,nodeId:'m1',kind:'provider_api',state:legacy},{memberId:'m',generation:1,nodeId,kind:'chrome_bridge',state:bridge}]}),
+  reconcileOriginal:async()=>assert.fail('no send or receipt check')});
+ t.after(async()=>{await w.close();i.close();rmSync(dir,{recursive:true,force:true});});
+ await w.poll();const rows=()=>Object.fromEntries(i.list('lab').rows.map(r=>[r.code,r.state]));
+ assert.deepEqual(rows(),{provider_node_unavailable:'open',bridge_transport_unavailable:'open'});
+ bridge='unknown';await w.poll();assert.equal(rows().bridge_transport_unavailable,'open');
+ bridge='connected';complete=false;await w.poll();assert.equal(rows().bridge_transport_unavailable,'node_recovered');assert.equal(rows().provider_node_unavailable,'open');assert.equal(i.list('lab').scan.status,'unavailable');
+ bridge='disconnected';legacy='verified';await w.poll();assert.equal(rows().bridge_transport_unavailable,'open');assert.equal(rows().provider_node_unavailable,'node_recovered');
+ assert.deepEqual(i.list('lab').chatDiagnostics,[]);
+});

@@ -2,7 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 
 const valid=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,160}$/.test(v);
-const allowedCodes=new Set(['message_not_submitted','message_receipt_unverified','execution_receipt_unverified','dispatch_receipt_unverified','provider_node_unavailable','attachment_receipt_unverified']);
+const allowedCodes=new Set(['message_not_submitted','message_receipt_unverified','execution_receipt_unverified','dispatch_receipt_unverified','provider_node_unavailable','bridge_transport_unavailable','attachment_receipt_unverified']);
 const terminal=new Set(['receipt_verified','not_submitted_verified','node_recovered','attachment_read_reported','attachment_read_verified']);
 const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 
@@ -37,11 +37,14 @@ export function openSecretaryIncidents(file,{now=Date.now}={}){
     return get.get(p,id);
    });
   },
-  nodeHealth(p,m,g,node,state){
-   if(!['unreachable','not_ready','incompatible','account_unverified','verified'].includes(state))return;
-   const id=digest([p,m,g,'provider_node',node,'provider_node_unavailable']);
-   if(state!=='verified'){
-    const row=this.observe(p,m,g,{source:'provider_node',reference:node,code:'provider_node_unavailable'});
+  nodeHealth(p,m,g,node,state,kind='provider_api'){
+   if(!['provider_api','chrome_bridge'].includes(kind))return;
+   const bridge=kind==='chrome_bridge';
+   if(bridge?(!/^ordinary-[a-f0-9]{16}$/.test(node)||!['connected','disconnected'].includes(state)):!['unreachable','not_ready','incompatible','account_unverified','verified'].includes(state))return;
+   const code=bridge?'bridge_transport_unavailable':'provider_node_unavailable';
+   const id=digest([p,m,g,'provider_node',node,code]);
+   if(state!==(bridge?'connected':'verified')){
+    const row=this.observe(p,m,g,{source:'provider_node',reference:node,code});
     if(row.state==='node_recovered')tx(()=>{
      db.prepare("UPDATE secretary_incidents SET state='open',last_at=?,checked_at=NULL WHERE project=? AND id=?").run(now(),p,id);
      db.prepare("INSERT INTO secretary_incident_events VALUES(?,?,?,'detected_again')").run(p,id,now());
@@ -97,10 +100,10 @@ export function createSecretaryIncidentWatch({projects,enabled,members,recovery,
    if(!await enabled(p)||stopped)return;
    const candidates=[];
    let nodes=[],scanStatus='checked';
-   try{nodes=await observeNodes(p);}catch(e){scanStatus='unavailable';onError(e);}
+   try{const observed=await observeNodes(p);nodes=Array.isArray(observed)?observed:observed?.nodes??[];if(!Array.isArray(observed)&&observed?.complete!==true)scanStatus='unavailable';}catch(e){scanStatus='unavailable';onError(e);}
    if(!stopped&&await enabled(p))for(const n of nodes){
     if(![n.memberId,n.nodeId].every(valid)||!Number.isSafeInteger(n.generation)||n.generation<1)continue;
-    incidents.nodeHealth(p,n.memberId,n.generation,n.nodeId,n.state);
+    incidents.nodeHealth(p,n.memberId,n.generation,n.nodeId,n.state,n.kind);
    }
 
    for(const m of members(p)){
