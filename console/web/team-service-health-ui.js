@@ -23,7 +23,7 @@ export function providerHealthRows(data,{stale=false}={}){
   return {id:n.id??n.label,name:typeof n.label==='string'?n.label:'AI Providers',status,tone,checkedAt};
  });
 }
-export function bindServiceHealth({root,request,icon,now=Date.now,intervalMs=30000}){
+export function bindServiceHealth({root,request,icon,onHostMetrics,now=Date.now,intervalMs=30000}){
  const strip=root.querySelector('#serviceHealthStrip'),notice=root.querySelector('#serviceHealthNotice');if(!strip)return;
  let last=null,checked=Number.NEGATIVE_INFINITY,running=false,lastSignature='',noticeTimer=null,currentRows=[];
  const observers=new Set();
@@ -43,6 +43,7 @@ export function bindServiceHealth({root,request,icon,now=Date.now,intervalMs=300
   clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{notice.hidden=true;},12000);
  }
  function render(data,stale=false){
+  onHostMetrics?.(data?.hostMetrics,{stale});
   const rows=providerHealthRows(data,{stale});
   const signature=JSON.stringify(rows);
   if(signature===lastSignature)return;

@@ -233,6 +233,12 @@
      </details>
      <p class="muted">连接状态不代表任务实际使用的模型。</p>
     </article>
+    <article class="lobby-panel" aria-labelledby="providerHostMetricsTitle">
+     <h3 id="providerHostMetricsTitle" data-module-icon="active" data-icon-tone="info">电脑资源</h3>
+     <p id="providerHostMetricsSummary" class="muted" role="status">等待首次采样。</p>
+     <div id="providerHostMetricsList" class="host-metrics-grid"></div>
+     <p class="muted host-metrics-note">按物理电脑统计，每分钟采样；内存为活跃、有线与压缩占用，磁盘为用户数据卷。与 Provider 账号连接状态独立。</p>
+    </article>
     <article class="lobby-panel" aria-labelledby="providerNodesTitle">
      <h3 id="providerNodesTitle" data-module-icon="active" data-icon-tone="info">Provider API 节点</h3>
      <p id="providerNodesSummary" role="status">尚未检查节点。</p><ul id="providerNodesList"></ul>

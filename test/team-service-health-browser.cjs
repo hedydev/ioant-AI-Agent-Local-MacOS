@@ -1,6 +1,6 @@
 const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const base=path.join(__dirname,'../console/web');
-const id='fixture',memberId='qa';let good=true,defaultGood=true,writeBlocked=false,badReason="browser_session_error",clockOffset=0,ordinaryEnabled=false;const requests=[];
+const id='fixture',memberId='qa';let good=true,defaultGood=true,writeBlocked=false,badReason="browser_session_error",clockOffset=0,ordinaryEnabled=false,metricsAvailable=true;const requests=[];
 const members=[{id:memberId,name:'Archived acknowledgment',state:'idle',role:'developer',generation:3,chatBinding:{state:'bound'},enrollmentStatus:{state:'ready'}}];
 const native=http.createServer(async(req,res)=>{
  const u=new URL(req.url,'http://fixture');
@@ -13,8 +13,10 @@ const native=http.createServer(async(req,res)=>{
   const primary=defaultGood?{state:'verified',...(writeBlocked?{writeState:'reconciliation_required'}:{})}:{state:'unreachable',reason:'authorization_failed'};
   const nodes=[{id:'m1',label:'m1 pro',state:good?'verified':'account_unverified',...(!good?{reason:badReason}:{}),...(writeBlocked?{writeState:'reconciliation_required'}:{})},{id:'i7',label:'mac i7',state:'verified'}];
   const ordinaryProfiles=ordinaryEnabled?[{id:'ordinary-a',label:'m1 pro · ab',transport:'chrome_bridge',state:'account_unverified',reason:'bridge_connected_unverified'},{id:'ordinary-b',label:'m1 pro · Free QA',transport:'chrome_bridge',state:'unknown',reason:'bridge_not_observed'}]:[];
-  if(q.action==='providerNodeSignals')data={checkedAt:Date.now()+clockOffset,nodes,primary,ordinaryProfiles};
-  if(q.action==='providerConnectionStatus')data={checkedAt:Date.now()+clockOffset,configured:true,reachable:defaultGood,compatible:defaultGood,ready:defaultGood,primary,providerNodes:{nodes,ordinaryProfiles,checkedAt:Date.now()+clockOffset}};
+  const metrics={cpuPercent:42.4,memoryUsedBytes:24*2**30,memoryTotalBytes:32*2**30,diskUsedBytes:400*2**30,diskTotalBytes:460*2**30,diskAvailableBytes:33*2**30,diskPercent:93};
+  const hostMetrics=[{id:'m1-host',label:'M1 Pro',state:'ok',observedAt:Date.now(),checkedAt:Date.now(),metrics},{id:'i7-host',label:'mac i7',state:metricsAvailable?'ok':'unavailable',observedAt:Date.now()-60000,checkedAt:Date.now(),metrics:metricsAvailable?{...metrics,cpuPercent:0,memoryUsedBytes:8*2**30,memoryTotalBytes:16*2**30,diskPercent:2}:null}];
+  if(q.action==='providerNodeSignals')data={checkedAt:Date.now()+clockOffset,nodes,primary,ordinaryProfiles,hostMetrics};
+  if(q.action==='providerConnectionStatus')data={checkedAt:Date.now()+clockOffset,configured:true,reachable:defaultGood,compatible:defaultGood,ready:defaultGood,primary,providerNodes:{nodes,ordinaryProfiles,hostMetrics,checkedAt:Date.now()+clockOffset}};
   if(q.action==='readEmployeeBindingHealth')data={projectKey:id,checkedAt:Date.now(),members:[{memberId,generation:3,state:good?'verified':'unverified'}]};
   if(q.action==='listOwnerWorkChat')data={messages:[]};
   if(q.action==='talentCatalog'||q.action==='teamTemplates')data={templates:[]};
@@ -28,7 +30,7 @@ const native=http.createServer(async(req,res)=>{
 (async()=>{
  await new Promise(r=>native.listen(0,'127.0.0.1',r));const browser=await chromium.launch({executablePath:process.env.QA_CHROME_EXECUTABLE});
  try{
-  for(const width of [1200,390]){
+  for(const width of [1200,390,320]){
    good=true;defaultGood=true;writeBlocked=false;badReason="browser_session_error";clockOffset=0;const page=await browser.newPage({viewport:{width,height:844}});
    await page.clock.install();await page.goto('http://127.0.0.1:'+native.address().port+'/autonomous?project=fixture#people');
    const strip=page.getByRole('navigation',{name:'服务健康状态'}),notice=page.locator('#serviceHealthNotice');
@@ -87,6 +89,15 @@ const native=http.createServer(async(req,res)=>{
    assert.equal(await strip.locator('a',{hasText:'mac i7'}).getByText('正常',{exact:true}).count(),1);
    good=true;writeBlocked=false;await page.locator('#checkChatDock').click();await m1.getByText('正常',{exact:true}).waitFor();
    const box=await strip.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width+1,JSON.stringify({box,width}));
+   const resources=page.locator('#providerHostMetricsList');await resources.locator('.host-metrics-card').first().getByText('42.4%',{exact:true}).waitFor();
+   assert.equal(await resources.locator('.host-metrics-card').count(),2);
+   for(const card of await resources.locator('.host-metrics-card').all()){const b=await card.boundingBox();assert.ok(b.x>=0&&b.x+b.width<=width+1);}
+   await resources.locator('.host-metrics-card').last().getByText('0%',{exact:true}).waitFor();
+   metricsAvailable=false;await page.clock.fastForward(31000);
+   await resources.locator('.host-metrics-card').last().getByText('暂不可达',{exact:true}).waitFor();
+   assert.equal(await resources.locator('.host-metrics-card').last().getByText('--',{exact:true}).count(),3);
+   assert.equal(await resources.locator('.host-metrics-card').first().getByText('42.4%',{exact:true}).count(),1);
+   metricsAvailable=true;
    ordinaryEnabled=true;good=false;badReason='login_required';
    await page.locator('#checkChatDock').click();
    await page.locator('#providerNodesList').getByText('m1 pro · 需要重新登录',{exact:true}).waitFor();

@@ -4,6 +4,7 @@ import {bindSecretaryInbox} from './team-secretary-ui.js';
 import {bindOfficeStereo} from './team-office-stereo-ui.js';
 import {employeeBindingStatus,paintEmployeeBindingHealth} from './team-employee-binding-health-ui.js';
 import {bindServiceHealth,bindServiceHealthDialog} from './team-service-health-ui.js';
+import {renderProviderHostMetrics} from './team-provider-host-metrics-ui.js';
 import {officeHealthRows} from './team-office-health.js';
 import {bindChatRegistry} from './team-chat-registry-ui.js';
 import {confirmTeamAction,installTeamDialogs} from './team-global-dialog.js';
@@ -47,7 +48,7 @@ async function api(action,fields={}){
  return teamSession(global?{action,...fields}:{projectKey,action,...fields});
 }
 bindChatRegistry({root:document,request:teamSession});
-const serviceHealth=bindServiceHealth({root:document,request:teamSession,icon:navIcon});
+const serviceHealth=bindServiceHealth({root:document,request:teamSession,icon:navIcon,onHostMetrics:(rows,options)=>renderProviderHostMetrics(document,rows,options)});
 serviceHealth?.subscribe(rows=>{
  const danger=rows.filter(r=>r.tone==='danger');
  for(const id of ['workChatProviderWarning','planRoomProviderWarning']){

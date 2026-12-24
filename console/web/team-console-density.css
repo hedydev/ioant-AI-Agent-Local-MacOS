@@ -605,3 +605,22 @@ summary.team-module-title>.team-module-icon{margin-inline:.3rem .35rem}
 /* Keep a compact fault signal when keyboard hides the full health strip. */
 .autonomous .chat-provider-warning{display:none;margin:0;flex:0 0 auto;line-height:1.35;font-size:.76rem;color:var(--danger,#b54b45);padding:4px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:700px){.autonomous[data-console-view=work-chat][data-chat-keyboard=true] .chat-provider-warning:not([hidden]){display:block}}
+
+/* Physical host metrics are compact and independent of Provider account rows. */
+.host-metrics-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.host-metrics-card{min-width:0;padding:12px;border:1px solid var(--line);border-radius:var(--console-radius);background:var(--panel)}
+.host-metrics-head,.host-metrics-line{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.host-metrics-head>strong{font-size:14px;overflow-wrap:anywhere}
+.host-metrics-status{white-space:normal;text-align:right;font-size:11px}
+.host-metrics-time{display:block;margin-top:3px;font-size:11px}
+.host-metrics-item{margin-top:11px;min-width:0}
+.host-metrics-line{font-size:12px}
+.host-metrics-line strong{font-variant-numeric:tabular-nums;font-size:13px;font-weight:600}
+.host-metrics-item progress{display:block;width:100%;height:7px;margin:4px 0;border:0;border-radius:99px;overflow:hidden;accent-color:#3b82f6}
+.host-metrics-item progress::-webkit-progress-bar{background:var(--line);border-radius:99px}
+.host-metrics-item progress::-webkit-progress-value{background:#3b82f6;border-radius:99px}
+.host-metrics-item progress[data-level=warning]::-webkit-progress-value{background:#eab308}
+.host-metrics-item progress[data-level=danger]::-webkit-progress-value{background:#ef4444}
+.host-metrics-item small{font-size:11px;overflow-wrap:anywhere}
+.host-metrics-note{font-size:11px;margin-top:10px}
+@media(max-width:700px){.host-metrics-grid{grid-template-columns:minmax(0,1fr);gap:8px}.host-metrics-card{padding:10px}}
