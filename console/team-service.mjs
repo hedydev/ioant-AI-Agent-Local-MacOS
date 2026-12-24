@@ -1,3 +1,4 @@
+import {openOrdinaryChromeSelection} from './team-ordinary-chrome-selection.mjs';
 import {createOrdinaryChromeEmployeeRoute} from './team-ordinary-chrome-employee-route.mjs';
 import {createHash} from 'node:crypto';
 import {openSecretaryIncidents,createSecretaryIncidentWatch} from './team-secretary-incident-watch.mjs';
@@ -303,7 +304,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const fixtureSelected=s=>s.projectKey==='ai-team-lab'&&s.projectId===pilotChat?.projectId&&s.accountId===pilotChat?.registryAccountId&&pilotChat.conversationIds.includes(s.conversationId);
   const ordinaryConfig=adapters.ordinaryChromeConfig;
   const nodeLeases=ordinaryConfig||((pilotChat||adapters.operatorNodeWorkChat===true)&&nodeSelection&&typeof nodeDirectory?.workChatTransport==='function')?open(openProviderNodeLeases,'provider-node-pilot-chat-leases'):null;
-  const ordinaryRoute=ordinaryConfig?createOrdinaryChromeEmployeeRoute({...ordinaryConfig,leases:nodeLeases}):null;
+  const ordinarySelection=ordinaryConfig?open(openOrdinaryChromeSelection,'ordinary-chrome-selection',{config:ordinaryConfig,resolveScope:chatRegistryScope,canSelect:async(p,write)=>{const policy=await adapters.policy(p);return !closed&&policy?.authorized===true&&policy.allowOwnerWorkChat===true&&(!write||policy.paused===true);},isIdle:s=>{const m=members.get(s.projectKey,s.memberId);return m?.generation===s.generation&&m.session_key===s.conversationId&&m.state==='idle'&&!m.task_id&&!m.dispatch_id&&!execution.active(s.projectKey,s.memberId)&&!dispatches.unsettled(s.projectKey).some(d=>d.member_id===s.memberId)&&!nodeLeases.activeForConversation(s.conversationId);}}):null;
+  const ordinaryRoute=ordinaryConfig?createOrdinaryChromeEmployeeRoute({...ordinaryConfig,resolvePin:s=>ordinarySelection?.enabled(s)?ordinaryConfig.resolvePin(s):null,leases:nodeLeases}):null;
   const pilotRoute=(pilotChat||adapters.operatorNodeWorkChat===true)&&nodeSelection&&typeof nodeDirectory?.workChatTransport==='function'?
    createLabProviderWorkChatRoute({selection:routeSelection,directory:nodeDirectory,leases:nodeLeases,operator:adapters.operatorNodeWorkChat===true,allowScope:s=>fixtureSelected(s)||explicitlySelected(s)}):null;
   const ownerWorkChat=pilotRoute&&!adapters.ownerWorkChat?createOwnerWorkChat({selectedNodeRoute:pilotRoute,
@@ -718,6 +720,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
        reg?.generation!==expectedGeneration||verification?.generation!==expectedGeneration)return null;
      const scope={projectKey,memberId,generation:expectedGeneration,conversationId:chatId,projectId,accountId:verification.account_id};
      const selected=pilotRoute&&(fixtureSelected(scope)||explicitlySelected(scope))?routeSelection.pin(projectKey,memberId,expectedGeneration):null;
+     const ordinary=ordinaryConfig?.select(scope)===true,ordinaryProfile=ordinarySelection?.selected(scope);
+     if(ordinary)return {...scope,writerNodeId:ordinaryProfile?.nodeId??null,route:ordinaryProfile?'ordinary_chrome':'ordinary_selection_required',ordinaryProfile:ordinaryProfile??null,state:m.state};
      return {...scope,writerNodeId:selected?.nodeId??nodeDirectory?.defaultNodeForAccount?.(scope.accountId)??null,route:selected?'selected':'default',state:m.state};
   }
   // Read at most one registered candidate per node. Scope is the currently
@@ -978,6 +982,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
      const desired=chatRegistry.get(projectKey,m.session_key)?.desired_title??null,observed=proof?.title??null;
      return {...row,state:proof?.state??'unverified',sessionTitle:{state:desired&&observed?(desired===observed?'confirmed':'differs'):'unverified',desired,observed}};
     }));return {...result,members:routed.filter(Boolean)};},
+   async employeeOrdinaryProfileOptions(p,args){ensure();if(!ordinarySelection)throw Error('ordinary_profile_unconfigured');return ordinarySelection.options(p,args);},
+   async saveEmployeeOrdinaryProfile(p,args){ensure();if(!ordinarySelection)throw Error('ordinary_profile_unconfigured');return ordinarySelection.save(p,args);},
    async employeeProviderNodeOptions(p,args){
     ensure();if(!await canUseNodeSelection(p))throw Error('provider_node_scope_denied');
     ensure();const result=await nodeSelection.options(p,args),pin=members.enrollmentNode(p,args.memberId,args.expectedGeneration);
@@ -986,7 +992,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    },
    async saveEmployeeProviderNode(p,args){
     ensure();if(!await canUseNodeSelection(p))throw Error('provider_node_scope_denied');
-    ensure();return nodeSelection.save(p,args,async()=>{ensure();return canUseNodeSelection(p);});
+    ensure();const scope=chatRegistryScope(p,args.memberId,args.expectedGeneration);if(scope&&ordinaryConfig?.select(scope))throw Error('ordinary_profile_route_assigned');return nodeSelection.save(p,args,async()=>{ensure();return canUseNodeSelection(p);});
    },
    async renamePilotProviderNode(p,{nodeId,label}){
     ensure();if(!await canUseNodeSelection(p))throw Error('provider_node_scope_denied');
@@ -1014,7 +1020,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
      let scope;try{scope=chatRegistryScope(projectKey,m.id,m.generation);}catch{return [];}
      if(!scope)return [];
      const label=scope.writerNodeId?nodeSelection?.labelSnapshot({nodes:[{id:scope.writerNodeId,label:nodeDirectory?.nodeLabel?.(scope.writerNodeId)}]})?.nodes[0]?.label??nodeDirectory?.nodeLabel?.(scope.writerNodeId):null;
-     return [{memberId:m.id,generation:m.generation,name:m.name,writerNodeLabel:label,route:scope.route,localBusy:!!execution.active(projectKey,m.id)}];
+     return [{memberId:m.id,generation:m.generation,name:m.name,writerNodeLabel:scope.ordinaryProfile?.nodeLabel??label,profileLabel:scope.ordinaryProfile?.profileLabel??null,route:scope.route,localBusy:!!execution.active(projectKey,m.id)}];
     });
    },
    async readEmployeeChatRegistry(projectKey,{memberId,expectedGeneration}){
@@ -1022,13 +1028,15 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     if(!await permitted())throw Error('project_not_authorized');
     const initial=chatRegistryScope(projectKey,memberId,expectedGeneration);
     if(!initial)return {projectKey,memberId,generation:expectedGeneration,state:'unverified',nodes:[]};
-    const observed=await nodeDirectory?.observeRegisteredChat?.({projectId:initial.projectId,chatId:initial.conversationId,accountId:initial.accountId})??[];
+    const ordinary=initial.route==='ordinary_chrome'||initial.route==='ordinary_selection_required';
+    const ordinaryOptions=ordinary?await ordinarySelection.options(projectKey,{memberId,expectedGeneration}):null;
+    const observed=ordinary?ordinaryOptions.profiles.map(p=>({id:p.nodeId,profileId:p.profileId,label:p.nodeLabel+' · '+p.profileLabel,connection:p.connection==='connected'?'verified':'unknown',scope:p.eligible?'catalog_observed':'not_bound',activity:'unknown',selected:p.profileId===ordinaryOptions.selected?.profileId,checkedAt:Date.now()})):await nodeDirectory?.observeRegisteredChat?.({projectId:initial.projectId,chatId:initial.conversationId,accountId:initial.accountId})??[];
     if(!await permitted())throw Error('project_not_authorized');
     const fresh=chatRegistryScope(projectKey,memberId,expectedGeneration);
     if(JSON.stringify(initial)!==JSON.stringify(fresh))return {projectKey,memberId,generation:expectedGeneration,state:'changed',nodes:[]};
-    const rows=nodeSelection?.labelSnapshot({nodes:observed}).nodes??observed;
+    const rows=ordinary?observed:nodeSelection?.labelSnapshot({nodes:observed}).nodes??observed;
     return {projectKey,memberId,generation:expectedGeneration,state:'registered',writerNodeId:fresh.writerNodeId,
-      route:fresh.route,localBusy:!!execution.active(projectKey,memberId),nodes:rows};
+      route:fresh.route,ordinaryProfile:fresh.ordinaryProfile??null,localBusy:!!execution.active(projectKey,memberId),nodes:rows};
    },
    async readProviderNodeBindingHealth(projectKey){
     ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();
@@ -1527,7 +1535,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
       const phase=m.state==='replacement_pending'?'awaiting_initialization':onboardingReceipts.ready(projectKey,m.id,m.generation,roleProfiles.get(projectKey,m.role)?.revision??0)?'ready':'initialization_pending';
       if(phase==='ready'&&Date.now()-row.staged_at>86400000)return [];
       return [{memberId:m.id,state:phase,expectedGeneration:row.source_generation+1,targetGeneration:row.source_generation+2,targetChatId:row.target_chat}];
-     }),chatRecoveryCards:currentMembers.map(m=>makeChatRecovery(projectKey,m)).filter(Boolean),archiveSummary,openclawExecutionWatchEnabled:!!observer,replacementEnrollmentNodes:Object.fromEntries(currentMembers.filter(m=>m.state==='replacement_pending').flatMap(m=>{const pin=members.enrollmentNode(projectKey,m.id,m.generation+1);return pin?[[m.id,nodeDirectory?.nodeLabel?.(pin.nodeId)??pin.nodeId]]:[];})),employeeProviderNodeSelectionAvailable:await canUseNodeSelection(projectKey),lostEmployeeChatReplacementEnabled:policy.authorized===true&&policy.allowLostEmployeeChatReplacement===true&&!!creationStart&&!!employeeInitialization,employeePersonaEnabled:process.env.OPENCLAW_EMPLOYEE_PERSONA_V1==='1',employeeEnrollmentAvailable:!!creationStart&&!!employeeInitialization&&policy.authorized===true&&policy.allowEmployeeChatCreation===true&&policy.allowEmployeeInitialization===true,managedStaffingEnabled:policy.allowManagedProjectStaffing===true,ownerWorkChatReady,ownerDmAttachmentReady,projectShortCode:chatRegistry.userProject(projectKey)?.shortCode??null,projectGit:await describeManagedGit(projectKey),chatProvision:((r)=>r?{name:r.name,state:r.state,code:r.code}:null)(chatRegistry.userProvision(projectKey)),
+     }),chatRecoveryCards:currentMembers.map(m=>makeChatRecovery(projectKey,m)).filter(Boolean),archiveSummary,openclawExecutionWatchEnabled:!!observer,replacementEnrollmentNodes:Object.fromEntries(currentMembers.filter(m=>m.state==='replacement_pending').flatMap(m=>{const pin=members.enrollmentNode(projectKey,m.id,m.generation+1);return pin?[[m.id,nodeDirectory?.nodeLabel?.(pin.nodeId)??pin.nodeId]]:[];})),employeeOrdinaryProfileSelectionAvailable:!!ordinarySelection&&policy.allowOwnerWorkChat===true,employeeProviderNodeSelectionAvailable:await canUseNodeSelection(projectKey),lostEmployeeChatReplacementEnabled:policy.authorized===true&&policy.allowLostEmployeeChatReplacement===true&&!!creationStart&&!!employeeInitialization,employeePersonaEnabled:process.env.OPENCLAW_EMPLOYEE_PERSONA_V1==='1',employeeEnrollmentAvailable:!!creationStart&&!!employeeInitialization&&policy.authorized===true&&policy.allowEmployeeChatCreation===true&&policy.allowEmployeeInitialization===true,managedStaffingEnabled:policy.allowManagedProjectStaffing===true,ownerWorkChatReady,ownerDmAttachmentReady,projectShortCode:chatRegistry.userProject(projectKey)?.shortCode??null,projectGit:await describeManagedGit(projectKey),chatProvision:((r)=>r?{name:r.name,state:r.state,code:r.code}:null)(chatRegistry.userProvision(projectKey)),
      automaticChatProject:!!adapters.projectSetup?.alProjects,ownerLeadProposalEnabled:proposalEnabled,ownerLeadPending:proposalEnabled?proposedRows.filter(r=>['submitted','revision_requested'].includes(r.state)).map(r=>({
      id:r.id,revision:r.revision,...ownerLeadProposal.status(projectKey,r.id,r.revision)
     })):[],autonomousDelivery:projectAutonomousDelivery({pipeline:delivery,projectKey,policy,plans:currentPlans,requests:proposedRows}),planExecution:projectPlanExecution({plans:currentPlans,tasks:currentTasks,members:currentMembers,dispatches:currentDispatches,

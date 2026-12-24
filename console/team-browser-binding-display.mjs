@@ -25,13 +25,13 @@ export function projectBrowserBindingRows({projects,members,scope,health,nodeLab
    if(seen.has(route))throw Error('ambiguous_browser_binding');
    seen.add(route);
    const n=health?.nodes?.find(n=>n.id===s.writerNodeId);
-   const node=label(s.writerNodeId?nodeLabel(s.writerNodeId):'');
+   const node=label(s.ordinaryProfile?s.ordinaryProfile.nodeLabel+' · '+s.ordinaryProfile.profileLabel:s.route==='ordinary_selection_required'?'普通 Chrome Profile 待选择':s.writerNodeId?nodeLabel(s.writerNodeId):'');
    const employee=label(m.name),project=label(p.label||p.projectKey),role=label(m.role);
    if(!employee||!project||!role)continue;
    rows.push({projectId:s.projectId,conversationId:s.conversationId,project,employee,role,
     generation:s.generation,node:node||'默认路由（节点未核验）',nodeState:known(n?.state,nodeStates),
     employeeState:known(m.state,memberStates),communicating:busy(p.projectKey,m.id)===true,
-    route:s.route==='selected'?'selected':'default'});
+    route:['selected','ordinary_chrome','ordinary_selection_required'].includes(s.route)?'selected':'default'});
    if(rows.length>320)throw Error('browser_binding_limit');
   }
  }

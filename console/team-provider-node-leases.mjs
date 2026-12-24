@@ -48,6 +48,7 @@ export function openProviderNodeLeases(file,{now=Date.now}={}){
  }
  return Object.freeze({
   inspect(requestId){return safeView(byId.get(requestId));},
+  activeForConversation(id){return uuid(id)&&!!byLane.get(id);},
   reserve({requestId,scope,transport='cdp',payloadHash=''}){
    if(!['cdp','ordinary_chrome'].includes(transport))throw Error('invalid_provider_lease_transport');
    if(transport==='ordinary_chrome'&&!/^[a-f0-9]{64}$/.test(payloadHash)||transport==='cdp'&&payloadHash!=='')throw Error('invalid_provider_lease_payload');

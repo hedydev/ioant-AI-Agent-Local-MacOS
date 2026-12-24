@@ -438,6 +438,19 @@ const title=node('p','正在核验会话名称…','employee-binding-health-note
    };
    void api('employeeProviderNodeOptions',args).then(paint).catch(()=>{if(active())name.textContent='暂无法核对节点';});
   }
+  if(board?.employeeOrdinaryProfileSelectionAvailable){
+   const provider=node('div',undefined,'employee-provider-setting ordinary-profile-setting'),line=node('div',undefined,'employee-summary-item employee-provider-summary'),meta=node('div'),name=node('strong','正在核对'),change=node('button','选择 Profile'),editor=node('div',undefined,'employee-provider-editor'),label=node('label','执行 Profile'),select=node('select'),apply=node('button','核验并启用'),out=node('p');
+   provider.hidden=true;editor.hidden=true;meta.append(node('small','普通 Chrome · Provider Profile'),name);line.append(meta,change);label.append(select);editor.append(label,apply,out);provider.append(line,editor);section.append(provider);change.type=apply.type='button';change.setAttribute('aria-expanded','false');select.setAttribute('aria-label','普通 Chrome 执行 Profile');out.setAttribute('role','status');
+   const args={memberId:m.id,expectedGeneration:m.generation},active=()=>provider.isConnected&&boardProject===projectKey&&$('#employeeDetail').dataset.memberId===m.id;let data=null;
+   const ready=()=>{apply.disabled=!data?.editable||!data.idle||!data.profiles.some(p=>p.profileId===select.value&&p.selectable);};
+   const paint=v=>{if(!active()||!v.configured)return;data=v;provider.hidden=false;for(const old of section.querySelectorAll('.employee-provider-setting'))if(old!==provider)old.hidden=true;
+    name.textContent=v.selected?v.selected.nodeLabel+' · '+v.selected.profileLabel:'尚未启用执行 Profile';change.disabled=!v.editable||!v.idle;
+    select.replaceChildren(new Option('请选择普通 Chrome Profile',''),...v.profiles.map(p=>{const o=new Option(p.nodeLabel+' · '+p.profileLabel+(p.selectable?'':p.eligible?' · 连接/账号待核验':' · 未绑定此会话'),p.profileId);o.disabled=!p.selectable;return o;}));select.value=v.selected?.profileId??'';
+    out.textContent=!v.editable?'项目暂停后可核验并选择；不同账号不会共用原会话。':!v.idle?'员工存在在途操作，不能切换。':'只启用有明确账号与会话授权的 Profile；发送前仍会再次核验，不会自动回落到 CDP。';ready();};
+   change.onclick=()=>{editor.hidden=!editor.hidden;change.setAttribute('aria-expanded',String(!editor.hidden));if(!editor.hidden)select.focus();};select.onchange=ready;
+   apply.onclick=async()=>{if(!active()||apply.disabled)return;apply.disabled=select.disabled=true;out.textContent='正在核验目标浏览器、账号与原会话…';try{const next=await api('saveEmployeeOrdinaryProfile',{...args,profileId:select.value,expectedRevision:data.revision});if(active()){paint(next);editor.hidden=true;change.setAttribute('aria-expanded','false');out.textContent='已核验并启用该 Profile。';change.focus();}}catch{if(active())out.textContent='未启用：账号、会话、节点或员工状态未核实。不会切换。';}finally{if(active()){select.disabled=false;ready();}}};
+   void api('employeeOrdinaryProfileOptions',args).then(paint).catch(()=>{});
+  }
   const status=node('p',undefined,'muted');status.hidden=true;section.append(status);
   void api('readProviderNodeBindingHealth').then(result=>{
    if(!status.isConnected||result.projectKey!==projectKey||boardProject!==projectKey||$('#employeeDetail').dataset.memberId!==m.id)return;
