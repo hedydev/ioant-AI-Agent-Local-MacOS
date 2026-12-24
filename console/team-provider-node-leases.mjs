@@ -9,7 +9,8 @@ function checkedScope(scope){
  if(!scope||!['nodeId','projectKey','memberId'].every(k=>key(scope[k]))||!['accountId','profileId','conversationId'].every(k=>uuid(scope[k]))||
   scope.accountId!==scope.profileId||!project(scope.providerProjectId)||!Number.isSafeInteger(scope.generation)||scope.generation<1)
   throw Error('invalid_provider_lease_scope');
- return Object.fromEntries(scopeFields.map(k=>[k,scope[k]]));
+ const linked=scope.creationRequestId!==undefined||scope.creationPayloadHash!==undefined;if(linked&&(!uuid(scope.creationRequestId)||!/^sha256:[a-f0-9]{64}$/.test(scope.creationPayloadHash||'')))throw Error('invalid_provider_creation_lease_scope');
+ return Object.fromEntries([...scopeFields,...(linked?['creationRequestId','creationPayloadHash']:[])].map(k=>[k,scope[k]]));
 }
 const activeStates=["held","started","needs_reconciliation"];
 const safeView=r=>r?{requestId:r.request_id,state:r.state,leaseId:r.lease_id,scope:JSON.parse(r.scope),transport:r.transport,payloadHash:r.payload_hash||null,updatedAt:r.updated_at}:null;

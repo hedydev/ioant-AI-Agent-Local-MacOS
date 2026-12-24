@@ -1,3 +1,4 @@
+import {createTeamOrdinaryChromeCreation} from './team-ordinary-chrome-creation.mjs';
 import {createOrdinaryChromeOnboardingTransport} from './team-ordinary-chrome-onboarding.mjs';
 import {createOrdinaryChromeInitialTask,ordinaryInitialTaskProviderKey} from './team-ordinary-chrome-initial-task.mjs';
 import {openOrdinaryChromeSelection} from './team-ordinary-chrome-selection.mjs';
@@ -305,9 +306,19 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const explicitlySelected=s=>!!enrollmentPin(s)||adapters.operatorNodeWorkChat===true&&nodeSelection?.workChatEnabled(s)===true;
   const fixtureSelected=s=>s.projectKey==='ai-team-lab'&&s.projectId===pilotChat?.projectId&&s.accountId===pilotChat?.registryAccountId&&pilotChat.conversationIds.includes(s.conversationId);
   const ordinaryConfig=adapters.ordinaryChromeConfig;
+  // Derive created routes only from BR's durable creation reservation and
+  // exact registered identity. The caller cannot supply a linked request ID.
+  const ordinaryCreationRow=s=>typeof s?.projectKey!=='string'?null:chatCreations.list(s.projectKey).find(r=>r.member_id===s.memberId&&r.generation===s.generation&&r.creationTransport?.kind==='ordinary_chrome')??null;
+  const ordinaryAssigned=s=>!!ordinaryCreationRow(s)||ordinaryConfig?.select(s)===true;
+  function createdPin(s){const row=ordinaryCreationRow(s);if(!ordinaryConfig?.linkedCreationEnabled||!row||row.state!=='complete'||row.verifiedInstant!==true||row.account_id!==s.accountId||row.project_id!==s.projectId||row.conversation_id!==s.conversationId)return null;
+   const reg=chatRegistry.get(s.projectKey,s.conversationId),current=members.get(s.projectKey,s.memberId),target=ordinaryConfig.creationTarget({projectKey:s.projectKey,projectId:s.projectId,accountId:s.accountId});
+   if(reg?.member_id!==s.memberId||reg.generation!==s.generation||!current||current.state==='retired'||!(current.generation===s.generation&&current.session_key===s.conversationId||current.generation+1===s.generation&&current.session_key===null&&['unbound','replacement_pending'].includes(current.state))||target?.nodeId!==row.creationTransport.nodeId||target.profileId!==row.account_id)return null;
+   return {nodeId:target.nodeId,projectKey:s.projectKey,memberId:s.memberId,generation:s.generation,accountId:s.accountId,profileId:s.accountId,providerProjectId:s.projectId,conversationId:s.conversationId,creationRequestId:row.request_id,creationPayloadHash:row.creationTransport.payloadHash};
+  }
+
   const nodeLeases=ordinaryConfig||((pilotChat||adapters.operatorNodeWorkChat===true)&&nodeSelection&&typeof nodeDirectory?.workChatTransport==='function')?open(openProviderNodeLeases,'provider-node-pilot-chat-leases'):null;
   const ordinarySelection=ordinaryConfig?open(openOrdinaryChromeSelection,'ordinary-chrome-selection',{config:ordinaryConfig,resolveScope:chatRegistryScope,canSelect:async(p,write)=>{const policy=await adapters.policy(p);return !closed&&policy?.authorized===true&&policy.allowOwnerWorkChat===true&&(!write||policy.paused===true);},isIdle:s=>{const m=members.get(s.projectKey,s.memberId);return m?.generation===s.generation&&m.session_key===s.conversationId&&m.state==='idle'&&!m.task_id&&!m.dispatch_id&&!execution.active(s.projectKey,s.memberId)&&!dispatches.unsettled(s.projectKey).some(d=>d.member_id===s.memberId)&&!nodeLeases.activeForConversation(s.conversationId);}}):null;
-  const ordinaryRoute=ordinaryConfig?createOrdinaryChromeEmployeeRoute({...ordinaryConfig,resolvePin:s=>ordinarySelection?.enabled(s)?ordinaryConfig.resolvePin(s):null,leases:nodeLeases}):null;
+  const ordinaryRoute=ordinaryConfig?createOrdinaryChromeEmployeeRoute({...ordinaryConfig,resolvePin:s=>ordinaryCreationRow(s)?createdPin(s):ordinarySelection?.enabled(s)?ordinaryConfig.resolvePin(s):null,leases:nodeLeases}):null;
   const pilotRoute=(pilotChat||adapters.operatorNodeWorkChat===true)&&nodeSelection&&typeof nodeDirectory?.workChatTransport==='function'?
    createLabProviderWorkChatRoute({selection:routeSelection,directory:nodeDirectory,leases:nodeLeases,operator:adapters.operatorNodeWorkChat===true,allowScope:s=>fixtureSelected(s)||explicitlySelected(s)}):null;
   const ownerWorkChat=pilotRoute&&!adapters.ownerWorkChat?createOwnerWorkChat({selectedNodeRoute:pilotRoute,
@@ -317,7 +328,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     allowed:async p=>!closed&&await canUseNodeSelection(p)
    }):adapters.ownerWorkChat?createOwnerWorkChat({...adapters.ownerWorkChat,
    store:open(openOwnerWorkChat,'owner-work-chat'),members,chatRegistry,execution,
-   ordinaryNodeRoute:ordinaryRoute,selectOrdinaryForScope:s=>ordinaryConfig?.select(s)===true,selectedNodeRoute:pilotRoute,selectNodeForScope:s=>fixtureSelected(s)||explicitlySelected(s),registryAccountFor:(p,m,g)=>members.enrollmentNode(p,m,g)?.accountId??null,
+   ordinaryNodeRoute:ordinaryRoute,selectOrdinaryForScope:ordinaryAssigned,selectedNodeRoute:pilotRoute,selectNodeForScope:s=>fixtureSelected(s)||explicitlySelected(s),registryAccountFor:(p,m,g)=>members.enrollmentNode(p,m,g)?.accountId??null,
    allowAttachments:adapters.ownerWorkChat.allowAttachments,
    allowBoundChat:(p,m)=>!members.signedStage(p,m.id,m.generation-2)||
     onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
@@ -482,20 +493,20 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const ownerLeadAllowed=async p=>{const v=await adapters.policy(p);return v?.authorized===true&&v.allowOwnerLeadProposal===true;};
   const ownerLeadProposal=adapters.planReviewTransport?createOwnerLeadProposal({
    requests:productRequests,members,execution,transport:adapters.planReviewTransport,stores,allowed:ownerLeadAllowed,
-   isReady:(p,m)=>ordinaryConfig?.select({projectKey:p,memberId:m.id,generation:m.generation})!==true&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0)
+   isReady:(p,m)=>!ordinaryAssigned({projectKey:p,memberId:m.id,generation:m.generation})&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0)
   }):null;
   const draftOps=adapters.planReviewTransport?open(openPlanDraftOperations,'plan-draft-operations'):null;
   const leadDraft=draftOps?createLeadProviderDraft({requests:productRequests,plans:planReview,members,execution,
    operations:draftOps,transport:adapters.planReviewTransport,stores,
-   isReady:(p,m)=>ordinaryConfig?.select({projectKey:p,memberId:m.id,generation:m.generation})!==true&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
+   isReady:(p,m)=>!ordinaryAssigned({projectKey:p,memberId:m.id,generation:m.generation})&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
    record:(p,e)=>recordBehavior(p,{actorKind:'operator',actorId:'operator',source:'console',...e})}):null;
   const leadFinalization=draftOps?createLeadProviderFinalization({plans:planReview,members,execution,
    operations:draftOps,transport:adapters.planReviewTransport,stores,
-   isReady:(p,m)=>ordinaryConfig?.select({projectKey:p,memberId:m.id,generation:m.generation})!==true&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
+   isReady:(p,m)=>!ordinaryAssigned({projectKey:p,memberId:m.id,generation:m.generation})&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
    record:(p,e)=>recordBehavior(p,{actorKind:'operator',actorId:'operator',source:'console',...e})}):null;
   const planInvitations=adapters.planReviewTransport?createPlanInvitationService({plans:planReview,members,execution,
    transport:adapters.planReviewTransport,stores,
-   isReady:(p,m)=>ordinaryConfig?.select({projectKey:p,memberId:m.id,generation:m.generation})!==true&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
+   isReady:(p,m)=>!ordinaryAssigned({projectKey:p,memberId:m.id,generation:m.generation})&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
    record:(p,e)=>recordBehavior(p,{actorKind:'operator',actorId:'operator',source:'console',...e})}):null;
   const planInvitationAllowed=async p=>{const policy=await adapters.policy(p);return !!planInvitations&&policy?.authorized===true&&policy.allowPlanInvitations===true;};
   const enrollmentReadBudget=createEnrollmentReadBudget();
@@ -505,7 +516,6 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    const client=enrollmentReadBudget.client(p,pin,t.client);
    return {...t,...createChatDockEnrollmentTransport({client,scopes:[{projectKey:p,accountId:pin.accountId,projectId:pin.projectId}]})};
   }
-  const ordinaryAssigned=s=>ordinaryConfig?.select(s)===true;
   function ordinaryEnrollmentScope(s){
    const row=chatRegistry.get(s.projectKey,s.sessionKey),v=chatRegistry.verification(s.projectKey,s.sessionKey),projectId=chatRegistry.listProjects().find(p=>p.project_key===s.projectKey)?.provider_project_id;
    if(!row||row.member_id!==s.memberId||row.generation!==s.generation||v?.generation!==s.generation||!projectId)return null;
@@ -513,7 +523,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   }
   const ordinaryOnboarding=ordinaryRoute?createOrdinaryChromeOnboardingTransport({route:ordinaryRoute,resolveScope:ordinaryEnrollmentScope,personaEnabled:process.env.OPENCLAW_EMPLOYEE_PERSONA_V1==='1'}):null;
   async function resolveEnrollmentEvidence(s){
-   if(ordinaryAssigned(s)){const b=ordinaryEnrollmentScope(s);if(!b||!ordinaryRoute?.available(b)||!await ordinaryConfig.verify(b,b.accountId))return null;return {...s,authorized:true,verified:true,shared:false};}
+   if(ordinaryAssigned(s)){const b=ordinaryEnrollmentScope(s);if(!b||!ordinaryRoute?.available(b))return null;const linked=createdPin(b);if(!await (linked?ordinaryConfig.verifyCreated(linked):ordinaryConfig.verify(b,b.accountId)))return null;return {...s,authorized:true,verified:true,shared:false};}
    const pin=enrollmentPin(s);
    return pin?nodeEnrollment(s.projectKey,pin).resolveSessionEvidence(s,stores):adapters.resolveSessionEvidence?.(s,stores);
   }
@@ -534,7 +544,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    }
   }):null;
   const initial=adapters.initialTaskDelivery;
-  const ordinaryInitial=ordinaryRoute?createOrdinaryChromeInitialTask({route:ordinaryRoute,resolveScope:s=>chatRegistryScope(s.projectKey,s.memberId,s.generation),observe:s=>ordinaryConfig.observe(s),stores,policy:p=>adapters.policy(p)}):null;
+  const ordinaryInitial=ordinaryRoute?createOrdinaryChromeInitialTask({route:ordinaryRoute,resolveScope:s=>chatRegistryScope(s.projectKey,s.memberId,s.generation),observe:s=>ordinaryConfig.observe(s),verifyCreated:async s=>{const pin=createdPin(s);return !!pin&&await ordinaryConfig.verifyCreated(pin);},stores,policy:p=>adapters.policy(p)}):null;
   const teamProviders=initial||ordinaryInitial?new Map(providers):providers;
   if(initial)teamProviders.set(initialTaskProviderKey,initial.provider(stores,p=>adapters.policy(p)));
   if(ordinaryInitial)teamProviders.set(ordinaryInitialTaskProviderKey,ordinaryInitial.provider);
@@ -576,7 +586,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const screenshotTransfers=adapters.employeeScreenshotTransport?open(openTeamScreenshotTransfers,'employee-screenshot-transfers',{stores,authorize:screenshotAuthorized,...createEmployeeScreenshotTransport({...adapters.employeeScreenshotTransport,...(screenshotReview?{resolveArtifact:async x=>await reviewConfig.resolveQaAuthorized?.(x)??await ownerApprovedScreenshot(x)}:{}),stores})}):null;
   if(messageEnabled&&adapters.planReviewTransport&&draftOps)leadRoundWake=createLeadRoundWake({tasks,dispatches,members,mailbox,
    execution,operations:draftOps,continuations,transport:adapters.planReviewTransport,stores,
-   getPolicy:p=>adapters.policy(p),isReady:(p,m)=>ordinaryConfig?.select({projectKey:p,memberId:m.id,generation:m.generation})!==true&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
+   getPolicy:p=>adapters.policy(p),isReady:(p,m)=>!ordinaryAssigned({projectKey:p,memberId:m.id,generation:m.generation})&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
    inspectCheckpoint,record:(p,e)=>recordBehavior(p,{actorKind:'system',actorId:'openclaw',source:'system',...e})});
   const workspaceLease=createTeamWorkspaceLease({workspaces,git,resolveBase:s=>adapters.resolveBase(s,stores),verifyMember:s=>memberLease.verify(s)});
   const isLogical=s=>projectTypes.typeOf(s.projectKey)!=='development';
@@ -713,7 +723,15 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    authorizeScope:async(p,row)=>await authorizeCreationScope(p,row)&&
     (await adapters.policy(p))?.allowEmployeeChatCreation===true
   }):null;
+  const ordinaryCreation=ordinaryConfig?.creationTarget?createTeamOrdinaryChromeCreation({store:chatCreations,members,resolveTarget:ordinaryConfig.creationTarget,clientFor:ordinaryConfig.creationClient,
+   authorizeScope:async(p,row)=>{if(!await authorizeCreationScope(p,row)||(await adapters.policy(p))?.allowEmployeeChatCreation!==true)return false;const pin=ordinaryConfig.creationTarget({projectKey:p,projectId:row.project_id,accountId:row.account_id});return !!pin&&(!row.creationTransport||row.creationTransport.kind==='ordinary_chrome'&&row.creationTransport.nodeId===pin.nodeId&&row.creationTransport.profileId===pin.profileId);},
+   verifyMembership:async(pin,conversation,r)=>r?.conversationId===conversation&&r.profileId===pin.profileId&&r.projectId===pin.projectId&&r.dispatchAuthorized===false&&r.openMembershipObserved===true&&Number.isSafeInteger(r.membershipObservedAt)&&r.membershipObservedAt<=Date.now()&&Date.now()-r.membershipObservedAt<=30000,
+   enrollment:chatEnrollment}):null;
   function creationOperations(p,row){
+   if(row.creationTransport?.kind==='ordinary_chrome'){
+    if(!ordinaryCreation)throw Error('ordinary_creation_provider_unconfigured');
+    return {start:ordinaryCreation.start,recover:ordinaryCreation.recover,enroll:ordinaryCreation.enroll,accountId:row.account_id,ordinary:true};
+   }
    const pin=members.enrollmentNode(p,row.member_id,row.generation);
    if(!pin)return {recover:creationRecovery,enroll:creationEnrollment,start:creationStart,client:creationClient,accountId:row.account_id};
    if(pin.projectId!==row.project_id||row.account_id&&pin.accountId!==row.account_id)throw Error('pinned_enrollment_scope_changed');
@@ -734,8 +752,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
        reg?.generation!==expectedGeneration||verification?.generation!==expectedGeneration)return null;
      const scope={projectKey,memberId,generation:expectedGeneration,conversationId:chatId,projectId,accountId:verification.account_id};
      const selected=pilotRoute&&(fixtureSelected(scope)||explicitlySelected(scope))?routeSelection.pin(projectKey,memberId,expectedGeneration):null;
-     const ordinary=ordinaryConfig?.select(scope)===true,ordinaryProfile=ordinarySelection?.selected(scope);
-     if(ordinary)return {...scope,writerNodeId:ordinaryProfile?.nodeId??null,route:ordinaryProfile?'ordinary_chrome':'ordinary_selection_required',ordinaryProfile:ordinaryProfile??null,state:m.state};
+     const ordinary=ordinaryAssigned(scope),linked=createdPin(scope),ordinaryProfile=linked?ordinaryConfig.creationOptions(scope.projectKey,scope.projectId).find(p=>p.profileId===linked.profileId&&p.nodeId===linked.nodeId):ordinarySelection?.selected(scope);
+     if(ordinary)return {...scope,writerNodeId:ordinaryProfile?.nodeId??null,route:ordinaryProfile?'ordinary_chrome':'ordinary_selection_required',ordinaryProfile:ordinaryProfile??null,...(linked?{creationRequestId:linked.creationRequestId,creationPayloadHash:linked.creationPayloadHash}:{}),state:m.state};
      return {...scope,writerNodeId:selected?.nodeId??nodeDirectory?.defaultNodeForAccount?.(scope.accountId)??null,route:selected?'selected':'default',state:m.state};
   }
   // Read at most one registered candidate per node. Scope is the currently
@@ -1006,7 +1024,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    },
    async saveEmployeeProviderNode(p,args){
     ensure();if(!await canUseNodeSelection(p))throw Error('provider_node_scope_denied');
-    ensure();const scope=chatRegistryScope(p,args.memberId,args.expectedGeneration);if(scope&&ordinaryConfig?.select(scope))throw Error('ordinary_profile_route_assigned');return nodeSelection.save(p,args,async()=>{ensure();return canUseNodeSelection(p);});
+    ensure();const scope=chatRegistryScope(p,args.memberId,args.expectedGeneration);if(scope&&ordinaryAssigned(scope))throw Error('ordinary_profile_route_assigned');return nodeSelection.save(p,args,async()=>{ensure();return canUseNodeSelection(p);});
    },
    async renamePilotProviderNode(p,{nodeId,label}){
     ensure();if(!await canUseNodeSelection(p))throw Error('provider_node_scope_denied');
@@ -1092,15 +1110,30 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    },
    async getChatProject(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const p=chatRegistry.listProjects().find(p=>p.project_key===projectKey);return p?{providerProjectId:p.provider_project_id,projectName:p.title_prefix,providerProjectName:p.provider_project_name??null}:null;},
    async listChatDockProfiles(projectKey){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();return {profiles:(await adapters.listChatDockProfiles?.()??[]).filter(a=>typeof a.id==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(a.id)).map(a=>({id:a.id,name:typeof a.name==='string'?a.name.slice(0,120):'SessionProfile'}))};},
-   async inspectEmployeeChat(projectKey,{chatId,accountId}){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const chat=chatRegistry.get(projectKey,chatId),mapping=chatRegistry.listProjects().find(p=>p.project_key===projectKey);if(!chat||!mapping)throw Error('chat_not_registered');const member=members.get(projectKey,chat.member_id);if(member.generation+1!==chat.generation||member.state!=='unbound')throw Error('stale_enrollment');if(typeof accountId!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(accountId))throw Error('invalid_profile_id');const result=await adapters.inspectEmployeeChat?.({accountId,projectId:mapping.provider_project_id,conversationId:chat.chat_id});ensure();const current=members.get(projectKey,chat.member_id);if(current.generation+1!==chat.generation||current.state!=='unbound')throw Error('stale_enrollment');const verified=result?.verified===true&&result.accountId===accountId&&result.projectId===mapping.provider_project_id&&result.conversationId===chat.chat_id;if(verified)chatRegistry.recordVerification(projectKey,chatId,{accountId,generation:chat.generation,verifiedAt:Date.now()});else chatRegistry.clearVerification(projectKey,chatId);return {chatId,memberId:chat.member_id,verified,activity:['idle','busy'].includes(result?.activity)?result.activity:'unknown',reason:result?.reason??null,enrollment:inspectEnrollmentReadiness({member:current,chat,observation:chatRegistry.verification(projectKey,chatId),transportAvailable:!!sessionBindingVerifier}),bindingActivated:false};},
+   async inspectEmployeeChat(projectKey,{chatId,accountId}){ensure();if((await adapters.policy(projectKey))?.authorized!==true)throw Error('project_not_authorized');ensure();const chat=chatRegistry.get(projectKey,chatId),mapping=chatRegistry.listProjects().find(p=>p.project_key===projectKey);if(!chat||!mapping)throw Error('chat_not_registered');if(chatCreations.list(projectKey).some(r=>r.conversation_id===chatId&&r.creationTransport?.kind==='ordinary_chrome'))throw Error('ordinary_creation_route_required');const member=members.get(projectKey,chat.member_id);if(member.generation+1!==chat.generation||member.state!=='unbound')throw Error('stale_enrollment');if(typeof accountId!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(accountId))throw Error('invalid_profile_id');const result=await adapters.inspectEmployeeChat?.({accountId,projectId:mapping.provider_project_id,conversationId:chat.chat_id});ensure();const current=members.get(projectKey,chat.member_id);if(current.generation+1!==chat.generation||current.state!=='unbound')throw Error('stale_enrollment');const verified=result?.verified===true&&result.accountId===accountId&&result.projectId===mapping.provider_project_id&&result.conversationId===chat.chat_id;if(verified)chatRegistry.recordVerification(projectKey,chatId,{accountId,generation:chat.generation,verifiedAt:Date.now()});else chatRegistry.clearVerification(projectKey,chatId);return {chatId,memberId:chat.member_id,verified,activity:['idle','busy'].includes(result?.activity)?result.activity:'unknown',reason:result?.reason??null,enrollment:inspectEnrollmentReadiness({member:current,chat,observation:chatRegistry.verification(projectKey,chatId),transportAvailable:!!sessionBindingVerifier}),bindingActivated:false};},
    async prepareEmployeeChat(projectKey,input){ensure();return chatEnrollment.prepare(projectKey,input);},
-   async createEmployeeChat(projectKey,{memberId,expectedGeneration,continueEnrollment=false}){
+   async createEmployeeChat(projectKey,{memberId,expectedGeneration,continueEnrollment=false,profileId=null}){
     ensure();if(members.signedStage(projectKey,memberId,expectedGeneration-1))throw Error('signed_chat_target_already_registered');
     ensure();const policy=await adapters.policy(projectKey);ensure();
-    if(policy?.authorized!==true||policy.allowEmployeeChatCreation!==true||!creationStart)
+    if(policy?.authorized!==true||policy.allowEmployeeChatCreation!==true)
      throw Error('employee_chat_creation_disabled');
     const mapping=chatRegistry.listProjects().find(p=>p.project_key===projectKey);
-    if(!mapping||typeof policy.employeeChatAccountId!=='string')throw Error('employee_chat_scope_not_configured');
+    if(!mapping)throw Error('employee_chat_scope_not_configured');
+    const previous=chatCreations.list(projectKey).find(r=>r.member_id===memberId&&r.generation===expectedGeneration+1);
+    if(previous?.creationTransport?.kind==='ordinary_chrome'){
+     if(profileId!==null&&profileId!==previous.account_id)throw Error('creation_transport_conflict');
+     const ops=creationOperations(projectKey,previous);
+     if(previous.state==='reserved')return creationSummary(await ops.start({projectKey,memberId,expectedGeneration,accountId:previous.account_id,projectId:previous.project_id,continueEnrollment}));
+     return creationSummary(await ops.recover(projectKey,previous.request_id));
+    }
+    if(ordinaryConfig?.hasCreationScope?.(projectKey)){
+     if(previous)throw Error('legacy_creation_transport_pinned');
+     const target=ordinaryConfig.creationTarget({projectKey,projectId:mapping.provider_project_id,accountId:profileId});
+     if(!ordinaryCreation||!target)throw Error('ordinary_creation_profile_required');
+     if(members.enrollmentNode(projectKey,memberId,expectedGeneration+1))throw Error('legacy_enrollment_node_pinned');
+     return creationSummary(await ordinaryCreation.start({projectKey,memberId,expectedGeneration,accountId:target.profileId,projectId:target.projectId,continueEnrollment}));
+    }
+    if(profileId!==null||!creationStart||typeof policy.employeeChatAccountId!=='string')throw Error('employee_chat_scope_not_configured');
     const pin=members.enrollmentNode(projectKey,memberId,expectedGeneration+1);
     const ops=creationOperations(projectKey,{member_id:memberId,generation:expectedGeneration+1,project_id:mapping.provider_project_id,account_id:pin?.accountId??policy.employeeChatAccountId});
     return creationSummary(await ops.start({projectKey,memberId,expectedGeneration,accountId:ops.accountId,projectId:mapping.provider_project_id,continueEnrollment}));
@@ -1108,6 +1141,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async retryUnsubmittedEmployeeChat(projectKey,{requestId,confirm,replacementNodeId=null,continueEnrollment=false}){
     if(confirm!==true)throw Error('creation_retry_confirmation_required');
     const initial=await requireCreation(projectKey,requestId);
+    if(initial.creationTransport?.kind==='ordinary_chrome')throw Error('ordinary_creation_retry_requires_exact_route');
     const priorPin=members.enrollmentNode(projectKey,initial.member_id,initial.generation),policy=await adapters.policy(projectKey);
     const first=initial.state==='not_submitted'&&priorPin&&priorPin.accountId!==initial.account_id&&policy.employeeChatAccountId===initial.account_id?
       {client:creationClient}:creationOperations(projectKey,initial);
@@ -1378,12 +1412,25 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async runEmployeeChatEnrollment(projectKey,requestId){
     ensure();const initial=await requireCreation(projectKey,requestId);
     const policy=await adapters.policy(projectKey);ensure();
-    if(policy?.authorized!==true||policy.requireOnboarding!==true||policy.allowEmployeeInitialization!==true||
-     !creationRecovery||!creationEnrollment||!employeeInitialization)throw Error('employee_initialization_disabled');
+    if(policy?.authorized!==true||policy.requireOnboarding!==true||policy.allowEmployeeInitialization!==true)throw Error('employee_initialization_disabled');
     const ops=creationOperations(projectKey,initial);
+    if(!ops.ordinary&&(!creationRecovery||!creationEnrollment||!employeeInitialization))throw Error('employee_initialization_disabled');
     const row=initial.state==='complete'?initial:await ops.recover(projectKey,requestId);
     if(row.state!=='complete')return {phase:row.state==='not_submitted'?'creation_not_submitted':'creation_pending',requestId,state:row.state,ready:false,...(row.reconciliationReason?{reconciliationReason:row.reconciliationReason,reconciliationCheckedAt:row.reconciliationCheckedAt}:{})};
     const m=members.get(projectKey,row.member_id);
+    if(ops.ordinary){
+     if(!employeeInitialization)throw Error('employee_initialization_disabled');
+     let registered=chatRegistry.get(projectKey,row.conversation_id);
+     if(!registered){const candidate=await ops.enroll(projectKey,requestId);if(candidate.chatId!==row.conversation_id||candidate.memberId!==row.member_id||candidate.generation!==row.generation)throw Error('employee_chat_registration_unverified');registered=chatRegistry.get(projectKey,row.conversation_id);}
+     if(registered?.member_id!==row.member_id||registered.generation!==row.generation)throw Error('employee_chat_registration_unverified');
+     const pin=createdPin({projectKey,memberId:row.member_id,generation:row.generation,accountId:row.account_id,projectId:row.project_id,conversationId:row.conversation_id});
+     if(!pin)return {phase:'ordinary_route_pending',requestId,state:'complete',ready:false,registered:true};
+     if(!await ordinaryConfig.verifyCreated(pin))return {phase:'ordinary_route_pending',requestId,state:'complete',ready:false,registered:true};
+     ensure();if(!await authorizeCreationScope(projectKey,row)||(await adapters.policy(projectKey))?.allowEmployeeInitialization!==true)throw Error('employee_initialization_disabled');
+     if(!createdPin({projectKey,memberId:row.member_id,generation:row.generation,accountId:row.account_id,projectId:row.project_id,conversationId:row.conversation_id}))throw Error('ordinary_creation_scope_changed');
+     if(!chatRegistry.verification(projectKey,row.conversation_id))chatRegistry.recordVerification(projectKey,row.conversation_id,{accountId:row.account_id,generation:row.generation,verifiedAt:Date.now()});
+     return this.initializeEmployeeChat(projectKey,{memberId:row.member_id,chatId:row.conversation_id,expectedGeneration:row.generation-1});
+    }
     if(m.session_key!==row.conversation_id||m.generation!==row.generation){
      const candidate=await ops.enroll(projectKey,requestId);
      ensure();
@@ -1402,6 +1449,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     if(!Number.isSafeInteger(expectedGeneration)||expectedGeneration<0||expectedGeneration>=Number.MAX_SAFE_INTEGER)
      throw Error('invalid_employee_initialization');
     const intended=expectedGeneration+1,registered=chatRegistry.get(projectKey,chatId);
+    const created=ordinaryCreationRow({projectKey,memberId,generation:intended});if(created&&(!createdPin({projectKey,memberId,generation:intended,accountId:created.account_id,projectId:created.project_id,conversationId:chatId})||!chatRegistry.verification(projectKey,chatId)))throw Error('ordinary_creation_route_required');
     const signed=members.signedStage(projectKey,memberId,expectedGeneration-1);
     if(signed){
      if(signed.target_chat!==chatId)throw Error('signed_chat_target_changed');
@@ -1549,7 +1597,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
       const phase=m.state==='replacement_pending'?'awaiting_initialization':onboardingReceipts.ready(projectKey,m.id,m.generation,roleProfiles.get(projectKey,m.role)?.revision??0)?'ready':'initialization_pending';
       if(phase==='ready'&&Date.now()-row.staged_at>86400000)return [];
       return [{memberId:m.id,state:phase,expectedGeneration:row.source_generation+1,targetGeneration:row.source_generation+2,targetChatId:row.target_chat}];
-     }),chatRecoveryCards:currentMembers.map(m=>makeChatRecovery(projectKey,m)).filter(Boolean),archiveSummary,openclawExecutionWatchEnabled:!!observer,replacementEnrollmentNodes:Object.fromEntries(currentMembers.filter(m=>m.state==='replacement_pending').flatMap(m=>{const pin=members.enrollmentNode(projectKey,m.id,m.generation+1);return pin?[[m.id,nodeDirectory?.nodeLabel?.(pin.nodeId)??pin.nodeId]]:[];})),employeeOrdinaryProfileSelectionAvailable:!!ordinarySelection&&policy.allowOwnerWorkChat===true,employeeProviderNodeSelectionAvailable:await canUseNodeSelection(projectKey),lostEmployeeChatReplacementEnabled:policy.authorized===true&&policy.allowLostEmployeeChatReplacement===true&&!!creationStart&&!!employeeInitialization,employeePersonaEnabled:process.env.OPENCLAW_EMPLOYEE_PERSONA_V1==='1',employeeEnrollmentAvailable:!!creationStart&&!!employeeInitialization&&policy.authorized===true&&policy.allowEmployeeChatCreation===true&&policy.allowEmployeeInitialization===true,managedStaffingEnabled:policy.allowManagedProjectStaffing===true,ownerWorkChatReady,ownerDmAttachmentReady,projectShortCode:chatRegistry.userProject(projectKey)?.shortCode??null,projectGit:await describeManagedGit(projectKey),chatProvision:((r)=>r?{name:r.name,state:r.state,code:r.code}:null)(chatRegistry.userProvision(projectKey)),
+     }),chatRecoveryCards:currentMembers.map(m=>makeChatRecovery(projectKey,m)).filter(Boolean),archiveSummary,openclawExecutionWatchEnabled:!!observer,replacementEnrollmentNodes:Object.fromEntries(currentMembers.filter(m=>m.state==='replacement_pending').flatMap(m=>{const pin=members.enrollmentNode(projectKey,m.id,m.generation+1);return pin?[[m.id,nodeDirectory?.nodeLabel?.(pin.nodeId)??pin.nodeId]]:[];})),employeeOrdinaryProfileSelectionAvailable:!!ordinarySelection&&policy.allowOwnerWorkChat===true,employeeProviderNodeSelectionAvailable:await canUseNodeSelection(projectKey),lostEmployeeChatReplacementEnabled:policy.authorized===true&&policy.allowLostEmployeeChatReplacement===true&&!!creationStart&&!!employeeInitialization,employeePersonaEnabled:process.env.OPENCLAW_EMPLOYEE_PERSONA_V1==='1',ordinaryCreationProfiles:ordinaryConfig?.creationOptions?.(projectKey,chatRegistry.listProjects().find(p=>p.project_key===projectKey)?.provider_project_id)??[],employeeEnrollmentAvailable:(!!creationStart||ordinaryConfig?.linkedCreationEnabled&&ordinaryConfig.hasCreationScope(projectKey))&&!!employeeInitialization&&policy.authorized===true&&policy.allowEmployeeChatCreation===true&&policy.allowEmployeeInitialization===true,managedStaffingEnabled:policy.allowManagedProjectStaffing===true,ownerWorkChatReady,ownerDmAttachmentReady,projectShortCode:chatRegistry.userProject(projectKey)?.shortCode??null,projectGit:await describeManagedGit(projectKey),chatProvision:((r)=>r?{name:r.name,state:r.state,code:r.code}:null)(chatRegistry.userProvision(projectKey)),
      automaticChatProject:!!adapters.projectSetup?.alProjects,ownerLeadProposalEnabled:proposalEnabled,ownerLeadPending:proposalEnabled?proposedRows.filter(r=>['submitted','revision_requested'].includes(r.state)).map(r=>({
      id:r.id,revision:r.revision,...ownerLeadProposal.status(projectKey,r.id,r.revision)
     })):[],autonomousDelivery:projectAutonomousDelivery({pipeline:delivery,projectKey,policy,plans:currentPlans,requests:proposedRows}),planExecution:projectPlanExecution({plans:currentPlans,tasks:currentTasks,members:currentMembers,dispatches:currentDispatches,

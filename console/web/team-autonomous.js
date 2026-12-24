@@ -291,7 +291,7 @@ function setEnrollmentFeedback(p,m,value){
   if(button.dataset.enrollmentCheck==='true'&&value.state==='creation_verified')button.textContent='继续入职';
  }
 }
-const feedbackOutcome=r=>r.ready?'onboarded':r.phase==='creation_not_submitted'?'not_submitted':r.reconciliationReason==='receipt_not_observed'?'receipt_missing':r.phase==='creation_pending'?'pending':'checking';
+const feedbackOutcome=r=>r.ready?'onboarded':r.phase==='creation_not_submitted'?'not_submitted':r.reconciliationReason==='receipt_not_observed'?'receipt_missing':r.phase==='ordinary_route_pending'?'paused':r.phase==='creation_pending'?'pending':'checking';
 
 function liveBindingNode(m,kind){
  const el=node(kind==='detail'?'p':'span',employeeBindingStatus('checking')[kind==='detail'?'detail':'label'],kind==='detail'?'employee-binding-health-note':'pill');
@@ -462,7 +462,7 @@ const title=node('p','正在核验会话名称…','employee-binding-health-note
 
  if(['unbound','replacement_pending'].includes(m.state)){
   const action=employeeEnrollmentAction(board,m);
-  if(action?.label&&(m.state==='replacement_pending'||action.retry)){
+  if(action?.label&&(m.state==='replacement_pending'||action.retry||board.ordinaryCreationProfiles?.length&&!action.requestId)){
    const target=board?.replacementEnrollmentNodes?.[m.id],where=target?'在所选节点「'+target+'」':'在项目配置的入职 Provider';
    const paused=['paused','receipt_missing'].includes(enrollmentFeedbackByProject.get(enrollmentKey(projectKey,m))?.state??enrollmentInitialFeedback(board,m)?.state)&&action.requestId&&!action.retry;
    const create=node('button',paused?'核对原回执':action.label),result=node('p','保留原员工和历史。新会话将'+where+'创建并入职。');
@@ -470,6 +470,11 @@ const title=node('p','正在核验会话名称…','employee-binding-health-note
    create.disabled=enrollmentFeedbackLocked((enrollmentFeedbackByProject.get(enrollmentKey(projectKey,m))??enrollmentInitialFeedback(board,m))?.state);
    result.setAttribute('role','status');section.append(result,create);
    let nodeOptions=null,chosenNode=null;
+   let chosenProfile=null;const ordinaryOptions=!action.requestId&&!action.retry?(board.ordinaryCreationProfiles??[]):[];
+   if(ordinaryOptions.length){const options=node('label','入职普通 Chrome Profile'),choose=node('select');choose.setAttribute('aria-label','入职普通 Chrome Profile');options.append(choose);section.insertBefore(options,create);choose.replaceChildren(new Option('请选择运行节点和 Profile',''),...ordinaryOptions.map(p=>new Option(p.nodeLabel+' · '+p.profileLabel+(p.default?'（默认）':''),p.profileId)));choose.value=ordinaryOptions.find(p=>p.default)?.profileId??'';
+    choose.onchange=()=>{chosenProfile=ordinaryOptions.find(p=>p.profileId===choose.value)??null;create.dataset.enrollmentChoiceReady=String(!!chosenProfile);create.disabled=!chosenProfile||enrollmentFeedbackLocked((enrollmentFeedbackByProject.get(enrollmentKey(projectKey,m))??enrollmentInitialFeedback(board,m))?.state);result.textContent=chosenProfile?'将在 '+chosenProfile.nodeLabel+' · '+chosenProfile.profileLabel+' 核验账号和 Instant 后创建会话。不可用时不会切换账户。':'请选择已配置的 Profile。';};choose.onchange();
+   }
+
    if(action.retry){
     const options=node('label','重试使用的 Provider 节点'),choose=node('select');options.hidden=true;choose.setAttribute('aria-label','重试使用的 Provider 节点');options.append(choose);section.insertBefore(options,create);
     create.disabled=true;create.dataset.enrollmentChoiceReady='false';result.textContent='选择具备 Instant 的节点后再确认创建。';
@@ -485,7 +490,7 @@ const title=node('p','正在核验会话名称…','employee-binding-health-note
     if(!current()||busy||create.disabled)return;
     create.disabled=true;
     try{
-     const destination=chosenNode?'在所选节点「'+chosenNode.label+'」':where;
+     const destination=chosenProfile?'在「'+chosenProfile.nodeLabel+' · '+chosenProfile.profileLabel+'」':chosenNode?'在所选节点「'+chosenNode.label+'」':where;
      if((!action.requestId||action.retry)&&!await confirmTeamAction(destination+'创建一个新会话并发送入职说明（仅限已核实的 Instant）。旧历史不会被复制或删除。所选节点不可用时不会切换到其他节点。',{title:'确认创建替代会话',approveLabel:'创建并重新入职'}))return;
      if(!current()||busy)return;
      const readOnly=enrollmentFeedbackByProject.get(enrollmentKey(projectKey,m))?.state==='paused'&&action.requestId&&!action.retry;
@@ -494,9 +499,9 @@ const title=node('p','正在核验会话名称…','employee-binding-health-note
       const verified=await checkEmployeeEnrollmentReceipt({api,member:m,action});
       setEnrollmentFeedback(projectKey,m,{...verified,checkedAt:Date.now()});await refresh();if(boardProject===projectKey&&$('#employeeDetail').open)renderEmployeeDetail(board,m.id);return;
      }
-     const next=await advanceProjectEmployeeEnrollment({api,member:m,action,stillCurrent:current,replacementNodeId:chosenNode?.id});
+     const next=await advanceProjectEmployeeEnrollment({api,member:m,action,stillCurrent:current,replacementNodeId:chosenNode?.id,profileId:chosenProfile?.profileId});
      setEnrollmentFeedback(projectKey,m,{state:feedbackOutcome(next),checkedAt:Date.now()});
-     if(current()){result.textContent=next.ready?'已重新入职。':next.phase==='creation_not_submitted'?'Instant 模式未能核验，没有提交。请选择可用节点后重试。':next.reconciliationReason==='receipt_not_observed'?'暂未找到原创建回执，不能确认未提交；不要重新创建。':'正在等待原请求回执。不要重复创建。';await refresh();if(boardProject===projectKey&&$('#employeeDetail').open)renderEmployeeDetail(board,m.id);}
+     if(current()){result.textContent=next.ready?'已重新入职。':next.phase==='ordinary_route_pending'?'原会话已登记，仍需核验当前账号和入职通道。不会重复创建。':next.phase==='creation_not_submitted'?'Instant 模式未能核验，没有提交。请选择可用节点后重试。':next.reconciliationReason==='receipt_not_observed'?'暂未找到原创建回执，不能确认未提交；不要重新创建。':'正在等待原请求回执。不要重复创建。';await refresh();if(boardProject===projectKey&&$('#employeeDetail').open)renderEmployeeDetail(board,m.id);}
     }catch(e){if(current())setEnrollmentFeedback(projectKey,m,{state:'error'});}
     finally{
      create.disabled=enrollmentFeedbackLocked(enrollmentFeedbackByProject.get(enrollmentKey(projectKey,m))?.state)||action.retry&&nodeOptions?.configurable&&!chosenNode;
@@ -1432,7 +1437,7 @@ function renderMembers(b){
    enroll.onclick=async()=>{
     const p=boardProject, selector=$('#project');
     if(enroll.disabled||busy||board!==b||selector.value!==p)return;
-    if(enrollment.retry){openEmployeeDetail(b,m.id);return;}
+    if(enrollment.retry||!enrollment.requestId&&b.ordinaryCreationProfiles?.length){openEmployeeDetail(b,m.id);return;}
     if(!enrollment.requestId&&!await confirmTeamAction('系统会在「'+(b.projectChatBinding?.providerProjectName??'当前项目关联的 ChatGPT Project')+'」中创建专属会话，并发送入职说明。不会自动派发开发任务。',{title:'为 '+m.name+' 办理入职',approveLabel:'创建并入职'}))return;
     if(busy||board!==b||selector.value!==p)return;
     void run(async()=>{

@@ -38,19 +38,20 @@ export function createRegistryRouteProofClient({baseUrl,tokenFile,nodeMap,fetchI
  */
 export function createBridgePreparationClient(opts){return createBridgeRouteClient(opts,false);}
 export function createBridgeAccountProofClient(opts){return createBridgeRouteClient(opts,true);}
-function createBridgeRouteClient({baseUrl,tokenFile,nodeId,profileIds,registryClient,fetchImpl=fetch,now=Date.now},verifyAccount){
+function createBridgeRouteClient({baseUrl,tokenFile,nodeId,profileIds,registryClient,createdProof=null,fetchImpl=fetch,now=Date.now},verifyAccount){
  const root=new URL(baseUrl);if(root.protocol!=='http:'||!['127.0.0.1','[::1]','localhost'].includes(root.hostname)||root.pathname!=='/'||root.username||root.password||root.search||root.hash)throw Error('bridge_preparation_loopback_required');
- if(!KEY.test(nodeId||'')||!Array.isArray(profileIds)||!profileIds.length||profileIds.length>100||profileIds.some(id=>!UUID.test(id))||new Set(profileIds).size!==profileIds.length||typeof registryClient?.inspectBridge!=='function')throw Error('bridge_preparation_scope_required');
+ if(!KEY.test(nodeId||'')||!Array.isArray(profileIds)||!profileIds.length||profileIds.length>100||profileIds.some(id=>!UUID.test(id))||new Set(profileIds).size!==profileIds.length||(typeof registryClient?.inspectBridge!=='function'&&typeof createdProof!=='function'))throw Error('bridge_preparation_scope_required');
  const profiles=new Set(profileIds),inFlight=new Set();
  return Object.freeze({async [verifyAccount?"verifyAccount":"prepare"](pin){
   if(pin?.nodeId!==nodeId||!profiles.has(pin.profileId)||pin.accountId!==pin.profileId||!PROJECT.test(pin.providerProjectId||'')||!UUID.test(pin.conversationId||''))return null;
+  const linked=typeof createdProof==='function';if(linked!==!!pin.creationRequestId||linked&&!UUID.test(pin.creationRequestId))return null;
   const scope={nodeId,profileId:pin.profileId,accountId:pin.accountId,providerProjectId:pin.providerProjectId,conversationId:pin.conversationId};
   const key=scope.profileId+':'+scope.conversationId;if(inFlight.has(key))return null;inFlight.add(key);
   try{
-   const observation=await registryClient.inspectBridge(scope);
-   if(!observation||observation.mode!=='bridge_observation'||observation.transportConnected!==true||observation.accountVerified!==false||observation.dispatchAuthorized!==false||observation.profileId!==scope.profileId||observation.projectId!==scope.providerProjectId||observation.conversationId!==scope.conversationId)return null;
+   if(linked){if(await createdProof(pin)!==true)return null;}else{const observation=await registryClient.inspectBridge(scope);
+   if(!observation||observation.mode!=='bridge_observation'||observation.transportConnected!==true||observation.accountVerified!==false||observation.dispatchAuthorized!==false||observation.profileId!==scope.profileId||observation.projectId!==scope.providerProjectId||observation.conversationId!==scope.conversationId)return null;}
    const token=privateText(tokenFile);if(!/^[a-f0-9]{64}$/.test(token))return null;
-   const started=now();const response=await fetchImpl(new URL(verifyAccount?'/v1/provider/verify-account-route':'/v1/provider/activate-chat',root),{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({profileId:scope.profileId,projectId:scope.providerProjectId,conversationId:scope.conversationId}),redirect:'error',signal:AbortSignal.timeout(verifyAccount?50000:30000)});
+   const started=now();const response=await fetchImpl(new URL('/v1/provider/'+(linked?'created-':'')+(verifyAccount?'verify-account-route':'activate-chat'),root),{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({profileId:scope.profileId,projectId:scope.providerProjectId,conversationId:scope.conversationId,...(linked?{creationRequestId:pin.creationRequestId}:{})}),redirect:'error',signal:AbortSignal.timeout(verifyAccount?50000:30000)});
    if(!response.ok)return null;const receipt=await response.json();
    if(receipt?.profileId!==scope.profileId||receipt.projectId!==scope.providerProjectId||receipt.conversationId!==scope.conversationId||!UUID.test(receipt.actionId||'')||receipt.dispatchAuthorized!==false||typeof receipt.pageReady!=='boolean')return null;
    if(verifyAccount){const at=now();if(receipt.accountVerified!==true||receipt.pageReady!==true||receipt.state!=='account_verified'||!Number.isSafeInteger(receipt.verifiedAt)||!Number.isSafeInteger(receipt.expiresAt)||receipt.verifiedAt<started||receipt.verifiedAt>at||receipt.expiresAt-at<=0||receipt.expiresAt-receipt.verifiedAt!==15000)return null;return {profileId:scope.profileId,projectId:scope.providerProjectId,conversationId:scope.conversationId,actionId:receipt.actionId,accountVerified:true,dispatchAuthorized:false,verifiedAt:receipt.verifiedAt,expiresAt:receipt.expiresAt};}
@@ -63,11 +64,11 @@ function createBridgeRouteClient({baseUrl,tokenFile,nodeId,profileIds,registryCl
 /** Explicit ordinary message job client. No default scheduling or CDP fallback.
  * Exact independently granted route; a lost submit is never silently retried.
  */
-export function createBridgeMessageJobClient({baseUrl,tokenFile,nodeId,profileIds,preparationClient,accountProofClient,fetchImpl=fetch,now=Date.now}){
+export function createBridgeMessageJobClient({baseUrl,tokenFile,nodeId,profileIds,preparationClient,accountProofClient,created=false,fetchImpl=fetch,now=Date.now}){
  const root=new URL(baseUrl);if(root.protocol!=='http:'||!['127.0.0.1','[::1]','localhost'].includes(root.hostname)||root.pathname!=='/'||root.username||root.password||root.search||root.hash)throw Error('ordinary_job_loopback_required');
  if(!KEY.test(nodeId||'')||!Array.isArray(profileIds)||!profileIds.length||profileIds.length>100||profileIds.some(id=>!UUID.test(id))||new Set(profileIds).size!==profileIds.length||typeof preparationClient?.prepare!=='function'||typeof accountProofClient?.verifyAccount!=='function')throw Error('ordinary_job_scope_required');
  const profiles=new Set(profileIds),inFlight=new Set();
- const scoped=(pin,id)=>pin?.nodeId===nodeId&&profiles.has(pin.profileId)&&pin.accountId===pin.profileId&&PROJECT.test(pin.providerProjectId||'')&&UUID.test(pin.conversationId||'')&&UUID.test(id||'')?{profileId:pin.profileId,projectId:pin.providerProjectId,conversationId:pin.conversationId,requestId:id}:null;
+ const scoped=(pin,id)=>pin?.nodeId===nodeId&&profiles.has(pin.profileId)&&pin.accountId===pin.profileId&&PROJECT.test(pin.providerProjectId||'')&&UUID.test(pin.conversationId||'')&&UUID.test(id||'')&&created===!!pin.creationRequestId&&(!created||UUID.test(pin.creationRequestId))?{profileId:pin.profileId,projectId:pin.providerProjectId,conversationId:pin.conversationId,requestId:id,...(created?{creationRequestId:pin.creationRequestId}:{})}:null;
  const call=async(route,body)=>{
   try{const token=privateText(tokenFile);if(!/^[a-f0-9]{64}$/.test(token))return null;
    const res=await fetchImpl(new URL(route,root),{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(10000)});
@@ -83,19 +84,19 @@ export function createBridgeMessageJobClient({baseUrl,tokenFile,nodeId,profileId
   return {requestId:scope.requestId,profileId:scope.profileId,projectId:scope.projectId,conversationId:scope.conversationId,state:r.state,payloadFingerprint:r.payloadFingerprint,submitted:r.submitted,verifiedCompletion:r.verifiedCompletion,reply:r.reply,modelMode:r.modelMode,modelVerified:r.modelVerified,userTurnId:r.userTurnId,replyTurnId:r.replyTurnId,userTurnSource:r.userTurnSource,replyTurnSource:r.replyTurnSource,eligibleForAutomation:r.state==='complete'&&r.verifiedCompletion&&!observed&&(r.modelMode!=='instant'||r.modelVerified),failureCode:typeof r.failureCode==="string"&&/^[A-Z_]{1,64}$/.test(r.failureCode)?r.failureCode:null,updatedAt:r.updatedAt};
  };
  return Object.freeze({
-  async inspect(pin,requestId){const scope=scoped(pin,requestId);if(!scope)return null;return receipt(scope,await call('/v1/provider/ordinary-job-state',scope));},
+  async inspect(pin,requestId){const scope=scoped(pin,requestId);if(!scope)return null;return receipt(scope,await call('/v1/provider/'+(created?'created-':'')+'ordinary-job-state',scope));},
   async submit(pin,{requestId,text,modelMode='instant'}={}){
    const scope=scoped(pin,requestId);if(!scope||typeof text!=='string'||!text.trim()||Buffer.byteLength(text.trim())>40000||!['instant','default'].includes(modelMode)||inFlight.has(requestId))return null;
    const body=text.trim(),hash=createHash('sha256').update(JSON.stringify([body,modelMode])).digest('hex');inFlight.add(requestId);
    try{
-    const existing=await call('/v1/provider/ordinary-job-state',scope);
+    const existing=await call('/v1/provider/'+(created?'created-':'')+'ordinary-job-state',scope);
     if(!existing)return null;
     if(existing.absent!==true){const prior=receipt(scope,existing);return prior?.payloadFingerprint===hash?prior:null;}
     const prepared=await preparationClient.prepare(pin);
     if(!prepared?.pageReady||prepared.dispatchAuthorized!==false||prepared.profileId!==scope.profileId||prepared.projectId!==scope.projectId||prepared.conversationId!==scope.conversationId)return null;
     const proof=await accountProofClient.verifyAccount(pin);
     if(proof?.accountVerified!==true||proof.dispatchAuthorized!==false||proof.profileId!==scope.profileId||proof.projectId!==scope.projectId||proof.conversationId!==scope.conversationId||!UUID.test(proof.actionId||'')||!Number.isSafeInteger(proof.expiresAt)||proof.expiresAt<=now())return null;
-    const result=receipt(scope,await call('/v1/provider/ordinary-jobs',{...scope,proofId:proof.actionId,text:body,modelMode}));
+    const result=receipt(scope,await call('/v1/provider/'+(created?'created-':'')+'ordinary-jobs',{...scope,proofId:proof.actionId,text:body,modelMode}));
     return result?.payloadFingerprint===hash?result:null;
    }finally{inFlight.delete(requestId);}
   }
@@ -104,7 +105,7 @@ export function createBridgeMessageJobClient({baseUrl,tokenFile,nodeId,profileId
 
 // Separate, exact Profile+Project creation lane. A receipt cannot grant
 // ordinary message dispatch; that requires an independent conversation grant.
-export function createOrdinaryChromeCreationClient({baseUrl,tokenFile,profileProjects,fetchImpl=fetch}){
+export function createOrdinaryChromeCreationClient({baseUrl,tokenFile,profileProjects,fetchImpl=fetch,now=Date.now}){
  const root=new URL(baseUrl);if(root.protocol!=='http:'||!['127.0.0.1','[::1]','localhost'].includes(root.hostname)||root.pathname!=='/'||root.username||root.password||root.search||root.hash)throw Error('ordinary_creation_loopback_required');
  if(!Array.isArray(profileProjects)||!profileProjects.length||profileProjects.length>128||profileProjects.some(p=>!p||Object.keys(p).length!==2||!UUID.test(p.profileId||'')||!PROJECT.test(p.projectId||'')))throw Error('ordinary_creation_scope_required');
  const allowed=new Set(profileProjects.map(p=>p.profileId+':'+p.projectId)),running=new Set();if(allowed.size!==profileProjects.length)throw Error('ordinary_creation_scope_duplicate');
@@ -114,7 +115,8 @@ export function createOrdinaryChromeCreationClient({baseUrl,tokenFile,profilePro
   if(!r||r.profileId!==s.profileId||r.projectId!==s.projectId||r.requestId!==s.requestId||!['reserved','dispatching','complete','uncertain','not_submitted'].includes(r.state)||!/^sha256:[a-f0-9]{64}$/.test(r.payloadFingerprint||'')||!['instant','default'].includes(r.requestedMode)||typeof r.modelVerified!=='boolean'||typeof r.eligibleForAutomation!=='boolean')return null;
   if(r.state==='complete'){let u,m;try{u=new URL(r.url);m=u.pathname.match(/^\/g\/(g-p-[0-9a-f]{32})(?:-[^/]+)?\/c\/([0-9a-f-]{36})$/i);}catch{return null;}if(!UUID.test(r.conversationId||'')||u.origin!=='https://chatgpt.com'||u.username||u.password||u.search||u.hash||m?.[1]?.toLowerCase()!==s.projectId||m?.[2]!==r.conversationId||r.receiptSource!=='browser_submission'||r.eligibleForAutomation!==(r.requestedMode==='instant'&&r.modelVerified===true))return null;}
   else if(r.conversationId!==null||r.url!==null||r.eligibleForAutomation)return null;
-  return {...s,state:r.state,payloadFingerprint:r.payloadFingerprint,requestedMode:r.requestedMode,modelVerified:r.modelVerified,conversationId:r.conversationId,url:r.url,receiptSource:r.receiptSource,eligibleForAutomation:r.eligibleForAutomation,updatedAt:r.updatedAt};
+  const membership=r.state==='complete'&&r.dispatchAuthorized===false&&r.openMembershipObserved===true&&Number.isSafeInteger(r.membershipObservedAt)&&r.membershipObservedAt<=now()&&now()-r.membershipObservedAt<=30000;
+  return {...s,state:r.state,payloadFingerprint:r.payloadFingerprint,requestedMode:r.requestedMode,modelVerified:r.modelVerified,conversationId:r.conversationId,url:r.url,receiptSource:r.receiptSource,eligibleForAutomation:r.eligibleForAutomation,updatedAt:r.updatedAt,openMembershipObserved:membership,membershipObservedAt:membership?r.membershipObservedAt:null,dispatchAuthorized:false};
  }
  return Object.freeze({
   async inspect({profileId,projectId,requestId}){const s=scope(profileId,projectId,requestId);if(!s)return null;return receipt(s,await call('/v1/provider/ordinary-creation-state',s));},

@@ -108,7 +108,7 @@ export async function checkEmployeeEnrollmentReceipt({api,member,action}){
  const r=await api('reconcileEmployeeChatCreation',{requestId:action.requestId});
  return {state:r?.state==='complete'?'creation_verified':r?.state==='not_submitted'?'not_submitted':r?.reconciliationReason==='receipt_not_observed'?'receipt_missing':'paused'};
 }
-export async function advanceProjectEmployeeEnrollment({api,member,action,stillCurrent,replacementNodeId}){
+export async function advanceProjectEmployeeEnrollment({api,member,action,stillCurrent,replacementNodeId,profileId}){
  if(!action?.label||!stillCurrent())throw Error('employee_enrollment_scope_changed');
  let requestId=action.requestId;
  if(action.retry){
@@ -117,7 +117,7 @@ export async function advanceProjectEmployeeEnrollment({api,member,action,stillC
   requestId=r.requestId;
  }
  if(!requestId){
-  const result=await api('createEmployeeChat',{memberId:member.id,expectedGeneration:member.generation,continueEnrollment:true});
+  const result=await api('createEmployeeChat',{memberId:member.id,expectedGeneration:member.generation,continueEnrollment:true,...(profileId?{profileId}:{})});
   if(result.state!=='complete')return {ready:false,phase:result.state==='not_submitted'?'creation_not_submitted':'creation_pending',...(result.reconciliationReason?{reconciliationReason:result.reconciliationReason}:{} )};
   requestId=result.requestId;
  }

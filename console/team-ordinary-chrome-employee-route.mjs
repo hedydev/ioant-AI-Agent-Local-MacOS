@@ -1,13 +1,13 @@
 import {createHash} from 'node:crypto';
 const scopeFields=['nodeId','projectKey','memberId','generation','accountId','profileId','providerProjectId','conversationId'];
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
-const same=(a,b)=>!!a&&!!b&&scopeFields.every(k=>a[k]===b[k]);
+const same=(a,b)=>!!a&&!!b&&[...scopeFields,'creationRequestId','creationPayloadHash'].every(k=>a[k]===b[k]);
 const sameEmployee=(pin,s)=>pin?.projectKey===s.projectKey&&pin.memberId===s.memberId&&pin.generation===s.generation&&pin.providerProjectId===s.projectId&&pin.conversationId===s.conversationId&&pin.accountId===s.accountId;
 const fingerprint=text=>createHash('sha256').update(JSON.stringify([text.trim(),'instant'])).digest('hex');
 // An ordinary Profile is an explicit dispatch lane, never an emulated CDP API.
 // The caller derives a pin from owner-approved configuration and the durable
 // project/employee registry; an untrusted caller cannot supply a node choice.
-export function createOrdinaryChromeEmployeeRoute({resolvePin,clientFor,registryProof,leases}){
+export function createOrdinaryChromeEmployeeRoute({resolvePin,clientFor,registryProof,observeCreated=null,leases}){
  if(typeof resolvePin!=='function'||typeof clientFor!=='function'||typeof registryProof?.inspectBridge!=='function'||!leases?.settleOrdinary)throw Error('ordinary_employee_route_configuration_required');
  const bound=s=>{const pin=resolvePin(s);return sameEmployee(pin,s)&&uuid(pin.profileId)&&pin.profileId===pin.accountId?Object.freeze({...pin}):null;};
  const receipt=(pin,id,r)=>r?.requestId===id&&r.profileId===pin.profileId&&r.projectId===pin.providerProjectId&&r.conversationId===pin.conversationId?r:null;
@@ -32,8 +32,8 @@ export function createOrdinaryChromeEmployeeRoute({resolvePin,clientFor,registry
    const pin=bound(s);if(!pin)throw Error('ordinary_employee_scope_unverified');
    // Existing request is always inspection, independent of current connection.
    const prior=leases.inspect(requestId);if(prior){if(prior.transport!=='ordinary_chrome'||prior.payloadHash!==fingerprint(text)||!same(pin,prior.scope))throw Error('ordinary_employee_request_scope_conflict');return await inspect(s,requestId);}
-   const proof=await registryProof.inspectBridge(pin);
-   if(!proof||proof.profileId!==pin.profileId||proof.projectId!==pin.providerProjectId||proof.conversationId!==pin.conversationId||proof.transportConnected!==true||proof.ownerBindingRegistered!==true||proof.dispatchAuthorized!==false||proof.accountVerified!==false||!same(pin,bound(s)))return {state:'not_started',reason:'route_unverified'};
+   if(pin.creationRequestId){if(typeof observeCreated!=='function'||await observeCreated(pin)!==true||!same(pin,bound(s)))return {state:'not_started',reason:'created_route_unverified'};}else{const proof=await registryProof.inspectBridge(pin);
+   if(!proof||proof.profileId!==pin.profileId||proof.projectId!==pin.providerProjectId||proof.conversationId!==pin.conversationId||proof.transportConnected!==true||proof.ownerBindingRegistered!==true||proof.dispatchAuthorized!==false||proof.accountVerified!==false||!same(pin,bound(s)))return {state:'not_started',reason:'route_unverified'};}
    const c=clientFor(pin);if(!c)return {state:'not_started',reason:'provider_unconfigured'};
    const reserved=leases.reserve({requestId,scope:pin,transport:'ordinary_chrome',payloadHash:fingerprint(text)});if(reserved.state!=='reserved')return {state:'not_started',reason:reserved.state};
    if(!same(pin,bound(s))){leases.cancelUnsent(requestId,reserved.lease.leaseId);return {state:'not_started',reason:'binding_changed'};}
