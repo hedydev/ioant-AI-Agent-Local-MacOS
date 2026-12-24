@@ -45,6 +45,6 @@ test('ordinary job client only submits a new request after exact preparation and
  assert.equal((await c.submit(f.pin,{requestId:id,text:'fixture'})).state,'dispatching');
  assert.equal(await c.submit(f.pin,{requestId:id,text:'different'}),null);
  assert.equal(submitted,1);assert.equal(prepared,1);assert.equal(proofs,1);
- record={...record,state:'complete',submitted:true,verifiedCompletion:true,reply:'actual reply',modelVerified:true};assert.equal((await c.inspect(f.pin,id)).reply,'actual reply');
- record.verifiedCompletion=false;assert.equal(await c.inspect(f.pin,id),null);
+ record={...record,state:'complete',submitted:true,verifiedCompletion:true,reply:'actual reply',modelVerified:true,userTurnId:'actual-user',replyTurnId:'actual-reply',userTurnSource:'platform_message',replyTurnSource:'platform_message'};assert.equal((await c.inspect(f.pin,id)).reply,'actual reply');
+ record.verifiedCompletion=false;assert.equal(await c.inspect(f.pin,id),null);record.verifiedCompletion=true;record.modelVerified=false;record.userTurnSource='observed_ui';record.replyTurnSource='observed_ui';assert.equal((await c.inspect(f.pin,id)).eligibleForAutomation,false);
 });

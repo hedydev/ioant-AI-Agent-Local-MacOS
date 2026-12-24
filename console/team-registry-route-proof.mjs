@@ -76,9 +76,11 @@ export function createBridgeMessageJobClient({baseUrl,tokenFile,nodeId,profileId
  };
  const receipt=(scope,r)=>{
   if(!r||r.profileId!==scope.profileId||r.projectId!==scope.projectId||r.conversationId!==scope.conversationId||r.requestId!==scope.requestId||!['dispatching','sent','streaming','complete','uncertain','not_submitted'].includes(r.state)||!/^[a-f0-9]{64}$/.test(r.payloadFingerprint||'')||!['instant','default'].includes(r.modelMode)||typeof r.modelVerified!=='boolean'||![null,true,false].includes(r.submitted)||typeof r.verifiedCompletion!=='boolean')return null;
-  if(r.state==='complete'&&(!r.verifiedCompletion||r.submitted!==true||typeof r.reply!=='string'||!r.reply.trim()||r.modelMode==='instant'&&!r.modelVerified))return null;
+  const observed=r.userTurnSource==='observed_ui'&&r.replyTurnSource==='observed_ui';
+  const turn=(id,source)=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,180}$/.test(id)&&['platform_message','document_turn','observed_ui'].includes(source);
+  if(r.state==='complete'&&(!r.verifiedCompletion||r.submitted!==true||typeof r.reply!=='string'||!r.reply.trim()||!turn(r.userTurnId,r.userTurnSource)||!turn(r.replyTurnId,r.replyTurnSource)||r.userTurnId===r.replyTurnId||r.modelMode==='instant'&&!r.modelVerified&&!observed))return null;
   if(r.state!=='complete'&&(r.verifiedCompletion||r.reply!==null))return null;
-  return {requestId:scope.requestId,profileId:scope.profileId,projectId:scope.projectId,conversationId:scope.conversationId,state:r.state,payloadFingerprint:r.payloadFingerprint,submitted:r.submitted,verifiedCompletion:r.verifiedCompletion,reply:r.reply,modelMode:r.modelMode,modelVerified:r.modelVerified,updatedAt:r.updatedAt};
+  return {requestId:scope.requestId,profileId:scope.profileId,projectId:scope.projectId,conversationId:scope.conversationId,state:r.state,payloadFingerprint:r.payloadFingerprint,submitted:r.submitted,verifiedCompletion:r.verifiedCompletion,reply:r.reply,modelMode:r.modelMode,modelVerified:r.modelVerified,userTurnId:r.userTurnId,replyTurnId:r.replyTurnId,userTurnSource:r.userTurnSource,replyTurnSource:r.replyTurnSource,eligibleForAutomation:r.state==='complete'&&r.verifiedCompletion&&!observed&&(r.modelMode!=='instant'||r.modelVerified),updatedAt:r.updatedAt};
  };
  return Object.freeze({
   async inspect(pin,requestId){const scope=scoped(pin,requestId);if(!scope)return null;return receipt(scope,await call('/v1/provider/ordinary-job-state',scope));},
