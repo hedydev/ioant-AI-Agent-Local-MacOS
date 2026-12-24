@@ -1,3 +1,5 @@
+import {createOrdinaryChromeOnboardingTransport} from './team-ordinary-chrome-onboarding.mjs';
+import {createOrdinaryChromeInitialTask,ordinaryInitialTaskProviderKey} from './team-ordinary-chrome-initial-task.mjs';
 import {openOrdinaryChromeSelection} from './team-ordinary-chrome-selection.mjs';
 import {createOrdinaryChromeEmployeeRoute} from './team-ordinary-chrome-employee-route.mjs';
 import {createHash} from 'node:crypto';
@@ -480,20 +482,20 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const ownerLeadAllowed=async p=>{const v=await adapters.policy(p);return v?.authorized===true&&v.allowOwnerLeadProposal===true;};
   const ownerLeadProposal=adapters.planReviewTransport?createOwnerLeadProposal({
    requests:productRequests,members,execution,transport:adapters.planReviewTransport,stores,allowed:ownerLeadAllowed,
-   isReady:(p,m)=>onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0)
+   isReady:(p,m)=>ordinaryConfig?.select({projectKey:p,memberId:m.id,generation:m.generation})!==true&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0)
   }):null;
   const draftOps=adapters.planReviewTransport?open(openPlanDraftOperations,'plan-draft-operations'):null;
   const leadDraft=draftOps?createLeadProviderDraft({requests:productRequests,plans:planReview,members,execution,
    operations:draftOps,transport:adapters.planReviewTransport,stores,
-   isReady:(p,m)=>onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
+   isReady:(p,m)=>ordinaryConfig?.select({projectKey:p,memberId:m.id,generation:m.generation})!==true&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
    record:(p,e)=>recordBehavior(p,{actorKind:'operator',actorId:'operator',source:'console',...e})}):null;
   const leadFinalization=draftOps?createLeadProviderFinalization({plans:planReview,members,execution,
    operations:draftOps,transport:adapters.planReviewTransport,stores,
-   isReady:(p,m)=>onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
+   isReady:(p,m)=>ordinaryConfig?.select({projectKey:p,memberId:m.id,generation:m.generation})!==true&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
    record:(p,e)=>recordBehavior(p,{actorKind:'operator',actorId:'operator',source:'console',...e})}):null;
   const planInvitations=adapters.planReviewTransport?createPlanInvitationService({plans:planReview,members,execution,
    transport:adapters.planReviewTransport,stores,
-   isReady:(p,m)=>onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
+   isReady:(p,m)=>ordinaryConfig?.select({projectKey:p,memberId:m.id,generation:m.generation})!==true&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
    record:(p,e)=>recordBehavior(p,{actorKind:'operator',actorId:'operator',source:'console',...e})}):null;
   const planInvitationAllowed=async p=>{const policy=await adapters.policy(p);return !!planInvitations&&policy?.authorized===true&&policy.allowPlanInvitations===true;};
   const enrollmentReadBudget=createEnrollmentReadBudget();
@@ -503,18 +505,26 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    const client=enrollmentReadBudget.client(p,pin,t.client);
    return {...t,...createChatDockEnrollmentTransport({client,scopes:[{projectKey:p,accountId:pin.accountId,projectId:pin.projectId}]})};
   }
-  async function resolveEnrollmentEvidence(s){
-   const pin=enrollmentPin(s);
-   return pin?nodeEnrollment(s.projectKey,pin).resolveSessionEvidence(s,stores):adapters.resolveSessionEvidence(s,stores);
+  const ordinaryAssigned=s=>ordinaryConfig?.select(s)===true;
+  function ordinaryEnrollmentScope(s){
+   const row=chatRegistry.get(s.projectKey,s.sessionKey),v=chatRegistry.verification(s.projectKey,s.sessionKey),projectId=chatRegistry.listProjects().find(p=>p.project_key===s.projectKey)?.provider_project_id;
+   if(!row||row.member_id!==s.memberId||row.generation!==s.generation||v?.generation!==s.generation||!projectId)return null;
+   return {projectKey:s.projectKey,memberId:s.memberId,generation:s.generation,accountId:v.account_id,projectId,conversationId:s.sessionKey};
   }
-  const sessionBindingVerifier=typeof adapters.resolveSessionEvidence==='function'?createTeamSessionBindingVerifier({members,resolveEvidence:resolveEnrollmentEvidence}):null;
+  const ordinaryOnboarding=ordinaryRoute?createOrdinaryChromeOnboardingTransport({route:ordinaryRoute,resolveScope:ordinaryEnrollmentScope,personaEnabled:process.env.OPENCLAW_EMPLOYEE_PERSONA_V1==='1'}):null;
+  async function resolveEnrollmentEvidence(s){
+   if(ordinaryAssigned(s)){const b=ordinaryEnrollmentScope(s);if(!b||!ordinaryRoute?.available(b)||!await ordinaryConfig.verify(b,b.accountId))return null;return {...s,authorized:true,verified:true,shared:false};}
+   const pin=enrollmentPin(s);
+   return pin?nodeEnrollment(s.projectKey,pin).resolveSessionEvidence(s,stores):adapters.resolveSessionEvidence?.(s,stores);
+  }
+  const sessionBindingVerifier=(ordinaryConfig||typeof adapters.resolveSessionEvidence==='function')?createTeamSessionBindingVerifier({members,resolveEvidence:resolveEnrollmentEvidence}):null;
   const observeEmployee=createEmployeeBehaviorObserver(recordBehavior);
   const onboardingTransport=adapters.employeeOnboardingTransport;
-  const employeeInitialization=onboardingTransport&&sessionBindingVerifier?createTeamEmployeeInitialization({
+  const employeeInitialization=(onboardingTransport||ordinaryOnboarding)&&sessionBindingVerifier?createTeamEmployeeInitialization({
    members,execution,receipts:onboardingReceipts,verifyBinding:sessionBindingVerifier,transport:{
-    send:s=>{const pin=enrollmentPin(s);return (pin?nodeEnrollment(s.projectKey,pin).employeeOnboardingTransport:onboardingTransport).send(s,stores);},
-    inspect:s=>{const pin=enrollmentPin(s);return (pin?nodeEnrollment(s.projectKey,pin).employeeOnboardingTransport:onboardingTransport).inspect(s,stores);},
-    ...(typeof onboardingTransport.recoverUnsubmitted==='function'?{recoverUnsubmitted:s=>enrollmentPin(s)?false:onboardingTransport.recoverUnsubmitted(s,stores)}:{})
+    send:s=>{if(ordinaryAssigned(s))return ordinaryOnboarding.send(s);const pin=enrollmentPin(s);return (pin?nodeEnrollment(s.projectKey,pin).employeeOnboardingTransport:onboardingTransport).send(s,stores);},
+    inspect:s=>{if(ordinaryAssigned(s))return ordinaryOnboarding.inspect(s);const pin=enrollmentPin(s);return (pin?nodeEnrollment(s.projectKey,pin).employeeOnboardingTransport:onboardingTransport).inspect(s,stores);},
+    ...(typeof onboardingTransport?.recoverUnsubmitted==='function'?{recoverUnsubmitted:s=>ordinaryAssigned(s)||enrollmentPin(s)?false:onboardingTransport.recoverUnsubmitted(s,stores)}:{})
    },
    createPacket:async scope=>{
     const principal=Object.freeze({});
@@ -524,13 +534,16 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    }
   }):null;
   const initial=adapters.initialTaskDelivery;
-  const teamProviders=initial?new Map(providers):providers;
+  const ordinaryInitial=ordinaryRoute?createOrdinaryChromeInitialTask({route:ordinaryRoute,resolveScope:s=>chatRegistryScope(s.projectKey,s.memberId,s.generation),observe:s=>ordinaryConfig.observe(s),stores,policy:p=>adapters.policy(p)}):null;
+  const teamProviders=initial||ordinaryInitial?new Map(providers):providers;
   if(initial)teamProviders.set(initialTaskProviderKey,initial.provider(stores,p=>adapters.policy(p)));
+  if(ordinaryInitial)teamProviders.set(ordinaryInitialTaskProviderKey,ordinaryInitial.provider);
   const initialRoute=s=>!!initial?.covered(s.projectKey)&&!!tasks.get(s.projectKey,s.taskId).hierarchicalPlan;
   const bridge=createTeamChatBridge({providers:teamProviders,
-   resolveSession:s=>initialRoute(s)?initial.resolve(s,stores):adapters.resolveSession(s,stores)});
-  const responseEnabled=!!initial||typeof adapters.verifyResponseCompletion==='function';
+   resolveSession:s=>ordinaryAssigned(s)?ordinaryInitial?.resolve(s):initialRoute(s)?initial.resolve(s,stores):adapters.resolveSession(s,stores)});
+  const responseEnabled=!!initial||!!ordinaryInitial||typeof adapters.verifyResponseCompletion==='function';
   const verifyTaskResponse=(lane,receipt)=>{
+   if(ordinaryInitial&&ordinaryAssigned({projectKey:lane.project,memberId:lane.member,generation:lane.generation}))return ordinaryInitial.verifyResponse(lane,receipt);
    if(initial?.covered(lane.project)&&lane.kind==='task'&&lane.work_key?.startsWith('task:')){
     const d=dispatches.get(lane.project,lane.work_key.slice(5));
     if(initialRoute({projectKey:lane.project,taskId:d.task_id}))return initial.verifyResponse(lane,receipt,stores);
@@ -542,7 +555,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const continuations=createTeamTaskContinuation({tasks,dispatches,members,mailbox,execution,getPolicy:p=>adapters.policy(p),
    available:messageEnabled});
   let leadRoundWake;
-  const allowTeamMessage=async(p,row,generation)=>await continuations.allowDelivery(p,row,generation)&&
+  const allowTeamMessage=async(p,row,generation)=>!ordinaryAssigned({projectKey:p,memberId:row.recipient,generation})&&await continuations.allowDelivery(p,row,generation)&&
    (leadRoundWake?await leadRoundWake.allowMessage(p,row):true);
   const messageDelivery=messageEnabled?createTeamMessageDelivery({execution,allowDelivery:allowTeamMessage,resolveRecipient:createTeamRecipientVerifier({members,resolveRecipient:(p,m)=>adapters.resolveMessageRecipient(p,m,stores)}),send:v=>adapters.sendEmployeeMessage(v,stores),verifyDelivery:(...args)=>adapters.verifyMessageDelivery(...args),verifyCompletion:(lane,receipt)=>adapters.verifyResponseCompletion(lane,receipt,stores)}):null;
   const pollEmployeeResponses=messageDelivery&&typeof adapters.shouldPollMessage==='function'?
@@ -563,7 +576,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const screenshotTransfers=adapters.employeeScreenshotTransport?open(openTeamScreenshotTransfers,'employee-screenshot-transfers',{stores,authorize:screenshotAuthorized,...createEmployeeScreenshotTransport({...adapters.employeeScreenshotTransport,...(screenshotReview?{resolveArtifact:async x=>await reviewConfig.resolveQaAuthorized?.(x)??await ownerApprovedScreenshot(x)}:{}),stores})}):null;
   if(messageEnabled&&adapters.planReviewTransport&&draftOps)leadRoundWake=createLeadRoundWake({tasks,dispatches,members,mailbox,
    execution,operations:draftOps,continuations,transport:adapters.planReviewTransport,stores,
-   getPolicy:p=>adapters.policy(p),isReady:(p,m)=>onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
+   getPolicy:p=>adapters.policy(p),isReady:(p,m)=>ordinaryConfig?.select({projectKey:p,memberId:m.id,generation:m.generation})!==true&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
    inspectCheckpoint,record:(p,e)=>recordBehavior(p,{actorKind:'system',actorId:'openclaw',source:'system',...e})});
   const workspaceLease=createTeamWorkspaceLease({workspaces,git,resolveBase:s=>adapters.resolveBase(s,stores),verifyMember:s=>memberLease.verify(s)});
   const isLogical=s=>projectTypes.typeOf(s.projectKey)!=='development';
@@ -579,7 +592,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const dispatcher=createTeamDispatcher({dispatches,acquireLeases:async s=>{
    if(!await hierarchicalDispatchAllowed(s))throw Error('hierarchical_execution_disabled');
    memberLease.acquire(s);const workspace=await acquireEnvironment(s);const grants=await adapters.acquireLeases(s,stores,workspace);return {workspace,grants};},verifyLeases:async(s,l)=>await hierarchicalDispatchAllowed(s)&&memberLease.verify(s)&&await verifyEnvironment(s,l.workspace)&&await adapters.verifyLeases(s,l.grants,stores,l.workspace)===true,buildContext:async(s,l)=>{const member=members.get(s.projectKey,s.memberId);const profile=roleProfiles.get(s.projectKey,member.role);const roleSkills=profile?await loadTeamRoleSkills({profile,projectKey:s.projectKey,role:member.role,resolveSkill:skills.resolve}):[];if(profile&&roleProfiles.get(s.projectKey,member.role)?.revision!==profile.revision)throw Error('stale_role_profile');return adapters.buildContext(s,l,stores,{projectType:projectTypes.typeOf(s.projectKey),roleProfile:profile,roleSkills});},send:async v=>{if(!await hierarchicalDispatchAllowed(v.scope))throw Error('hierarchical_execution_disabled');return responseEnabled?taskResponse.send(v):bridge.send(v);},verifyAck:(s,r)=>bridge.verifyAck(s,r)});
-  const pollInitialTasks=initial?createInitialTaskPoller({initial,stores,dispatcher,taskResponse,onError:adapters.onError,
+  const initialPollRoute=ordinaryInitial?{covered:p=>ordinaryConfig.coveredProject(p)||initial?.covered(p),inspectAcknowledgment:(p,d,st)=>ordinaryAssigned({projectKey:p,memberId:d.member_id,generation:d.generation})?ordinaryInitial.inspectAcknowledgment(p,d):initial?.inspectAcknowledgment(p,d,st)}:initial;
+  const pollInitialTasks=initialPollRoute?createInitialTaskPoller({initial:initialPollRoute,stores,dispatcher,taskResponse,onError:adapters.onError,
    recordAck:(p,d)=>events.publish({projectKey:p,eventKey:'dispatch:'+d.id+':'+d.state,type:'dispatch.'+d.state,
     payload:{dispatchId:d.id,taskId:d.task_id,memberId:d.member_id,generation:d.generation}})}):null;
   const settlement=createTeamSettlement({dispatches,tasks,withSettlementLock:(p,id,fn)=>adapters.withSettlementLock(p,id,fn),verifyAcceptance:(s,t)=>adapters.verifyAcceptance(s,t,stores),freezeWorkspace:async s=>{

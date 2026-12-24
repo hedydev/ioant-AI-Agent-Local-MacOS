@@ -30,7 +30,7 @@ export function createOrdinaryChromeConfig(raw,{fetchImpl=fetch,now=Date.now}={}
  const view=s=>{const b=assignment(s);return {required:v2,assigned:!!b,exact:exactPin(s,b),profiles:[...labels.values()].map(x=>({...x,eligible:exactPin(s,b)&&b.profileId===x.profileId&&b.nodeId===x.nodeId}))};};
  async function observe(s){const b=assignment(s);if(!exactPin(s,b))return null;return registryProof.inspectBridge(b);}
  async function verify(s,profileId){const b=assignment(s);if(!exactPin(s,b)||b.profileId!==profileId)return false;const c=proofClients.get(b.nodeId);const prepared=await c.preparationClient.prepare(b);if(!prepared?.pageReady||prepared.dispatchAuthorized!==false)return false;const proof=await c.accountProofClient.verifyAccount(b);return proof?.accountVerified===true&&proof.dispatchAuthorized===false&&proof.profileId===b.profileId&&proof.projectId===b.providerProjectId&&proof.conversationId===b.conversationId&&proof.expiresAt>now();}
- return Object.freeze({registryProof,requireOperatorSelection:v2,view,observe,verify,select:s=>!!assignment(s),resolvePin:s=>assignment(s)??null,clientFor:pin=>nodes.get(pin.nodeId)?.profileIds.includes(pin.profileId)?clients.get(pin.nodeId):null});
+ return Object.freeze({registryProof,requireOperatorSelection:v2,coveredProject:p=>[...bindings.values()].some(b=>b.projectKey===p),view,observe,verify,select:s=>!!assignment(s),resolvePin:s=>assignment(s)??null,clientFor:pin=>nodes.get(pin.nodeId)?.profileIds.includes(pin.profileId)?clients.get(pin.nodeId):null});
 }
 export function loadOrdinaryChromeConfig(file){
  if(!file)return null;if(!path(file))throw Error('ordinary_config_private_path_required');
