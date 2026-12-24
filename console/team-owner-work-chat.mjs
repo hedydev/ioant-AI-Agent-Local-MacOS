@@ -20,17 +20,19 @@ export function openOwnerWorkChat(file){
  db.exec('CREATE TABLE IF NOT EXISTS team_owner_dm_attachment_manifest(project TEXT NOT NULL,id TEXT NOT NULL,manifest TEXT NOT NULL,PRIMARY KEY(project,id))');
  db.exec('CREATE TABLE IF NOT EXISTS team_owner_reply_origin(project TEXT NOT NULL,id TEXT NOT NULL,adapter TEXT NOT NULL,model TEXT,PRIMARY KEY(project,id))');
  db.exec('CREATE TABLE IF NOT EXISTS team_owner_work_chat_route(project TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(project,id))');
- const rows='SELECT d.*,r.id IS NOT NULL AS selected_route,m.manifest AS attachment_manifest,o.adapter AS reply_adapter,o.model AS reply_model FROM team_owner_work_chat d LEFT JOIN team_owner_dm_attachment_manifest m ON d.project=m.project AND d.id=m.id LEFT JOIN team_owner_reply_origin o ON d.project=o.project AND d.id=o.id LEFT JOIN team_owner_work_chat_route r ON d.project=r.project AND d.id=r.id';
+ db.exec('CREATE TABLE IF NOT EXISTS team_owner_work_chat_ordinary_route(project TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(project,id))');
+ const rows='SELECT d.*,q.id IS NOT NULL AS ordinary_route,r.id IS NOT NULL AS selected_route,m.manifest AS attachment_manifest,o.adapter AS reply_adapter,o.model AS reply_model FROM team_owner_work_chat d LEFT JOIN team_owner_dm_attachment_manifest m ON d.project=m.project AND d.id=m.id LEFT JOIN team_owner_reply_origin o ON d.project=o.project AND d.id=o.id LEFT JOIN team_owner_work_chat_route r ON d.project=r.project AND d.id=r.id LEFT JOIN team_owner_work_chat_ordinary_route q ON d.project=q.project AND d.id=q.id';
  const get=(p,id)=>db.prepare(rows+' WHERE d.project=? AND d.id=?').get(p,id)??null;
  const fits=(r,s)=>r?.account===s.accountId&&r.provider_project===s.projectId&&r.conversation===s.conversationId&&r.member===s.memberId&&r.generation===s.generation;
  return {get,fits,
-  create(s,id,body,owner,manifest=[],selected=false){
+  create(s,id,body,owner,manifest=[],selected=false,ordinary=false){
    const encoded=JSON.stringify(manifest);
    db.exec('BEGIN IMMEDIATE');
    try{
     const changed=db.prepare("INSERT OR IGNORE INTO team_owner_work_chat(project,id,member,generation,account,provider_project,conversation,request,owner_name,member_name,role,body,state,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'queued',?)").run(s.projectKey,id,s.memberId,s.generation,s.accountId,s.projectId,s.conversationId,randomUUID(),owner,s.memberName,s.role,body,Date.now());
     if(changed.changes===1&&manifest.length)db.prepare('INSERT INTO team_owner_dm_attachment_manifest(project,id,manifest) VALUES(?,?,?)').run(s.projectKey,id,encoded);
     if(changed.changes===1&&selected)db.prepare('INSERT INTO team_owner_work_chat_route VALUES (?,?)').run(s.projectKey,id);
+    if(changed.changes===1&&ordinary)db.prepare('INSERT INTO team_owner_work_chat_ordinary_route VALUES (?,?)').run(s.projectKey,id);
     const row=get(s.projectKey,id);
     if(!fits(row,s)||row.body!==body||row.owner_name!==owner||(row.attachment_manifest??'[]')!==encoded)throw Error('owner_chat_request_conflict');
     db.exec('COMMIT');
@@ -56,14 +58,15 @@ export function openOwnerWorkChat(file){
   },close(){db.close();}
  };
 }
-export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,execution,allowed,resolveScope=()=>null,allowBoundChat=()=>true,allowAttachments=async()=>false,selectedNodeRoute=null,selectNodeForScope=null,registryAccountFor=()=>null,ownerName='项目负责人'}){
+export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,execution,allowed,resolveScope=()=>null,allowBoundChat=()=>true,allowAttachments=async()=>false,selectedNodeRoute=null,selectNodeForScope=null,registryAccountFor=()=>null,ordinaryNodeRoute=null,selectOrdinaryForScope=()=>false,ownerName='项目负责人'}){
  const inflight=new Set();
  const map=new Map(scopes.map(s=>[s.projectKey,Object.freeze({...s})]));
- if((!selectedNodeRoute&&typeof client?.postOwnerWorkChat!=='function')||typeof allowed!=='function'||typeof resolveScope!=='function'||map.size!==scopes.length||
+ if((!ordinaryNodeRoute&&!selectedNodeRoute&&typeof client?.postOwnerWorkChat!=='function')||typeof allowed!=='function'||typeof resolveScope!=='function'||map.size!==scopes.length||
   scopes.some(s=>!key(s.projectKey)||!uuid(s.accountId)||!projectId(s.projectId))||
   new Set(scopes.map(s=>s.accountId+'|'+s.projectId)).size!==scopes.length)throw Error('owner_chat_provider_scope_required');
  const scopeFor=p=>map.get(p)??resolveScope(p);
  const selectedFor=s=>selectNodeForScope===null?selectedNodeRoute!==null:selectNodeForScope(s)===true;
+ const ordinaryFor=s=>selectOrdinaryForScope(s)===true;
  const pin=(p,m,g)=>{
   const sc=scopeFor(p);
   if(!sc||!key(m)||!Number.isSafeInteger(g)||g<1)throw Error('owner_chat_scope_denied');
@@ -76,8 +79,21 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
  };
  const route=(s,r,delivery)=>({accountId:delivery?.accountId??s.accountId,projectId:s.projectId,conversationId:s.conversationId,requestId:r.request});
  const authorize=async(p,action)=>{if(!scopeFor(p)||await allowed(p,action)!==true)throw Error('owner_chat_scope_denied');};
- const current=async(s,action)=>{await authorize(s.projectKey,action);if(pin(s.projectKey,s.memberId,s.generation).conversationId!==s.conversationId)throw Error('owner_chat_binding_changed');};
+ const current=async(s,action)=>{await authorize(s.projectKey,action);const fresh=pin(s.projectKey,s.memberId,s.generation);if(fresh.conversationId!==s.conversationId||fresh.accountId!==s.accountId||fresh.projectId!==s.projectId)throw Error('owner_chat_binding_changed');};
  const laneKey=id=>'owner-chat:'+id;
+ const ordinaryComplete=(s,r,l,outcome)=>{
+  const receipt=outcome?.receipt,live=execution.get(s.projectKey,l.id);
+  if(outcome?.state==='complete'&&receipt?.eligibleForAutomation===true&&receipt.modelVerified===true&&receipt.requestId===r.request&&receipt.projectId===s.projectId&&receipt.conversationId===s.conversationId&&receipt.profileId===s.accountId&&typeof receipt.reply==='string'&&receipt.reply.trim()&&receipt.reply.length<=16000&&!receipt.reply.includes('\0')){
+   if(['running','uncertain'].includes(live?.state))execution.transition(s.projectKey,l.id,{generation:s.generation,expectedState:live.state,state:'settled',verified:true});else if(live?.state!=='settled')return rowView(r);
+   return rowView(store.set(s.projectKey,r.id,r.state,'complete',receipt.reply,null,timestamp(receipt.updatedAt),{adapter:'chatdock'}));
+  }
+  if(outcome?.state==='not_started'||outcome?.state==='not_submitted'&&receipt?.submitted===false){
+   if(live?.state==='running')execution.transition(s.projectKey,l.id,{generation:s.generation,expectedState:'running',state:'settled',verified:true});else if(live?.state==='uncertain')execution.transition(s.projectKey,l.id,{generation:s.generation,expectedState:'uncertain',state:'settled',verified:true});
+   return rowView(store.set(s.projectKey,r.id,r.state,'not_sent'));
+  }
+  if(outcome?.state==='uncertain'||outcome?.state==='complete'||!outcome){if(live?.state==='running')execution.transition(s.projectKey,l.id,{generation:s.generation,expectedState:'running',state:'uncertain'});return rowView(store.set(s.projectKey,r.id,r.state,'uncertain'));}
+  return rowView(r);
+ };
  const complete=(s,r,l,data,delivery)=>{
   const evidence=inspectProviderJob(data,route(s,r,delivery)),reply=data?.job?.assistantText;
   const manifest=manifestOf(r);
@@ -99,15 +115,19 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
    await authorize(p,'send');
    if(!uuid(messageId)||typeof body!=='string'||!body.trim()||body.length>4000||body.includes('\0'))throw Error('owner_chat_invalid_message');
    const s=pin(p,memberId,expectedGeneration);
-   const selected=selectedFor(s);
-   if(fileBatch&&(selected||typeof client?.postOwnerWorkChatAttachments!=='function'||await allowAttachments(s)!==true))
+   const ordinary=ordinaryFor(s),selected=!ordinary&&selectedFor(s);
+   if(fileBatch&&(ordinary||selected||typeof client?.postOwnerWorkChatAttachments!=='function'||await allowAttachments(s)!==true))
     throw Error('owner_chat_attachments_disabled');
    const text='这是项目内与负责人之间的普通聊天，不派工、不审批、不授予工具权限。请用文字回复。\n'+
     formatWorkChatMessage({from:{name:ownerName,role:'owner'},to:{name:s.memberName,role:s.role},body});
-   const {row,created}=store.create(s,messageId,body.trim(),ownerName,fileBatch?.manifest,selected);
+   const {row,created}=store.create(s,messageId,body.trim(),ownerName,fileBatch?.manifest,selected,ordinary);
    if(!created)return rowView(row);
    const inFlightKey=p+':'+messageId;inflight.add(inFlightKey);
    try{
+   if(ordinary){
+    let lane;try{if(!ordinaryNodeRoute?.available(s))throw Error('ordinary_route_unavailable');lane=execution.reserve({projectKey:p,memberId,generation:s.generation,kind:'instruction',workKey:laneKey(messageId)});if(lane.state!=='reserved')throw Error('owner_chat_member_busy');await current(s,'send');if(!ordinaryFor(s))throw Error('ordinary_route_changed');}catch{if(lane?.state==='reserved')execution.transition(p,lane.id,{generation:s.generation,expectedState:'reserved',state:'cancelled',verified:true});return rowView(store.set(p,messageId,'queued','not_sent'));}
+    execution.transition(p,lane.id,{generation:s.generation,expectedState:'reserved',state:'running',verified:true});const sent=store.set(p,messageId,'queued','sending');let outcome=null;try{outcome=await ordinaryNodeRoute.submit(s,{requestId:sent.request,text});await current(s,'send');}catch{outcome=null;}return ordinaryComplete(s,sent,lane,outcome);
+   }
    let lane, delivery, transport=client;
    try{
     if(selected){if(!selectedNodeRoute)throw Error('pilot_node_route_unavailable');delivery=await selectedNodeRoute.prepare(s,row.request);transport=delivery.client;}
@@ -160,11 +180,11 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
   health(p,m,g){
    try{return store.latestHealth(pin(p,m,g));}catch{return {latest:null,lastConfirmedAt:null};}
   },
-  async availability(p,m,g){try{await authorize(p,'list');const s=pin(p,m,g);return !selectedFor(s)||selectedNodeRoute?.available(s)===true;}catch{return false;}},
+  async availability(p,m,g){try{await authorize(p,'list');const s=pin(p,m,g);return ordinaryFor(s)?ordinaryNodeRoute?.available(s)===true:!selectedFor(s)||selectedNodeRoute?.available(s)===true;}catch{return false;}},
   async attachmentAvailability(p,m,g,provider){
    try{
     await authorize(p,'send');const s=pin(p,m,g);
-    return !selectedFor(s)&&typeof client?.postOwnerWorkChatAttachments==='function'&&provider?.capabilities?.ownerDmAttachmentsV1===true&&
+    return !ordinaryFor(s)&&!selectedFor(s)&&typeof client?.postOwnerWorkChatAttachments==='function'&&provider?.capabilities?.ownerDmAttachmentsV1===true&&
      await allowAttachments(s)===true;
    }catch{return false;}
   },
@@ -207,6 +227,7 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
    if(!['sending','uncertain'].includes(r.state))return rowView(r);
    if(!lane||lane.kind!=='instruction'||!['running','uncertain','settled'].includes(lane.state))return rowView(r);
    // Provider receipt is keyed by immutable request; reconciling never invokes POST.
+   if(r.ordinary_route===1){if(!ordinaryNodeRoute)return rowView(r);let outcome;try{outcome=await ordinaryNodeRoute.inspect(s,r.request);}catch{return rowView(r);}await current(s,'reconcile');return ordinaryComplete(s,r,lane,outcome);}
    const selected=r.selected_route===1||(client==null&&selectedNodeRoute!==null);
    const pinned=selected?selectedNodeRoute?.original(s,r.request):null;
    if(selected&&!pinned)return rowView(r);

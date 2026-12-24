@@ -1,3 +1,4 @@
+import {createOrdinaryChromeEmployeeRoute} from './team-ordinary-chrome-employee-route.mjs';
 import {createHash} from 'node:crypto';
 import {openSecretaryIncidents,createSecretaryIncidentWatch} from './team-secretary-incident-watch.mjs';
 import {openTeamSecretaryIngress,writeSecretaryWorkerGrant} from './team-secretary-ingress.mjs';
@@ -300,8 +301,11 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   }};
   const explicitlySelected=s=>!!enrollmentPin(s)||adapters.operatorNodeWorkChat===true&&nodeSelection?.workChatEnabled(s)===true;
   const fixtureSelected=s=>s.projectKey==='ai-team-lab'&&s.projectId===pilotChat?.projectId&&s.accountId===pilotChat?.registryAccountId&&pilotChat.conversationIds.includes(s.conversationId);
+  const ordinaryConfig=adapters.ordinaryChromeConfig;
+  const nodeLeases=ordinaryConfig||((pilotChat||adapters.operatorNodeWorkChat===true)&&nodeSelection&&typeof nodeDirectory?.workChatTransport==='function')?open(openProviderNodeLeases,'provider-node-pilot-chat-leases'):null;
+  const ordinaryRoute=ordinaryConfig?createOrdinaryChromeEmployeeRoute({...ordinaryConfig,leases:nodeLeases}):null;
   const pilotRoute=(pilotChat||adapters.operatorNodeWorkChat===true)&&nodeSelection&&typeof nodeDirectory?.workChatTransport==='function'?
-   createLabProviderWorkChatRoute({selection:routeSelection,directory:nodeDirectory,leases:open(openProviderNodeLeases,'provider-node-pilot-chat-leases'),operator:adapters.operatorNodeWorkChat===true,allowScope:s=>fixtureSelected(s)||explicitlySelected(s)}):null;
+   createLabProviderWorkChatRoute({selection:routeSelection,directory:nodeDirectory,leases:nodeLeases,operator:adapters.operatorNodeWorkChat===true,allowScope:s=>fixtureSelected(s)||explicitlySelected(s)}):null;
   const ownerWorkChat=pilotRoute&&!adapters.ownerWorkChat?createOwnerWorkChat({selectedNodeRoute:pilotRoute,
     scopes:[{projectKey:'ai-team-lab',accountId:pilotChat.registryAccountId,projectId:pilotChat.projectId}],
     store:open(openOwnerWorkChat,'owner-work-chat-node-pilot'),members,chatRegistry,execution,
@@ -309,7 +313,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     allowed:async p=>!closed&&await canUseNodeSelection(p)
    }):adapters.ownerWorkChat?createOwnerWorkChat({...adapters.ownerWorkChat,
    store:open(openOwnerWorkChat,'owner-work-chat'),members,chatRegistry,execution,
-   selectedNodeRoute:pilotRoute,selectNodeForScope:s=>fixtureSelected(s)||explicitlySelected(s),registryAccountFor:(p,m,g)=>members.enrollmentNode(p,m,g)?.accountId??null,
+   ordinaryNodeRoute:ordinaryRoute,selectOrdinaryForScope:s=>ordinaryConfig?.select(s)===true,selectedNodeRoute:pilotRoute,selectNodeForScope:s=>fixtureSelected(s)||explicitlySelected(s),registryAccountFor:(p,m,g)=>members.enrollmentNode(p,m,g)?.accountId??null,
    allowAttachments:adapters.ownerWorkChat.allowAttachments,
    allowBoundChat:(p,m)=>!members.signedStage(p,m.id,m.generation-2)||
     onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),

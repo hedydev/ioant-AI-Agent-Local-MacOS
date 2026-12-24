@@ -12,7 +12,7 @@ function checkedScope(scope){
  return Object.fromEntries(scopeFields.map(k=>[k,scope[k]]));
 }
 const activeStates=["held","started","needs_reconciliation"];
-const safeView=r=>r?{requestId:r.request_id,state:r.state,leaseId:r.lease_id,scope:JSON.parse(r.scope),updatedAt:r.updated_at}:null;
+const safeView=r=>r?{requestId:r.request_id,state:r.state,leaseId:r.lease_id,scope:JSON.parse(r.scope),transport:r.transport,payloadHash:r.payload_hash||null,updatedAt:r.updated_at}:null;
 
 // Internal pilot ledger. It is intentionally not connected to the production
 // dispatcher or an operator action. A trusted adapter must verify live binding
@@ -29,10 +29,12 @@ export function openProviderNodeLeases(file,{now=Date.now}={}){
    ON provider_node_leases(conversation_id)
    WHERE state IN ('held','started','needs_reconciliation');
  `);
+ if(!db.prepare("PRAGMA table_info(provider_node_leases)").all().some(c=>c.name==="transport"))db.exec(`ALTER TABLE provider_node_leases ADD COLUMN transport TEXT NOT NULL DEFAULT 'cdp'`);
+ if(!db.prepare("PRAGMA table_info(provider_node_leases)").all().some(c=>c.name==="payload_hash"))db.exec(`ALTER TABLE provider_node_leases ADD COLUMN payload_hash TEXT NOT NULL DEFAULT ''`);
  const byId=db.prepare('SELECT * FROM provider_node_leases WHERE request_id=?');
  const byLane=db.prepare("SELECT request_id FROM provider_node_leases WHERE conversation_id=? AND state IN ('held','started','needs_reconciliation')");
  const update=db.prepare('UPDATE provider_node_leases SET state=?,updated_at=? WHERE request_id=?');
- const insert=db.prepare("INSERT INTO provider_node_leases VALUES(?,?,?,?, 'held',?)");
+ const insert=db.prepare("INSERT INTO provider_node_leases(request_id,lease_id,conversation_id,scope,state,updated_at,transport,payload_hash) VALUES(?,?,?,?, 'held',?,?,?)");
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const result=fn();db.exec('COMMIT');return result;}catch(error){db.exec('ROLLBACK');throw error;}};
  function expect(requestId,leaseId){
   const row=byId.get(requestId);
@@ -46,19 +48,21 @@ export function openProviderNodeLeases(file,{now=Date.now}={}){
  }
  return Object.freeze({
   inspect(requestId){return safeView(byId.get(requestId));},
-  reserve({requestId,scope}){
+  reserve({requestId,scope,transport='cdp',payloadHash=''}){
+   if(!['cdp','ordinary_chrome'].includes(transport))throw Error('invalid_provider_lease_transport');
+   if(transport==='ordinary_chrome'&&!/^[a-f0-9]{64}$/.test(payloadHash)||transport==='cdp'&&payloadHash!=='')throw Error('invalid_provider_lease_payload');
    if(!key(requestId))throw Error('invalid_provider_request_id');
    const pin=checkedScope(scope),raw=JSON.stringify(pin);
    return tx(()=>{
     const prior=byId.get(requestId);
     if(prior){
-     if(prior.scope!==raw)throw Error('provider_request_scope_conflict');
+     if(prior.scope!==raw||prior.transport!==transport||prior.payload_hash!==payloadHash)throw Error('provider_request_scope_conflict');
      return {state:'replayed',lease:safeView(prior)};
     }
     // Global Chat ID: never allow a second writer merely because a profile,
     // node, project or generation changed after a request started.
     if(byLane.get(pin.conversationId))return {state:'conversation_occupied'};
-    insert.run(requestId,randomUUID(),pin.conversationId,raw,now());
+    insert.run(requestId,randomUUID(),pin.conversationId,raw,now(),transport,payloadHash);
     return {state:'reserved',lease:safeView(byId.get(requestId))};
    });
   },
@@ -69,6 +73,7 @@ export function openProviderNodeLeases(file,{now=Date.now}={}){
    return tx(()=>{
     const row=expect(id,fence);
     if(!['started','needs_reconciliation'].includes(row.state))throw Error('invalid_provider_lease_transition');
+    if(row.transport!=='cdp')throw Error('provider_lease_transport_mismatch');
     const pin=JSON.parse(row.scope);
     if(verifiedReceipt?.requestId!==id||verifiedReceipt?.projectVerified!==true||verifiedReceipt?.completionVerified!==true||
       verifiedReceipt?.submitted!==true||verifiedReceipt?.status!=='complete'||
@@ -78,6 +83,16 @@ export function openProviderNodeLeases(file,{now=Date.now}={}){
     return transition(id,fence,activeStates,'settled');
    });
   },
+  settleOrdinary(id,fence,r){return tx(()=>{
+   const row=expect(id,fence),pin=JSON.parse(row.scope);
+   if(row.transport!=='ordinary_chrome'||!['started','needs_reconciliation'].includes(row.state))throw Error('invalid_ordinary_lease_transition');
+   if(r?.requestId!==id||r.profileId!==pin.profileId||r.projectId!==pin.providerProjectId||r.conversationId!==pin.conversationId||r.payloadFingerprint!==row.payload_hash)throw Error('ordinary_lease_receipt_scope_mismatch');
+   if(r.state==='not_submitted'&&r.submitted===false&&r.verifiedCompletion===false)return transition(id,fence,activeStates,'not_submitted');
+   const source=v=>['platform_message','document_turn'].includes(v);
+   const turn=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,180}$/.test(v);
+   if(r.state!=='complete'||r.submitted!==true||r.verifiedCompletion!==true||r.eligibleForAutomation!==true||r.modelMode!=='instant'||r.modelVerified!==true||!turn(r.userTurnId)||!turn(r.replyTurnId)||r.userTurnId===r.replyTurnId||!source(r.userTurnSource)||!source(r.replyTurnSource)||typeof r.reply!=='string'||!r.reply.trim())throw Error('ordinary_lease_receipt_not_verified');
+   return transition(id,fence,activeStates,'settled');
+  });},
   close(){db.close();}
  });
 }

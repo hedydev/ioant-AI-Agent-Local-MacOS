@@ -1,3 +1,4 @@
+import {loadOrdinaryChromeConfig} from './team-ordinary-chrome-config.mjs';
 import {loadProviderNodeDirectory,resolveDefaultProviderToken} from './team-provider-node-config.mjs';
 import {createEmployeeBindingHealth,readProjectChatMembership} from './team-employee-binding-health.mjs';
 import {createChatDockHandoffRevocation} from './team-chatdock-revocation.mjs';
@@ -18,6 +19,7 @@ import {createTeamPhaseBranch} from './team-phase-branch.mjs';
 import {readFileSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
 export async function createTeamConfiguration(){
+ const ordinaryChromeConfig=loadOrdinaryChromeConfig(process.env.OPENCLAW_ORDINARY_CHROME_CONFIG);
  const root=process.env.OPENCLAW_TEAM_ALPHA_ROOT,catalog=process.env.OPENCLAW_TEAM_PROJECT_CATALOG;
  if(!isAbsolute(root??'')||!isAbsolute(catalog??''))throw Error('alpha_root_and_catalog_required');
  const raw=JSON.parse(readFileSync(catalog,'utf8'));
@@ -142,7 +144,7 @@ export async function createTeamConfiguration(){
   authorizeProjectSetup:async principal=>!!setup&&principal?.kind==='local-console',
   authorizeTalent:async principal=>principal?.kind==='local-console',
   authorizeOperator:async(principal,{projectKey,action})=>secretaryActions.has(action)?principal?.kind==='local-console'&&allowed(projectKey)&&secretaryProjects.includes(projectKey):principal?.kind==='local-console'&&allowed(projectKey)&&(!ownerChatActions.has(action)||ownerChatAllowed(projectKey)||!!managedOwnerScope(projectKey)&&action!=='sendOwnerWorkChatAttachments')&&(!managedProjects.has(projectKey)||managedReadActions.has(action)||screenshotReviewAllowed(projectKey)&&screenshotOperatorActions.has(action)||managedStaffing(projectKey)&&(managedStaffingActions.has(action)||enrollmentActions.has(action)||ownerChatActions.has(action)))&&(!enrollmentActions.has(action)||!!scopeFor(projectKey))&&(!['sendPlanInvitation','reconcilePlanInvitation','sendLeadPlanDraft','reconcileLeadPlanDraft','sendLeadPlanFinalization','reconcileLeadPlanFinalization'].includes(action)||reviewAllowed(projectKey))&&!['start','tick','bindMember','reconcile','reconcileResponse','reconcileMessageResponse'].includes(action),
-  adapters:{secretaryProjects,secretaryRequireBoundText:true,providerNodeDirectory,nodeChatPilot,operatorNodeWorkChat,providerNodeSelectionEnabled:process.env.OPENCLAW_TEAM_LAB_NODE_SELECTION==="1",openclawExecutionWatch,employeeBindingHealth:createEmployeeBindingHealth({client:chatdock,scopeFor}),
+  adapters:{ordinaryChromeConfig,secretaryProjects,secretaryRequireBoundText:true,providerNodeDirectory,nodeChatPilot,operatorNodeWorkChat,providerNodeSelectionEnabled:process.env.OPENCLAW_TEAM_LAB_NODE_SELECTION==="1",openclawExecutionWatch,employeeBindingHealth:createEmployeeBindingHealth({client:chatdock,scopeFor}),
   async verifyMissingEmployeeChat({projectKey,accountId,projectId,conversationId}){
    const scope=scopeFor(projectKey);
    if(!chatdock||scope?.accountId!==accountId||scope.projectId!==projectId)return false;
