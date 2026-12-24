@@ -10,25 +10,29 @@ export function openTeamCreationStore(file){
  db.exec('CREATE TABLE IF NOT EXISTS team_chat_creation_instant_receipts(request_id TEXT PRIMARY KEY,actual_model TEXT)');
  db.exec('CREATE TABLE IF NOT EXISTS team_chat_enrollment_continuations(request_id TEXT PRIMARY KEY, finished INTEGER NOT NULL DEFAULT 0, checked_at INTEGER NOT NULL DEFAULT 0)');
  db.exec('CREATE TABLE IF NOT EXISTS team_chat_creation_observations(request_id TEXT PRIMARY KEY, reason TEXT NOT NULL, checked_at INTEGER NOT NULL)');
+ db.exec('CREATE TABLE IF NOT EXISTS team_chat_creation_transport(request_id TEXT PRIMARY KEY,kind TEXT NOT NULL,node_id TEXT NOT NULL,profile_id TEXT NOT NULL,payload_hash TEXT NOT NULL)');
+ const route=id=>db.prepare('SELECT kind,node_id,profile_id,payload_hash FROM team_chat_creation_transport WHERE request_id=?').get(id);
  const instantReceipt=id=>db.prepare('SELECT actual_model FROM team_chat_creation_instant_receipts WHERE request_id=?').get(id);
  const addModel=(row)=>{
   const x=instantReceipt(row.request_id),c=db.prepare('SELECT finished,checked_at FROM team_chat_enrollment_continuations WHERE request_id=?').get(row.request_id);
   const o=['submitting','uncertain','acknowledged'].includes(row.state)?db.prepare('SELECT reason,checked_at FROM team_chat_creation_observations WHERE request_id=?').get(row.request_id):null;
-  return {...row,...(x?{verifiedInstant:true,actualModel:x.actual_model}:{}),...(c?{continuation:c.finished?'done':'pending',continuationCheckedAt:c.checked_at||null}:{}),...(o?{reconciliationReason:o.reason,reconciliationCheckedAt:o.checked_at}:{})};
+  const transport=route(row.request_id);return {...row,...(transport?{creationTransport:{kind:transport.kind,nodeId:transport.node_id,profileId:transport.profile_id,payloadHash:transport.payload_hash}}:{}),...(x?{verifiedInstant:true,actualModel:x.actual_model}:{}),...(c?{continuation:c.finished?'done':'pending',continuationCheckedAt:c.checked_at||null}:{}),...(o?{reconciliationReason:o.reason,reconciliationCheckedAt:o.checked_at}:{})};
  };
  const valid=v=>typeof v==='string'&&v.trim().length>0&&v.length<=256;
  const get=(p,id)=>{const row=db.prepare('SELECT * FROM team_chat_creations WHERE project_key=? AND request_id=?').get(p,id);if(!row)throw Error('creation_not_found');return addModel(row);};
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const result=fn();db.exec('COMMIT');return result;}catch(error){db.exec('ROLLBACK');throw error;}};
  return {
-  reserve({projectKey,memberId,generation,accountId,projectId,payloadDigest,continueEnrollment=false}){
+  reserve({projectKey,memberId,generation,accountId,projectId,payloadDigest,continueEnrollment=false,transport=null}){
    if(![projectKey,memberId,accountId,projectId].every(valid)||!Number.isSafeInteger(generation)||generation<1||typeof payloadDigest!=='string'||!/^[a-f0-9]{64}$/.test(payloadDigest))throw Error('invalid_creation_scope');
+   if(transport!==null&&(transport.kind!=='ordinary_chrome'||!valid(transport.nodeId)||transport.profileId!==accountId||!/^sha256:[a-f0-9]{64}$/.test(transport.payloadHash||'')))throw Error('invalid_creation_transport');
    return tx(()=>{
     const old=db.prepare('SELECT * FROM team_chat_creations WHERE project_key=? AND member_id=? AND generation=?').get(projectKey,memberId,generation);
-    if(old){if(old.account_id!==accountId||old.project_id!==projectId||old.payload_digest!==payloadDigest)throw Error('creation_scope_conflict');if(continueEnrollment===true)db.prepare('INSERT OR IGNORE INTO team_chat_enrollment_continuations(request_id) VALUES (?)').run(old.request_id);return old;}
+    if(old){const saved=route(old.request_id);if(!!saved!==!!transport||saved&&(saved.kind!==transport.kind||saved.node_id!==transport.nodeId||saved.profile_id!==transport.profileId||saved.payload_hash!==transport.payloadHash))throw Error('creation_transport_conflict');if(old.account_id!==accountId||old.project_id!==projectId||old.payload_digest!==payloadDigest)throw Error('creation_scope_conflict');if(continueEnrollment===true)db.prepare('INSERT OR IGNORE INTO team_chat_enrollment_continuations(request_id) VALUES (?)').run(old.request_id);return get(projectKey,old.request_id);}
     const pending=db.prepare("SELECT request_id FROM team_chat_creations WHERE project_key=? AND member_id=? AND state IN ('reserved','submitting','uncertain','acknowledged')").get(projectKey,memberId);
     if(pending)throw Error('creation_pending_reconciliation');
     const id=randomUUID();
     db.prepare('INSERT INTO team_chat_creations VALUES (?,?,?,?,?,?,?,?,NULL,NULL,?)').run(id,projectKey,memberId,generation,accountId,projectId,payloadDigest,'reserved',Date.now());
+    if(transport)db.prepare('INSERT INTO team_chat_creation_transport VALUES(?,?,?,?,?)').run(id,transport.kind,transport.nodeId,transport.profileId,transport.payloadHash);
     if(continueEnrollment===true)db.prepare('INSERT OR IGNORE INTO team_chat_enrollment_continuations(request_id) VALUES (?)').run(id);
     return get(projectKey,id);
    });
