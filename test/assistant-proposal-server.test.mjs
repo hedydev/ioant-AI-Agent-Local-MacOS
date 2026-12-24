@@ -57,3 +57,18 @@ test('actual shared server preserves generic tools and advertises proposals only
   }finally{await c.close();}
  }
 });
+
+test('pilot mux retains exact generic tool schemas and adds only two scoped proposals',async t=>{
+ const f=fixture(t);await f.q.updateSettings('owner',f.p,{expectedRevision:0,teamEnabled:false,mcpEnabled:true});
+ const generic=process.env.BR_MCP_PILOT_PRIMARY??fileURLToPath(new URL('../integrations/chatgpt-openclaw/server.mjs',import.meta.url));
+ const mux=fileURLToPath(new URL('../integrations/chatgpt-openclaw/assistant-mcp-pilot-mux.mjs',import.meta.url));
+ const {Client,StdioClientTransport}=await loadClientSdk();
+ const make=async args=>{const c=new Client({name:'pilot-schema-qa',version:'1.0.0'});await c.connect(new StdioClientTransport({command:process.execPath,args}));return c;};
+ const primary=await make([generic,'--shared-projects','registered']);let initial;
+ try{initial=(await primary.listTools()).tools;}finally{await primary.close();}
+ const c=await make([mux,generic,f.root]);try{
+  const listed=(await c.listTools()).tools;assert.deepEqual(listed.slice(0,initial.length),initial);assert.deepEqual(listed.slice(initial.length).map(t=>t.name),['openclaw_assistant_propose','openclaw_assistant_receipt']);
+  const r=await c.callTool({name:'openclaw_assistant_propose',arguments:{request_key:'mux-qa',summary:'Synthetic reasoning',input_text:'Only assess whether to defer restart; no action.'}});assert.notEqual(r.isError,true);assert.equal(JSON.parse(r.content[0].text).state,'awaiting_review');
+  const g=await c.callTool({name:'openclaw_projects',arguments:{}});assert.notEqual(g.isError,true);assert.equal(JSON.parse(g.content[0].text).state,'registered_projects');
+ }finally{await c.close();}
+});
