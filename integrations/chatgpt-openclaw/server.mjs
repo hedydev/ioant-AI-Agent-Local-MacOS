@@ -12,6 +12,7 @@ import {reportToolResult} from './project-report-contract.mjs';
 import {workspaceTool} from './workspace-tools.mjs';
 import {observeMcpCall,closeMcpAudit} from './observability.mjs';
 import {attestArchiveReader} from './archive-reader.mjs';
+import {createProposalTools} from './assistant-proposal-server.mjs';
 
 export const tools=[{
  name:'openclaw_agent_status',
@@ -57,15 +58,20 @@ export async function callTool(name,args,{status=inspectDirectAgent,message=mess
   isError:['blocked','inconclusive'].includes(result.state)};
 }
 
-export async function serve(binding=projectBinding(),route={shared:false,bindings:[binding]},{teamDevelopment=null,employeeOnly=false}={}){
+export async function serve(binding=projectBinding(),route={shared:false,bindings:[binding]},{teamDevelopment=null,employeeOnly=false,assistantProposals=null}={}){
+ if(assistantProposals&&(!route.shared||employeeOnly||!Array.isArray(assistantProposals.catalog)||typeof assistantProposals.call!=='function'))throw Error('shared_assistant_proposal_transport_required');
  if(employeeOnly&&(!teamDevelopment||route.shared!==false||typeof teamDevelopment.catalog!=='function'||typeof teamDevelopment.call!=='function'))throw Error('dedicated_employee_transport_required');
  try{await attestArchiveReader();}
  catch{process.stderr.write('Archive maintenance disabled: loaded reader identity unavailable.\n');}
  const {Server,StdioServerTransport,ListToolsRequestSchema,CallToolRequestSchema}=await loadSdk();
  const server=new Server({name:'ioant-openclaw-direct',version:'0.13.1'},
   {capabilities:{tools:{}},instructions:routeInstructions(route)});
- server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:employeeOnly?teamDevelopment.catalog():[...routedCatalog(tools,route,[...handoffTools,...executionTools,...teamTools]),...(teamDevelopment?.catalog()??[])]}));
+ server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:employeeOnly?teamDevelopment.catalog():[...routedCatalog(tools,route,[...handoffTools,...executionTools,...teamTools]),...(teamDevelopment?.catalog()??[]),...(assistantProposals?.catalog??[])]}));
  server.setRequestHandler(CallToolRequestSchema,async request=>{
+  if(assistantProposals?.catalog.some(t=>t.name===request.params.name)){
+   try{return {content:[{type:'text',text:JSON.stringify(await assistantProposals.call(request.params.name,request.params.arguments??{}))}]};}
+   catch{return {isError:true,content:[{type:'text',text:JSON.stringify({state:'blocked',reason:'assistant_proposal_denied_or_failed'})}]};}
+  }
   if(teamDevelopment?.catalog().some(t=>t.name===request.params.name)){
    try{const result=await teamDevelopment.call(request.params.name,request.params.arguments??{},{binding,route});return {content:[{type:'text',text:JSON.stringify(result)}]};}
    catch{return {isError:true,content:[{type:'text',text:'team_operation_denied_or_failed'}]};}
@@ -94,7 +100,7 @@ export async function serve(binding=projectBinding(),route={shared:false,binding
   catch{return {isError:true,content:[{type:'text',text:'{"state":"inconclusive","reason":"adapter_failure"}'}]};}
  });
  await server.connect(new StdioServerTransport());
- process.stdin.on('end',async()=>{await closeMcpAudit();await server.close();});
+ process.stdin.on('end',async()=>{await closeMcpAudit();assistantProposals?.close();await server.close();});
  return server;
 }
 
@@ -103,6 +109,10 @@ import {resolve} from 'node:path';
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  try{
   const route=projectRoute(process.argv.slice(2));
-  await serve(route.bindings[0],route);
+  const root=process.env.OPENCLAW_MCP_PROPOSAL_ROOT;
+  // Explicit private opt-in only; never infer a grant from project_key.
+  let assistantProposals=null;
+  if(root&&route.shared)try{assistantProposals=createProposalTools(root);}catch{process.stderr.write('Assistant proposal scope unavailable; existing MCP tools unchanged.\n');}
+  await serve(route.bindings[0],route,{assistantProposals});
  }catch{process.stderr.write('OpenClaw MCP adapter could not start with the selected project.\n');process.exitCode=1;}
 }

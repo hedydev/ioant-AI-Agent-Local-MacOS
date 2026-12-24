@@ -10,7 +10,7 @@ export function bindSecretaryInbox({request,confirm}){
  const shortcuts=[...document.querySelectorAll('[data-secretary-mode]')];
  const modes={
   settings:['项目助理','按项目查看助理和 MCP 委派能力，配置后才启用。'],
-  inbox:['项目员工任务收件箱','复杂任务需要审核；固定查询仍由 MCP 执行。执行回执不等于独立验收。'],
+  inbox:['项目助理任务收件箱','复杂任务需要审核；固定查询仍由 MCP 执行。执行回执不等于独立验收。'],
   incidents:['员工异常巡检','只显示已授权项目的故障证据与会话诊断，不自动重发不确定的任务。']
  };
  function selectMode(next){
@@ -132,7 +132,7 @@ export function bindSecretaryInbox({request,confirm}){
     if(p.unavailable)section.append(el('p','任务队列暂时不可用，请刷新。','muted'));
     else if(!p.rows?.length)section.append(el('p','暂无任务。','muted'));
     for(const row of p.rows??[]){
-     const box=el('article',undefined,'secretary-task-row');box.append(el('h4',types[row.action]??'任务'),el('p',states[row.state]??'未知状态','muted'),el('p',row.summary??''),el('small',`任务：${row.task_ref??'—'} · ${row.actor_kind==='owner'?'负责人':'员工'} ${row.actor_kind==='employee'?row.actor_id:''}`));
+     const box=el('article',undefined,'secretary-task-row');box.append(el('h4',types[row.action]??'任务'),el('p',states[row.state]??'未知状态','muted'),el('p',row.summary??''),el('small',`任务：${row.task_ref??'—'} · ${row.actor_kind==='owner'?'负责人':row.actor_kind==='mcp_client'?'MCP 独立连接':'员工'} ${['employee','mcp_client'].includes(row.actor_kind)?row.actor_id:''}`));
      if(row.input_text){const material=el('details');material.append(el('summary','审核输入材料'),el('pre',row.input_text),el('small',row.input_digest,'muted'));box.append(material);}
      if(row.report)box.append(el('p',row.report),el('small',`证据摘要：${row.evidence_digest??'—'}`,'muted'));
      if(row.state==='awaiting_review'){

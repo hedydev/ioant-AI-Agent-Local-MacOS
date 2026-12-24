@@ -1,0 +1,22 @@
+# BR-06: Chat MCP complex-task proposal pilot
+
+## Scope and lifecycle
+Existing generic OpenClaw Git/build/log/receipt tools are unchanged. A new **text-only proposal**, rather than a computer job, can be sent to the CEO assistant. It does not invoke the local model or execute a command. A remote Chat cannot establish an employee identity by supplying a project key or message. The private transport enrollment fixes exactly one project, connector identity and generation. The caller cannot override any of these, list other jobs, claim, approve, or accept results.
+
+State machine: `awaiting_review` → owner digest/revision approval → `queued` → fenced assistant claim → `running` → `reported` (not independently accepted) → independent verifier `accepted`; declined and uncertain do not replay. The original request ID is idempotent; changed bytes under the same key are rejected. The result contains its exact ID, project, source, revision, input digest and verified flag, and only the connector's own receipts. The owner UI labels the source as MCP independent connection rather than employee.
+
+## Optional deployment
+This candidate is **disabled by default**. Choose the authenticated owner's existing shared Tunnel only if its audience is appropriate; or use a separate private secure MCP connection. Do not expose a public listener, supply a caller-controlled project key, reuse employee credentials, or distribute owner/worker credentials through MCP. Reuse the existing owner-local BR queue and an explicitly enrolled connection. The private queue directory and `mcp-proposal-grant.json` must be current-user-only (0700 / 0600). The local operator must create the grant using the independently verified connection/project, e.g. the following fictional values:
+
+```json
+{"schemaVersion":1,"enabled":true,"project":"qa-project","connectionId":"qa-connector-01","generation":1}
+```
+
+The standalone executable is `node integrations/chatgpt-openclaw/assistant-proposal-server.mjs <private-queue-directory>`; it advertises only `openclaw_assistant_propose` and `openclaw_assistant_receipt`. Existing shared `server.mjs` may opt in through its local process environment `OPENCLAW_MCP_PROPOSAL_ROOT` pointing to the private queue directory; omitted/invalid scope leaves the original generic tools available, and a dedicated employee transport never gains these owner-connection tools. The private grant is rechecked on every operation; revocation stops access. A project's BR MCP switch must be on; the ordinary employee-communication switch is independent. A shared connector identity is explicitly **not** proof of a particular Chat or employee.
+
+Send only non-sensitive bounded analysis material; owner review precedes execution. The assistant worker may inspect only the approved text and act within independently granted authority; no new file/shell capability is implied. Worker wake and independent acceptance must be configured and verified separately. Do not manufacture a worker heartbeat while idle or return success for a pending job.
+
+## Acceptance 2026-12-25
+26/26 targeted tests passed using installed Node 24 and the actual MCP SDK stdio client/server. A scoped synthetic restart-diagnosis proposal flowed through exact owner review, fenced claim, synthetic answer `DEFER_RESTART: activeJobs=2`, exact receipt revision 5 and independent synthetic verifier; no restart or local model. Actual shared server catalog test passed with and without opt-in; old generic project routing remains unchanged. Tests also cover changed request bytes, cross-connector receipt denial, unavailable/revoked grants, disabled MCP and scope restrictions. The actual cloud Chat connection, live Dot wake and browser/production rollout are **not** accepted in this candidate.
+
+Live preflight found the existing OpenClaw safe Tunnel process absent and local control console stopped. Control console was restarted and HTTP 200 verified, but the tunnel runtime key is intentionally memory-only and must be reentered through the local control console by its owner. Neither an active local control console nor passing stdio tests establishes cloud connectivity. Before changing the actual tunnel profile or enabling a real connector, validate the exact authenticated private audience, restore the existing tunnel using its supported owner entry, refresh the tool catalog, test one synthetic live Chat request with the same ID and actual worker receipt. No production grant, employee identity, connection profile or deployment is changed by this candidate.

@@ -13,6 +13,7 @@ const make=()=>{
   ['owner-a',{verified:true,project:'a',kind:'owner',id:'owner',generation:0}],
   ['owner-b',{verified:true,project:'b',kind:'owner',id:'owner',generation:0}],
   ['emp-a',{verified:true,project:'a',kind:'employee',id:'dev',generation:1}],
+  ['mcp-a',{verified:true,project:'a',kind:'mcp_client',id:'independent',generation:1}],
   ['emp-a-new',{verified:true,project:'a',kind:'employee',id:'dev',generation:2}],
   ['emp-b',{verified:true,project:'b',kind:'employee',id:'dev',generation:1}],
   ['worker-a',{verified:true,project:'a',kind:'secretary',id:'dot',generation:0}],
@@ -56,6 +57,13 @@ test('forged principal, arbitrary commands, unknown task and scope spoof rejecte
  await assert.rejects(f.q.submit('emp-a','a',f.request('b')),/scope_denied/);
  await assert.rejects(f.q.submit('owner-a','a',f.request('a',{action:'shell.exec'})),/request_invalid/);
  await assert.rejects(f.q.submit('emp-a','a',f.request('a',{authorized:true})),/request_invalid/);
+});
+test('dedicated MCP identity cannot bypass channel or request scope',async t=>{
+ const f=make();t.after(()=>f.close());
+ await assert.rejects(f.q.submit('mcp-a','a',f.request()),/channel_invalid/);
+ await assert.rejects(f.q.submit('mcp-a','a',f.request('a',{action:'git.inspect'}),{channel:'mcp'}),/scope_denied/);
+ await assert.rejects(f.q.submit('mcp-a','a',f.request(),{channel:'mcp'}),/scope_denied/);
+ await assert.rejects(f.q.review('mcp-a','a','00000000-0000-0000-0000-000000000000',{}),/actor_denied/);
 });
 test('claim fenced once, other worker cannot report, evidence is independently required',async t=>{
  const f=make();t.after(()=>f.close());

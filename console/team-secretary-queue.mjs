@@ -60,14 +60,15 @@ export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRe
     db.prepare('INSERT INTO secretary_settings VALUES (?,?,?,?,?) ON CONFLICT(project) DO UPDATE SET team_enabled=excluded.team_enabled,mcp_enabled=excluded.mcp_enabled,revision=excluded.revision,updated_at=excluded.updated_at').run(project,Number(teamEnabled),Number(mcpEnabled),old.revision+1,now());return settings(project);});
   },
   async submit(principal,project,request,{channel='team'}={}){
-   const actor=await actorFor(principal,project,'submit',['owner','employee']);
-   if(!['team','mcp'].includes(channel))throw Error('secretary_channel_invalid');
+   const actor=await actorFor(principal,project,'submit',['owner','employee','mcp_client']);
+   if(!['team','mcp'].includes(channel)||actor.kind==='mcp_client'&&channel!=='mcp')throw Error('secretary_channel_invalid');
    if(!(fields(request,['requestKey','action','taskRef','summary','inputDigest'])||fields(request,['requestKey','action','taskRef','summary','inputDigest','inputText']))||typeof request.requestKey!=='string'||!KEY.test(request.requestKey)||!ACTIONS.has(request.action)||typeof request.taskRef!=='string'||!KEY.test(request.taskRef)||!clean(request.summary,1500)||typeof request.inputDigest!=='string'||!DIGEST.test(request.inputDigest))throw Error('secretary_request_invalid');
    const normalized={requestKey:request.requestKey,action:request.action,taskRef:request.taskRef,summary:request.summary.trim(),inputDigest:request.inputDigest};
    if(Object.hasOwn(request,'inputText')){
     if(request.action!=='reason.text'||!clean(request.inputText,8000)||digest(request.inputText)!==request.inputDigest)throw Error('secretary_input_digest_conflict');
     normalized.inputText=request.inputText;
    }
+   if(actor.kind==='mcp_client'&&(normalized.action!=='reason.text'||normalized.taskRef!=='project:'+project||typeof normalized.inputText!=='string'))throw Error('secretary_task_scope_denied');
    const requestDigest=digest(JSON.stringify(channel==='team'?normalized:{...normalized,channel}));
    if(await verifyTaskRef(actor,normalized)!==true)throw Error('secretary_task_scope_denied');
    return tx(()=>{
@@ -91,10 +92,10 @@ export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRe
    return db.prepare('SELECT * FROM secretary_jobs WHERE project=? ORDER BY created_at DESC,id DESC LIMIT ?').all(project,limit).map(view);
   },
   async status(principal,project,id){
-   const actor=await actorFor(principal,project,'status',['owner','employee','secretary']);
+   const actor=await actorFor(principal,project,'status',['owner','employee','secretary','mcp_client']);
    if(typeof id!=='string'||!UUID.test(id))throw Error('secretary_request_invalid');
    const row=get(project,id);
-   if(!row||actor.kind==='secretary'&&row.state==='queued'&&!enabled(project,row.channel)||actor.kind==='employee'&&(row.actor_kind!=='employee'||row.actor_id!==actor.id||row.generation!==actor.generation)||actor.kind==='secretary'&&row.state!=='queued'&&row.worker_id!==actor.id)return null;
+   if(!row||actor.kind==='secretary'&&row.state==='queued'&&!enabled(project,row.channel)||['employee','mcp_client'].includes(actor.kind)&&(row.actor_kind!==actor.kind||row.actor_id!==actor.id||row.generation!==actor.generation)||actor.kind==='secretary'&&row.state!=='queued'&&row.worker_id!==actor.id)return null;
    return view(row);
   },
   async review(principal,project,id,{expectedRevision,requestDigest,approve}={}){
