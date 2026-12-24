@@ -53,6 +53,8 @@ test('independent Provider HTTP endpoints render through the authenticated Black
   assert.match(html,/id="providerNodesList"/);
   assert.match(html,/id="chatRegistryTitle"/);
   assert.equal((await fetch(origin+'/team-chat-registry-ui.js')).status,200);
+  assert.match(html,/id="providerHostMetricsList"/);
+  const hostAsset=await fetch(origin+'/team-provider-host-metrics-ui.js');assert.equal(hostAsset.status,200);assert.match(await hostAsset.text(),/renderProviderHostMetrics/);
   assert.equal((await call({action:'providerConnectionStatus'},'https://unrelated.example')).status,403);
   assert.equal(tracked.length,0);
   const summary=await (await call({action:'providerConnectionStatus'})).json();
