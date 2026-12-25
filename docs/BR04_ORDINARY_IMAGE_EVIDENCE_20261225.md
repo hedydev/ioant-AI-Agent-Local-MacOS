@@ -16,3 +16,8 @@
 ## 09:20 路由迁移边界
 审计发现旧截图传输依赖同账号/项目/成员核验，但没有显式依据当前员工的普通 Chrome / 节点选择来拒绝走旧 Provider。现将旧截图通道限定为两名成员均精确绑定、且都确属默认旧通道；即使页面暂时显示 default，普通分配/显式节点选择标志存在时也不回退。新请求在读取截图文件、保留上传记录之前拦截，异步解析后及许可的二次核验时再次检查。原回执只走其既有路径；成员迁移或授权关闭，不查询错误节点，不推进/释放未核实的请求，不重发。旧截图已确认送达状态保留，历史证据不改写。
 相关隔离回归 65/65，完整 Team 618 项：616 通过、2 旧跳过、0 失败（初次缺 TEAM_SCREENSHOT_PROVIDER_BRIDGE，使用既有真实隔离测试源配置重跑）。现有本地 M1 ab / Free QA 和 i7 tiw 只读连接在线，i7 旧 Default 离线，未启动、未更新用户浏览器，正式 BR 未改变。本次仅候选拦截与证据合同，普通 Chrome 附件实际发送尚未开放。
+
+## 09:24 共用会话写锁与图片双阶段候选
+单图不能复用文字通道的终态判断。新增明确独立 `ordinary_chrome_image` 类型，仅在受信任的 explicit imageAdapter（授权、上传回执独立校验、原文件读回）配置存在时才能通过独立 reserveImage 使用。当前正式服务未配置它，普通 reserve 拒绝该类型，不创建新图片字段或赋予权限。
+复用原 Provider lease 的全局 Chat ID 唯一活动写锁，绑定 sender/recipient 代次、原始 creation tuple（若有）、准确 manifest 和 payload fingerprint。持久化 reserved → upload_intent → upload_verified → submit_intent；每次阶段必须持有本进程 fresh fence，其他进程/重启后不能继续上传或提交。未提交且仍 reserved 才能取消；一旦 upload intent，未知回执保留锁。准确原件 SHA/平台消息关联且 fileId 与已核实上传文件一致才允许读回收敛。普通 CDP/文字 settle 不可解除图片锁。该合同尚无真实 browser upload/原件读回适配器，仍不注册或启用生产图片能力。
+独立锁/证据 16 项通过；完整 Team 623 项，621 通过、2 既有跳过、0 失败。未调用真实云端、未更改任何正式请求或人员。
