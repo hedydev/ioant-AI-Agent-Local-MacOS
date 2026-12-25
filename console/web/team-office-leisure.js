@@ -80,3 +80,48 @@ export function createOfficeLeisureDirector({random=Math.random,departureSpacing
  }
  return {sample,prune,reset(){rows.clear();leases.clear();cooldown.clear();nextDeparture=0;}};
 }
+
+// The CEO assistant is a scene-only actor. Its leisure animation is cosmetic,
+// never a claim of work or a reservation of an employee seat.
+export function assistantOfficeSpots3D(L){
+ const x=L.meeting.x-2.51,front=L.depth/2;
+ return {home:{id:'home',x,z:front-.92,behavior:'rest'},visits:[
+  {id:'observe',x,z:-front+3.55,behavior:'observe'},
+  {id:'lounge',x,z:front-1.78,behavior:'rest'},
+  {id:'stretch',x,z:front-3.15,behavior:'stretch'},
+  {id:'walk',x,z:0,behavior:'look'}]};
+}
+export function assistantOfficeSpots2D(l){
+ const y=l.height-173,left=l.pad+34,right=l.w-l.pad-34;
+ return {home:{id:'home',x:l.w/2,z:y,behavior:'rest'},visits:[
+  {id:'observe',x:left,z:y-22,behavior:'observe'},
+  {id:'lounge',x:right,z:y+20,behavior:'rest'},
+  {id:'stretch',x:left,z:y+10,behavior:'stretch'},
+  {id:'walk',x:right,z:y-20,behavior:'look'}]};
+}
+export function createAssistantWander({random=Math.random,speed=.85,clearance=.62}={}){
+ let position=null,target=null,lastAt=0,due=0,lastVisit=null,layout='',phase=0,previousState='';
+ const realWork=new Set(['working','waiting','queued','paused']);
+ function sample({state,now,spots,fixed=false,neighbors=[]}){
+  const {home,visits}=spots,key=JSON.stringify([home,visits]),dt=Math.min(.15,Math.max(0,(now-lastAt)/1000));
+  if(!position||key!==layout||now<lastAt||fixed){position={x:home.x,z:home.z};target=home;due=now+1400+random()*2200;layout=key;phase=0;lastVisit=null;}
+  lastAt=now;
+  if(realWork.has(state)){target=home;due=now+1800;}
+  else if(realWork.has(previousState))due=now+800+random()*1600;
+  previousState=state;
+  if(state==='paused')return {...position,heading:0,phase,moving:false,behavior:'rest',atHome:Math.hypot(position.x-home.x,position.z-home.z)<clearance*.12};
+  const gap=()=>Math.hypot(target.x-position.x,target.z-position.z);
+  // A random next destination is chosen after arriving and remaining briefly.
+  if(!fixed&&!realWork.has(state)&&gap()<clearance*.1&&now>=due){const valid=[...visits,home].filter(s=>s.id!==target.id&&s.id!==lastVisit);const options=valid.length?valid:[home];lastVisit=target.id;target=options[Math.min(options.length-1,Math.floor(random()*options.length))];due=Infinity;}
+  const dx=target.x-position.x,dz=target.z-position.z,d=Math.hypot(dx,dz),heading=d>0?Math.atan2(dx,dz):0;
+  let moving=false,blocked=false;
+  if(!fixed&&d>clearance*.04){const travel=Math.min(d,dt*speed),nx=position.x+dx/d*travel,nz=position.z+dz/d*travel;
+   blocked=neighbors.some(n=>Math.hypot(n.x-nx,n.z-nz)<clearance&&Math.hypot(n.x-nx,n.z-nz)<Math.hypot(n.x-position.x,n.z-position.z));
+   if(!blocked){position={x:nx,z:nz};phase+=travel/clearance*5; moving=travel>clearance*.002;}
+  }
+  if(gap()<clearance*.1){if(due===Infinity)due=now+2300+random()*4800;}
+  const behavior=moving?'walking':blocked?'yield':realWork.has(state)?state==='working'?'work':state==='paused'?'rest':'wait':target.behavior;
+  return {...position,heading,phase,moving,behavior,atHome:Math.hypot(position.x-home.x,position.z-home.z)<clearance*.12};
+ }
+ return {sample,reset(){position=null;target=null;layout='';previousState='';lastAt=0;}};
+}

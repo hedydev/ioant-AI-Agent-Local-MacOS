@@ -66,7 +66,7 @@ export function bindCeoWorkbench({request,visible}){
 const RUNNER_TTL=15000,REPORT_TTL=300000;
 const steps={test:'测试',build:'构建',git:'Git',diagnose:'诊断',publish:'发布',receipt:'回执核对',inspect:'检查'};
 const reportLabels={working:'最近报告：工作中',waiting:'最近报告：等待回执',idle:'最近报告：空闲',paused:'最近报告：暂停'};
-export const UNKNOWN_ASSISTANT=Object.freeze({state:'unknown',label:'状态未知',source:'none',taskId:null,step:null,at:null,note:'暂无可信的近期状态'});
+export const UNKNOWN_ASSISTANT=Object.freeze({state:'unknown',label:'状态未知',source:'none',taskId:null,step:null,at:null,note:'暂无可信的近期状态；场景漫游仅为动画'});
 const fresh=(stamp,at,elapsed,ttl)=>Number.isSafeInteger(stamp)&&Number.isSafeInteger(at)&&at>0&&stamp>=at&&Number.isFinite(elapsed)&&elapsed>=0&&stamp-at+elapsed<ttl;
 export function officeAssistantStatus(response,elapsed=0){
  const stamp=response?.observedAt,r=response?.runnerActivity;

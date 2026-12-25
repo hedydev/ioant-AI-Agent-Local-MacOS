@@ -1,3 +1,4 @@
+import {assistantOfficeSpots3D,createAssistantWander} from './team-office-leisure.js';
 import {paintOfficeHealthBoard} from './team-office-health.js';
 // Small original office graphics; no image network requests.
 function poster(T,kind,textures){
@@ -69,29 +70,40 @@ export function assistantMotion(state,now,fixed=false){
  const wave=fixed?0:working?Math.sin(t/185)*.045:waiting?Math.sin(t/600)*.025:idle?Math.max(0,Math.sin(t/1800))**8*.075:0;
  return {scaleX:1-wave*.75,scaleY:1+wave,hop:fixed?0:idle?wave*1.4:working?Math.abs(wave)*.60:0,tone:tones[state]??tones.unknown,animated:!fixed&&(working||waiting||idle)};
 }
-export function officeAssistantHit(l){return {x:l.w/2-46,y:l.height-205,w:92,h:72,assistant:true};}
-export function paintOfficeAssistant(c,l,state,now=0,fixed=false){
- const h=officeAssistantHit(l),x=h.x+h.w/2,y=h.y+27,m=assistantMotion(state,now,fixed);
- c.save();c.globalAlpha=.8;c.fillStyle='#263e3e';c.beginPath();c.ellipse(x,y+16,34,10,0,0,Math.PI*2);c.fill();c.globalAlpha=1;
- c.translate(x,y-m.hop*35);c.scale(m.scaleX,m.scaleY);
+export function officeAssistantHit(l,pose=null){const x=pose?.x??l.w/2,z=pose?.z??l.height-173;return {x:x-32,y:z-30,w:64,h:60,assistant:true};}
+export function paintOfficeAssistant(c,l,state,now=0,fixed=false,pose=null){
+ const h=officeAssistantHit(l,pose),x=h.x+h.w/2,y=h.y+24,m=assistantMotion(state,now,fixed),walking=Boolean(pose?.moving&&!fixed);
+ const phase=pose?.phase??0,stride=walking?Math.sin(phase)*2.7:0,hop=walking?Math.abs(Math.sin(phase))*3:m.hop*16;
+ c.save();c.globalAlpha=.75;c.fillStyle='#263e3e';c.beginPath();c.ellipse(x,y+22,15,4,0,0,Math.PI*2);c.fill();c.globalAlpha=1;
+ c.translate(x,y-hop);c.scale(m.scaleX,m.scaleY);
  const oval=(a,b,rx,ry,color)=>{c.fillStyle=color;c.beginPath();c.ellipse(a,b,rx,ry,0,0,Math.PI*2);c.fill();};
- oval(0,0,25,18,lime);for(const side of [-1,1]){oval(side*15,-12,11,11,lime);oval(side*15,-13,7,8,white);oval(side*15,-13,5,6,'#101714');}
- c.fillStyle=dark;c.beginPath();c.moveTo(0,14);c.lineTo(-15,8);c.lineTo(-15,21);c.closePath();c.moveTo(0,14);c.lineTo(15,8);c.lineTo(15,21);c.closePath();c.fill();oval(0,14,3,3,dark);c.restore();
- c.save();c.font='600 10px system-ui';c.textBaseline='middle';c.textAlign='center';c.fillStyle='#10232e';c.fillRect(x-42,h.y+53,84,15);c.fillStyle='#f7f9f4';c.fillText('小跳蛙 · 助理',x,h.y+60);c.fillStyle=m.tone;c.beginPath();c.arc(x+33,h.y+12,4,0,Math.PI*2);c.fill();c.restore();return h;
+ const raised=pose?.behavior==='stretch'&&!fixed?4:0;
+ // 38px standing height, comparable to office employee sprite; four limbs and smaller head.
+ for(const side of [-1,1]){oval(side*5,16+side*stride,4,6,'#79b842');oval(side*6,21+side*stride,5,2.7,'#8dcc48');oval(side*10,7+side*stride-raised,3,7,'#8acb45');oval(side*11,13+side*stride-raised,3.3,2.7,lime);}
+ oval(0,10,9,10,lime);oval(0,11,6.2,6.6,'#e0f5a0');oval(0,-4,12,9,lime);
+ for(const side of [-1,1]){oval(side*7,-10,5.2,5.4,lime);oval(side*7,-10,3.8,4.2,white);oval(side*7,-10,2.8,3.1,'#101714');}
+ c.fillStyle=dark;c.beginPath();c.moveTo(0,4);c.lineTo(-6,1);c.lineTo(-6,7);c.closePath();c.moveTo(0,4);c.lineTo(6,1);c.lineTo(6,7);c.closePath();c.fill();oval(0,4,1.8,1.8,dark);if(pose?.behavior==='work'){c.fillStyle=dark;c.fillRect(5,8,9,12);c.fillStyle='#8ce8bb';c.fillRect(6,10,7,6);}c.restore();
+ c.save();c.font='600 10px system-ui';c.textBaseline='middle';c.textAlign='center';c.fillStyle='#10232e';c.fillRect(x-32,h.y+46,64,14);c.fillStyle='#f7f9f4';c.fillText('小跳蛙',x,h.y+53);c.fillStyle=m.tone;c.beginPath();c.arc(x+19,h.y+10,3,0,Math.PI*2);c.fill();c.restore();return h;
 }
 export function buildOfficeAssistant(T,scene,L,roleBadge){
- const root=new T.Group();root.position.set(0,.04,L.depth/2-1.02);scene.add(root);
- const body=new T.Group();root.add(body);
- const sphere=new T.SphereGeometry(1,16,12),bowGeo=new T.ConeGeometry(.15,.30,3),standGeo=new T.CylinderGeometry(.53,.57,.08,24),markerGeo=new T.BoxGeometry(1.15,1.20,1.05);
- const materials=[new T.MeshStandardMaterial({color:lime,roughness:.88}),new T.MeshStandardMaterial({color:white,roughness:.84}),new T.MeshStandardMaterial({color:dark,roughness:.65}),new T.MeshStandardMaterial({color:'#34534d',roughness:.9}),new T.MeshBasicMaterial({color:tones.unknown}),new T.MeshBasicMaterial({visible:false})];
- const [green,eyes,black,pad,indicator,invisible]=materials;
+ const spots=assistantOfficeSpots3D(L),director=createAssistantWander(),root=new T.Group(),body=new T.Group();root.position.set(spots.home.x,.04,spots.home.z);scene.add(root);root.add(body);
+ const sphere=new T.SphereGeometry(1,16,12),bowGeo=new T.ConeGeometry(.075,.15,3),shadowGeo=new T.CircleGeometry(.22,20),markerGeo=new T.BoxGeometry(.72,1.03,.56),tabletGeo=new T.BoxGeometry(.13,.15,.025);
+ const materials=[new T.MeshStandardMaterial({color:lime,roughness:.88}),new T.MeshStandardMaterial({color:white,roughness:.84}),new T.MeshStandardMaterial({color:dark,roughness:.65}),new T.MeshStandardMaterial({color:'#ddf6a4',roughness:.92}),new T.MeshStandardMaterial({color:'#83c744',roughness:.90}),new T.MeshBasicMaterial({color:tones.unknown}),new T.MeshBasicMaterial({visible:false}),new T.MeshBasicMaterial({color:'#19352c',opacity:.23,transparent:true,depthWrite:false})];
+ const [green,eyes,black,belly,limb,indicator,invisible,shadowMat]=materials;
  function ball(parent,x,y,z,sx,sy,sz,mat){const q=new T.Mesh(sphere,mat);q.position.set(x,y,z);q.scale.set(sx,sy,sz);parent.add(q);return q;}
- const stand=new T.Mesh(standGeo,pad);stand.position.y=.045;root.add(stand);
- ball(body,0,.38,0,.47,.34,.31,green);
- for(const side of [-1,1]){ball(body,side*.25,.64,.01,.23,.22,.22,green);ball(body,side*.25,.65,.183,.14,.148,.085,eyes);ball(body,side*.25,.65,.253,.105,.108,.056,black);const bow=new T.Mesh(bowGeo,black);bow.position.set(side*.135,.20,.27);bow.rotation.z=side*Math.PI/2;bow.scale.set(.86,1,.50);body.add(bow);}
- ball(body,0,.20,.31,.063,.064,.055,black);
- const light=ball(root,.46,.84,0,.060,.060,.060,indicator);
- const label=roleBadge(root,'小跳蛙 · CEO 助理',0,1.04,0,'#b8eb56');label.scale.set(1.52,.31,1);
- const marker=new T.Mesh(markerGeo,invisible);marker.position.y=.55;marker.userData.officeAssistant=true;root.add(marker);
- return {marker,root,update(state,now,fixed,heading){const m=assistantMotion(state,now,fixed);body.scale.set(m.scaleX,m.scaleY,m.scaleX);body.position.y=.07+m.hop;root.rotation.y=heading;indicator.color.set(m.tone);return m.animated;},dispose(){for(const g of [sphere,bowGeo,standGeo,markerGeo])g.dispose();for(const m of materials)m.dispose();}};
+ const shadow=new T.Mesh(shadowGeo,shadowMat);shadow.rotation.x=-Math.PI/2;shadow.scale.set(1.22,.75,1);shadow.position.set(spots.home.x,.074,spots.home.z);scene.add(shadow);
+ // Standing height about .93 world units, the same as the employee robot recipe.
+ ball(body,0,.42,0,.145,.212,.116,green);ball(body,0,.42,.082,.105,.152,.065,belly);ball(body,0,.70,0,.218,.154,.143,green);
+ const arms=[],legs=[];
+ for(const side of [-1,1]){
+  ball(body,side*.117,.845,.014,.102,.095,.094,green);ball(body,side*.117,.849,.087,.071,.077,.046,eyes);ball(body,side*.117,.849,.126,.051,.056,.027,black);
+  const bow=new T.Mesh(bowGeo,black);bow.position.set(side*.068,.565,.13);bow.rotation.z=side*Math.PI/2;bow.scale.set(.85,1,.50);body.add(bow);
+  const arm=new T.Group();arm.position.set(side*.143,.52,0);body.add(arm);ball(arm,side*.046,-.072,.012,.043,.104,.047,limb);ball(arm,side*.064,-.164,.013,.052,.043,.051,green);arms.push(arm);
+  const leg=new T.Group();leg.position.set(side*.081,.242,0);body.add(leg);ball(leg,side*.014,-.084,0,.064,.102,.063,limb);ball(leg,side*.026,-.18,.034,.078,.042,.092,green);legs.push(leg);
+ }
+ ball(body,0,.565,.154,.036,.036,.031,black);const tablet=new T.Mesh(tabletGeo,black);tablet.position.set(.115,.405,.175);tablet.rotation.z=-.12;tablet.visible=false;body.add(tablet);
+ const light=ball(root,.29,.89,0,.037,.037,.037,indicator);
+ const label=roleBadge(root,'小跳蛙 · CEO 助理',0,1.12,0,'#b8eb56');label.scale.set(1.30,.28,1);
+ const marker=new T.Mesh(markerGeo,invisible);marker.position.y=.54;marker.userData.officeAssistant=true;root.add(marker);
+ return {marker,root,update(state,now,fixed,heading,neighbors=[]){const pose=director.sample({state,now,spots,fixed,neighbors}),m=assistantMotion(state,now,fixed),stride=pose.moving?Math.sin(pose.phase):0,hop=pose.moving?Math.abs(Math.sin(pose.phase))*.055:m.hop*.35;root.position.x=shadow.position.x=pose.x;root.position.z=shadow.position.z=pose.z;root.rotation.y=pose.moving?pose.heading:pose.behavior==='observe'?-Math.PI/2:heading;const rest=pose.behavior==='rest'&&!fixed;body.scale.set(m.scaleX,m.scaleY*(rest?.92:1),m.scaleX);body.position.y=hop;tablet.visible=pose.behavior==='work'&&pose.atHome;for(let i=0;i<2;i++){legs[i].rotation.x=(i?1:-1)*stride*.40;arms[i].rotation.x=pose.moving?(i?-1:1)*stride*.44:pose.behavior==='work'&&!fixed?-.42+Math.sin(now/220+i)*.12:pose.behavior==='stretch'&&!fixed?-.95:rest?-.16:0;}indicator.color.set(m.tone);return {animated:!fixed&&state!=='paused',...pose};},dispose(){for(const g of [sphere,bowGeo,shadowGeo,markerGeo,tabletGeo])g.dispose();for(const m of materials)m.dispose();}};
 }

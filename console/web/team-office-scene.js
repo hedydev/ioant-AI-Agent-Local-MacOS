@@ -149,7 +149,7 @@ export function officeDestinations(l,staff,pairs,{now=0,animateIdle=false,idleDi
  return [...actors.values()];
 }
 
-export function renderOfficeScene(c,l,staff,pairs,{poses=officeDestinations(l,staff,pairs),step=0,theme='dark',rain=null,health=[],now=0,fixed=false,assistant=null}={}){
+export function renderOfficeScene(c,l,staff,pairs,{poses=officeDestinations(l,staff,pairs),step=0,theme='dark',rain=null,health=[],now=0,fixed=false,assistant=null,assistantPose=null}={}){
  const {w,height,pad}=l,hits=[];
  const {desks,meetings,deskY}=cells(l,staff,pairs);
  const actors=new Map(poses.map(p=>[p.member.id,p]));
@@ -187,7 +187,7 @@ export function renderOfficeScene(c,l,staff,pairs,{poses=officeDestinations(l,st
  }
  const bx=w-pad-149;paintOfficeHealthBoard(c,bx,72,148,76,health,now,fixed);
  hits.unshift({x:bx,y:72,w:148,h:76,health:true});
- if(assistant)hits.unshift(paintOfficeAssistant(c,l,assistant.state,now,fixed));
+ if(assistant)hits.unshift(paintOfficeAssistant(c,l,assistant.state,now,fixed,assistantPose));
  return hits;
 }
 

@@ -106,7 +106,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
    canvas.dataset.officeSkyRain=String(model.sky.paintWeather(rain));
    canvas.dataset.officeRainWindows=String(model.walls.rainWindows);
    model.updateHealth(health,now,fixed);
-   model.assistant.root.visible=Boolean(assistant);if(assistant){const animated=model.assistant.update(assistant.state,now,fixed,orbit.read().azimuth);keep ||= animated;const p=model.assistant.marker.getWorldPosition(new T.Vector3()).project(camera);canvas.dataset.officeAssistantState=assistant.state;canvas.dataset.officeAssistantPoint=[(1+p.x)/2,(1-p.y)/2].map(x=>x.toFixed(4)).join(',');}else delete canvas.dataset.officeAssistantPoint;
+   model.assistant.root.visible=Boolean(assistant);if(assistant){const pose=model.assistant.update(assistant.state,now,fixed,orbit.read().azimuth,[...model.actors.values()].map(a=>({x:a.shell.position.x,z:a.shell.position.z})));keep ||= pose.animated;canvas.dataset.officeAssistantBehavior=pose.behavior;canvas.dataset.officeAssistantLocation=[pose.x,pose.z].map(v=>v.toFixed(2)).join(',');const p=model.assistant.marker.getWorldPosition(new T.Vector3()).project(camera);canvas.dataset.officeAssistantState=assistant.state;canvas.dataset.officeAssistantPoint=[(1+p.x)/2,(1-p.y)/2].map(x=>x.toFixed(4)).join(',');}else delete canvas.dataset.officeAssistantPoint;
    if(model.walls.rear.visible){
     const worldPoint=model.healthBoard.getWorldPosition(new T.Vector3()).project(camera);
     canvas.dataset.officeHealthPoint=[(1+worldPoint.x)/2,(1-worldPoint.y)/2].map(x=>x.toFixed(4)).join(',');

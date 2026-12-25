@@ -1,3 +1,4 @@
+import {assistantOfficeSpots2D,createAssistantWander} from './team-office-leisure.js';
 import {bindOfficeWeather} from './team-office-weather-ui.js';
 import {officeState} from './team-office-state.js';
 import {officeDestinations,officeLayout,renderOfficeScene} from './team-office-scene.js';
@@ -18,7 +19,7 @@ export function bindOfficeMode({root,getState,openMember,onStereo,onHealth,getHe
  const canvas=root.querySelector('canvas'),live=root.querySelector('[data-office-summary]'),access=root.querySelector('[data-office-directory]');
  const nav=root.querySelector('[data-office-page]'),prev=nav.querySelector('[data-office-prev]'),next=nav.querySelector('[data-office-next]'),pageText=nav.querySelector('[data-office-position]');
  let enabled=false,state=null,signature='',project='',page=0,hits=[],job=0,animation=0,layoutKey='';
- const motion=createOfficeMotion(),idleDirector=createOfficeIdleDirector();
+ const motion=createOfficeMotion(),idleDirector=createOfficeIdleDirector(),frogWalk=createAssistantWander({speed:28,clearance:22});
  function restoreRaster(){
   try{three?.dispose();}catch{}three=null;fallback=true;canvas.hidden=false;zoom.hidden=true;queue();
  }
@@ -65,13 +66,14 @@ export function bindOfficeMode({root,getState,openMember,onStereo,onHealth,getHe
   const key=JSON.stringify([project,page,l.w]),now=performance.now(),fixed=Boolean(reduced?.matches);
   const poses=motion.sample(officeDestinations(l,staff,pairs,{now,animateIdle:!fixed,idleDirector}),now,{snap:fixed||layoutKey!==key});
   layoutKey=key;
-  hits=renderOfficeScene(c,l,staff,pairs,{poses,step:fixed?0:Math.floor(now/140),theme:document.body.dataset.theme,rain,health:getHealth(),now,fixed,assistant:assistant?.snapshot()});
+  const assistantState=assistant?.snapshot(),assistantPose=assistantState?frogWalk.sample({state:assistantState.state,now,spots:assistantOfficeSpots2D(l),fixed}):null;
+  hits=renderOfficeScene(c,l,staff,pairs,{poses,step:fixed?0:Math.floor(now/140),theme:document.body.dataset.theme,rain,health:getHealth(),now,fixed,assistant:assistantState,assistantPose});
   stage.dataset.officeRenderer='two';notice.hidden=!fallback;if(fallback)notice.textContent='3D 暂不可用，已切换为 2D。';
-  if(assistant){canvas.dataset.officeAssistantState=assistant.snapshot().state;const hit=hits.find(h=>h.assistant);if(hit)canvas.dataset.officeAssistantPoint=[(hit.x+hit.w/2)/l.w,(hit.y+20)/l.height].map(x=>x.toFixed(4)).join(',');}
+  if(assistant){canvas.dataset.officeAssistantState=assistantState.state;canvas.dataset.officeAssistantBehavior=assistantPose.behavior;canvas.dataset.officeAssistantLocation=[assistantPose.x,assistantPose.z].map(v=>v.toFixed(2)).join(',');const hit=hits.find(h=>h.assistant);if(hit)canvas.dataset.officeAssistantPoint=[(hit.x+hit.w/2)/l.w,(hit.y+20)/l.height].map(x=>x.toFixed(4)).join(',');}
   if(weatherAnimating)animation=setTimeout(queue,65);
   else if(!fixed){
    if(poses.some(p=>p.walking))queue();
-   else if(pairs.length||staff.some(m=>m.state==='working')||['working','waiting','queued','idle'].includes(assistant?.snapshot()?.state))animation=setTimeout(queue,140);
+   else if(pairs.length||staff.some(m=>m.state==='working')||assistantState&&assistantState.state!=='paused')animation=setTimeout(queue,140);
    else if(staff.some(m=>m.state==='idle')||getHealth().some(r=>['success','danger'].includes(r.tone)))animation=setTimeout(queue,180);
   }
  }
@@ -95,7 +97,7 @@ export function bindOfficeMode({root,getState,openMember,onStereo,onHealth,getHe
  function normalize(){
   const value=getState();
   if(!value?.projectKey||!value.board){state=null;signature='';return;}
-  if(value.projectKey!==project){project=value.projectKey;page=0;signature='';}
+  if(value.projectKey!==project){project=value.projectKey;page=0;signature='';frogWalk.reset();}
   const data=officeState(value.board,project);
   const receipts=value.board.onboarding??[];
   data.staff=data.staff.map(m=>{
@@ -112,7 +114,7 @@ export function bindOfficeMode({root,getState,openMember,onStereo,onHealth,getHe
   if(enabled)normalize();
   if(!enabled)for(const dialog of dockDialogs)if(dialog.open)dialog.close();
   root.hidden=!enabled;
-  if(enabled){queue();void bringUpThree();}else{clearTimeout(animation);animation=0;layoutKey='';motion.clear();idleDirector.clear();weather?.stop();}
+  if(enabled){queue();void bringUpThree();}else{clearTimeout(animation);animation=0;layoutKey='';motion.clear();idleDirector.clear();frogWalk.reset();weather?.stop();}
  }
  new MutationObserver(queue).observe(document.body,{attributes:true,attributeFilter:['data-theme']});
  prev.addEventListener('click',()=>{if(page>0){page--;controls();queue();}});

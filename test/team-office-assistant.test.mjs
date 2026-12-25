@@ -2,6 +2,8 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {officeAssistantStatus,UNKNOWN_ASSISTANT} from '../console/web/team-ceo-workbench-ui.js';
 import {assistantMotion,officeAssistantHit} from '../console/web/team-office-decor.js';
 import {officeLayout} from '../console/web/team-office-scene.js';
+import {createAssistantWander,assistantOfficeSpots2D,assistantOfficeSpots3D} from '../console/web/team-office-leisure.js';
+import {officePlan} from '../console/web/team-office-voxel-kit.js';
 import {openCeoWorkbench} from '../console/ceo-workbench-store.mjs';
 import {createTeamOperator} from '../console/team-operator.mjs';
 const runner={taskId:'BR-15',step:'test',state:'working',observedAt:100000};
@@ -31,4 +33,19 @@ test('office projection reuses owner-only read action, never exposes task table 
  assert.equal(result.rows,undefined);assert.equal(result.runnerActivity,null);const report=await execute({kind:'local-console'},{action:'ceoWorkbenchList'});assert.equal(report.activity.task_id,'BR-15');assert.equal(report.activity.note,'真实报告');
  await assert.rejects(execute({kind:'employee'},{action:'ceoRunnerStatus'}),/denied/);await assert.rejects(execute({kind:'local-console'},{action:'ceoRunnerStatus',state:'working'}),/invalid/);
  }finally{l.close();}
+});
+
+test('independent assistant has cosmetic wandering, safe aisle and a real-work return',()=>{
+ const L=officePlan(Array.from({length:12},(_,i)=>({id:String(i),state:'idle',onboarded:true})));const spots=assistantOfficeSpots3D(L);
+ for(const p of [spots.home,...spots.visits]){assert.ok(p.x>L.desks.at(-1).x+.6||p.x===L.meeting.x-2.51);assert.ok(p.z>-L.depth/2&&p.z<L.depth/2);assert.equal(p.x,L.meeting.x-2.51);}
+ const a=createAssistantWander({random:()=>0,speed:1.2});let pose=a.sample({state:'unknown',now:0,spots}),moved=false;
+ for(let t=100;t<=7000;t+=100){pose=a.sample({state:'unknown',now:t,spots});moved ||= pose.moving;}assert.ok(moved);assert.ok(Math.hypot(pose.x-spots.home.x,pose.z-spots.home.z)>.3);
+ for(let t=7100;t<=20000;t+=100)pose=a.sample({state:'working',now:t,spots});assert.equal(pose.atHome,true);assert.equal(pose.behavior,'work');
+ const p=a.sample({state:'paused',now:20100,spots});assert.equal(p.moving,false);assert.equal(p.behavior,'rest');
+ const fixed=a.sample({state:'unknown',now:30000,spots,fixed:true});assert.equal(fixed.atHome,true);assert.equal(fixed.moving,false);
+});
+test('2D assistant walks only inside reserved strip; obstacle ahead pauses rather than overlaps',()=>{
+ for(const width of [160,320,390,1240]){const l=officeLayout(width,12,4,{extra:220}),s=assistantOfficeSpots2D(l);for(const p of [s.home,...s.visits]){const h=officeAssistantHit(l,p);assert.ok(h.x>=0&&h.x+h.w<=l.w);assert.ok(h.y+h.h<l.height-84);}}
+ const s={home:{id:'home',x:0,z:0,behavior:'rest'},visits:[{id:'observe',x:0,z:4,behavior:'observe'}]};const a=createAssistantWander({random:()=>0,speed:1,clearance:.62});a.sample({state:'idle',now:0,spots:s});let p;for(let t=100;t<=2200;t+=100)p=a.sample({state:'idle',now:t,spots:s,neighbors:[{x:0,z:.40}]});assert.equal(p.behavior,'yield');assert.equal(p.z,0);
+ p=a.sample({state:'idle',now:2300,spots:s,neighbors:[]});assert.equal(p.moving,true);assert.ok(p.z>0);
 });
