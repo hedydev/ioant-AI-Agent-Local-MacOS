@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {officeAssistantStatus,UNKNOWN_ASSISTANT} from '../console/web/team-office-assistant.js';
-import {assistantMotion,officeAssistantHit} from '../console/web/team-office-assistant-avatar.js';
+import {officeAssistantStatus,UNKNOWN_ASSISTANT} from '../console/web/team-ceo-workbench-ui.js';
+import {assistantMotion,officeAssistantHit} from '../console/web/team-office-decor.js';
 import {officeLayout} from '../console/web/team-office-scene.js';
 import {openCeoWorkbench} from '../console/ceo-workbench-store.mjs';
 import {createTeamOperator} from '../console/team-operator.mjs';
@@ -28,7 +28,7 @@ test('reduced motion and unknown status are static; separate floor hit stays ins
 test('office projection reuses owner-only read action, never exposes task table or changes authority',async()=>{
  const l=openCeoWorkbench(':memory:');try{l.add({id:'BR-15',project:'BR',title:'frog',status:'进行中',priority:'P1',evidence:''});l.reportActivity({state:'working',taskId:'BR-15',note:'真实报告'});
  const execute=createTeamOperator({service:{},authorize:async()=>false,ceoWorkbench:l});const result=await execute({kind:'local-console'},{action:'ceoRunnerStatus'});
- assert.equal(result.reportedActivity.task_id,'BR-15');assert.equal(result.rows,undefined);assert.equal(result.runnerActivity,null);assert.equal(result.reportedActivity.note,'真实报告');
+ assert.equal(result.rows,undefined);assert.equal(result.runnerActivity,null);const report=await execute({kind:'local-console'},{action:'ceoWorkbenchList'});assert.equal(report.activity.task_id,'BR-15');assert.equal(report.activity.note,'真实报告');
  await assert.rejects(execute({kind:'employee'},{action:'ceoRunnerStatus'}),/denied/);await assert.rejects(execute({kind:'local-console'},{action:'ceoRunnerStatus',state:'working'}),/invalid/);
  }finally{l.close();}
 });

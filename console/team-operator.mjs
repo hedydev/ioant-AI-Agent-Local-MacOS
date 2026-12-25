@@ -84,7 +84,7 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
    if(principal?.kind!=='local-console'||!ceoWorkbench)throw Error('operator_access_denied');
    const keys={ceoRunnerStatus:['action'],ceoWorkbenchList:['action'],ceoWorkbenchAdd:['action','row'],ceoWorkbenchUpdate:['action','id','expectedRevision','patch'],ceoWorkbenchHistory:['action','id']}[action];
    if(Object.keys(request).length!==keys.length||!keys.every(k=>Object.hasOwn(request,k)))throw Error('invalid_operator_action');
-   if(action==='ceoRunnerStatus')return {runnerActivity:ceoWorkbench.runner.observation(),reportedActivity:ceoWorkbench.reportedActivity(),observedAt:Date.now()};
+   if(action==='ceoRunnerStatus')return {runnerActivity:ceoWorkbench.runner.observation(),observedAt:Date.now()};
    if(action==='ceoWorkbenchList')return ceoWorkbench.list();
    if(action==='ceoWorkbenchAdd')return ceoWorkbench.add(request.row);
    if(action==='ceoWorkbenchHistory')return ceoWorkbench.history(request.id);

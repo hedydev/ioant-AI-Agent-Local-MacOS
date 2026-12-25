@@ -1,5 +1,4 @@
-import {buildOfficeAssistant} from './team-office-assistant-avatar.js';
-import {decorateOfficeRoom,createOfficeMoodMaps} from './team-office-decor.js';
+import {decorateOfficeRoom,createOfficeMoodMaps,buildOfficeAssistant} from './team-office-decor.js';
 import {buildOfficeCat} from './team-office-cat.js';
 import {officeRoleLabel} from './team-office-life.js';
 import {developerDesk,terminalMonitor,simpleKeyboard,spaceRobot,officeRoleColor,officePlan} from './team-office-voxel-kit.js';

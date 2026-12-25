@@ -1,5 +1,4 @@
-import {bindOfficeAssistant} from './team-office-assistant.js';
-import {bindCeoWorkbench} from './team-ceo-workbench-ui.js';
+import {bindCeoWorkbench,bindOfficeAssistant} from './team-ceo-workbench-ui.js';
 import {renderSuccession} from './team-succession.js';
 import {bindSecretaryInbox} from './team-secretary-ui.js';
 import {bindOfficeStereo} from './team-office-stereo-ui.js';
