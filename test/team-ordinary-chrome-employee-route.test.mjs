@@ -3,3 +3,14 @@ function fixture(t){const leases=openProviderNodeLeases(':memory:');t.after(()=>
 test('ordinary route settles real document evidence, duplicate request only inspects',async t=>{const f=fixture(t);assert.equal((await f.route.submit(f.s,{requestId:f.id,text:'hello'})).state,'complete');assert.equal(f.leases.inspect(f.id).state,'settled');assert.equal(f.leases.inspect(f.id).transport,'ordinary_chrome');assert.equal((await f.route.submit(f.s,{requestId:f.id,text:'hello'})).state,'complete');await assert.rejects(()=>f.route.submit(f.s,{requestId:f.id,text:'changed'}),/scope_conflict/);assert.equal(f.calls(),1);assert.equal(f.reads(),1);});
 test('uncertain and observed-only replies keep shared CDP/Chrome conversation locked',async t=>{const f=fixture(t);f.setVerified(false);assert.equal((await f.route.submit(f.s,{requestId:f.id,text:'hello'})).state,'uncertain');assert.equal(f.leases.inspect(f.id).state,'needs_reconciliation');assert.equal(f.leases.reserve({requestId:randomUUID(),scope:f.pin(),transport:'cdp'}).state,'conversation_occupied');f.setVerified(true);assert.equal((await f.route.inspect(f.s,f.id)).state,'complete');assert.equal(f.leases.inspect(f.id).state,'settled');});
 test('verified no-submission releases fence; foreign account rejected without dispatch',async t=>{const f=fixture(t);f.setState('not_submitted');assert.equal((await f.route.submit(f.s,{requestId:f.id,text:'hello'})).state,'not_submitted');assert.equal(f.leases.inspect(f.id).state,'not_submitted');await assert.rejects(()=>f.route.submit({...f.s,accountId:randomUUID()},{requestId:randomUUID(),text:'hello'}),/scope_unverified/);assert.equal(f.calls(),1);});
+
+test('text-only route rejects every extra attachment/manifest before reservation or idempotent read',async t=>{
+ const f=fixture(t);
+ for(const extra of [{attachments:[{name:'a.png'}]},{attachmentManifest:[]},{attachments:[]},{attachmentReceipt:{verified:true}},{dataBase64:'AAAA'},{mode:'default'}]){
+  await assert.rejects(()=>f.route.submit(f.s,{requestId:f.id,text:'hello',...extra}),/payload_not_supported/);
+ }
+ assert.equal(f.leases.inspect(f.id),null);assert.equal(f.calls(),0);assert.equal(f.reads(),0);
+ assert.equal((await f.route.submit(f.s,{requestId:f.id,text:'hello'})).state,'complete');
+ await assert.rejects(()=>f.route.submit(f.s,{requestId:f.id,text:'hello',attachments:[{name:'a.png'}]}),/payload_not_supported/);
+ assert.equal(f.calls(),1);assert.equal(f.reads(),0);
+});

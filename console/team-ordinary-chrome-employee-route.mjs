@@ -27,7 +27,10 @@ export function createOrdinaryChromeEmployeeRoute({resolvePin,clientFor,registry
  }
  return Object.freeze({
   available(s){return !!bound(s);},
-  async submit(s,{requestId,text}){
+  async submit(s,payload){
+   // This lane is text-only. Never silently strip file data, a manifest, or a future capability flag.
+   if(!payload||typeof payload!=='object'||Array.isArray(payload)||Object.keys(payload).sort().join(',')!=='requestId,text')throw Error('ordinary_employee_payload_not_supported');
+   const {requestId,text}=payload;
    if(!uuid(requestId)||typeof text!=='string'||!text.trim()||Buffer.byteLength(text.trim())>40000)throw Error('ordinary_employee_message_invalid');
    const pin=bound(s);if(!pin)throw Error('ordinary_employee_scope_unverified');
    // Existing request is always inspection, independent of current connection.
