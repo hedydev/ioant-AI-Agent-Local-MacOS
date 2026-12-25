@@ -63,7 +63,7 @@ export function createOfficeMoodMaps(T,textures){
 }
 
 // Procedural office frog inspired by the owner's lime avatar; no exported private avatar asset.
-const lime='#b8eb56',dark='#17221c',white='#fffbea',blush='#f8b098';
+const lime='#a6d95f',dark='#242a34',white='#dbffb6',shellGreen='#82b75c',trimGreen='#4b6954';
 const tones={working:'#83e5ba',waiting:'#f0bf69',queued:'#f0bf69',idle:'#a5c8a0',paused:'#a6afbe',reported:'#a6afbe',unknown:'#8795a5',step_succeeded:'#83e5ba',step_failed:'#ef9697'};
 export function assistantMotion(state,now,fixed=false){
  const t=Math.max(0,Number(now)||0),working=state==='working',waiting=state==='waiting'||state==='queued',idle=state==='idle';
@@ -72,44 +72,57 @@ export function assistantMotion(state,now,fixed=false){
 }
 export function officeAssistantHit(l,pose=null){const x=pose?.x??l.w/2,z=pose?.z??l.height-173;return {x:x-32,y:z-30,w:64,h:60,assistant:true};}
 export function paintOfficeAssistant(c,l,state,now=0,fixed=false,pose=null){
- const h=officeAssistantHit(l,pose),x=h.x+h.w/2,y=h.y+24,m=assistantMotion(state,now,fixed),walking=Boolean(pose?.moving&&!fixed);
- const phase=pose?.phase??0,stride=walking?Math.sin(phase)*2.7:0,hop=walking?Math.abs(Math.sin(phase))*3:m.hop*16;
- c.save();c.globalAlpha=.75;c.fillStyle='#263e3e';c.beginPath();c.ellipse(x,y+22,15,4,0,0,Math.PI*2);c.fill();c.globalAlpha=1;
- c.translate(x,y-hop);c.scale(m.scaleX,m.scaleY);
- const oval=(a,b,rx,ry,color)=>{c.fillStyle=color;c.beginPath();c.ellipse(a,b,rx,ry,0,0,Math.PI*2);c.fill();};
- const raised=pose?.behavior==='stretch'&&!fixed?4:0;
- // Chibi silhouette: compact pear-shaped body, soft rounded limbs, and expressive face.
- for(const side of [-1,1]){oval(side*6,18+side*stride*.7,5,4,'#85c546');oval(side*6,21+side*stride*.7,5.3,2.6,lime);oval(side*12,9+side*stride*.6-raised,4.2,5.5,'#9cd94b');}
- oval(0,10,10.8,11,lime);oval(0,11,7.5,7.4,'#e4f7ab');oval(0,-3,12.2,9.6,lime);
- for(const side of [-1,1]){oval(side*7.1,-10.2,5.6,5.7,lime);oval(side*7.1,-10.2,4,4.3,white);oval(side*7.1,-9.6,2.8,3.25,dark);oval(side*7.1-.9,-11.1,1.05,1.05,'#fff');oval(side*8.5,-1,2.5,1.1,blush);}
- c.strokeStyle=dark;c.lineWidth=1.35;c.lineCap='round';c.beginPath();c.moveTo(-2.8,-.2);c.quadraticCurveTo(0,2.8,2.8,-.2);c.stroke();
- c.fillStyle=dark;c.beginPath();c.moveTo(0,5.1);c.lineTo(-4.5,2.9);c.lineTo(-4.5,7.2);c.closePath();c.moveTo(0,5.1);c.lineTo(4.5,2.9);c.lineTo(4.5,7.2);c.closePath();c.fill();oval(0,5.1,1.45,1.45,dark);if(pose?.behavior==='work'){c.fillStyle=dark;c.fillRect(6,8,8,10);c.fillStyle='#8ce8bb';c.fillRect(7,9,6,6);}c.restore();
+ const h=officeAssistantHit(l,pose),x=h.x+h.w/2,y=h.y+22,m=assistantMotion(state,now,fixed),walking=Boolean(pose?.moving&&!fixed);
+ const stride=walking?(Math.sin(pose.phase)>0?2:-2):0,hop=walking?Math.abs(Math.sin(pose.phase))*2:m.hop*11;
+ c.save();c.fillStyle='#263e3e';c.fillRect(x-12,y+24,24,4);c.translate(Math.round(x),Math.round(y-hop));
+ // Match the native 2D employee's pixel geometry and silhouette; frog motif is the armor, not animal anatomy.
+ const rect=(a,b,w,h,color)=>{c.fillStyle=color;c.fillRect(Math.round(a),Math.round(b),w,h);};
+ const lift=pose?.behavior==='stretch'&&!fixed?4:0;
+ for(const side of [-1,1]){rect(side<0?-8:-1,16+side*stride,8,7,dark);rect(side<0?-9:3,22+side*stride,6,4,trimGreen);rect(side<0?-12:8,9+side*stride-lift,4,10,'#a5b7c8');rect(side<0?-12:8,16+side*stride-lift,4,3,lime);}
+ rect(-8,8,16,12,dark);rect(-6,9,12,9,lime);rect(-4,10,8,5,'#d5edb6');
+ rect(-11,-10,22,19,dark);rect(-10,-11,20,17,shellGreen);rect(-9,-11,18,2,'#c4e69b');
+ for(const side of [-1,1]){rect(side<0?-10:4,-15,6,5,trimGreen);rect(side<0?-9:5,-16,4,5,lime);}
+ rect(-9,-7,18,12,dark);rect(-7,-6,14,1,'#435548');rect(-5,-4,3,3,white);rect(2,-4,3,3,white);
+ rect(-3,0,1,1,lime);rect(-2,1,4,1,lime);rect(2,0,1,1,lime);
+ if(pose?.behavior==='work'){rect(6,10,8,10,dark);rect(7,11,6,6,'#8ce8bb');}
+ c.restore();
  c.save();c.font='600 10px system-ui';c.textBaseline='middle';c.textAlign='center';c.fillStyle='#10232e';c.fillRect(x-32,h.y+46,64,14);c.fillStyle='#f7f9f4';c.fillText('小跳蛙',x,h.y+53);c.fillStyle=m.tone;c.beginPath();c.arc(x+19,h.y+10,3,0,Math.PI*2);c.fill();c.restore();return h;
 }
 export function buildOfficeAssistant(T,scene,L,roleBadge){
  const spots=assistantOfficeSpots3D(L),director=createAssistantWander(),root=new T.Group(),body=new T.Group();root.position.set(spots.home.x,.04,spots.home.z);scene.add(root);root.add(body);
- const sphere=new T.SphereGeometry(1,16,12),bowGeo=new T.ConeGeometry(.075,.15,3),shadowGeo=new T.CircleGeometry(.24,20),markerGeo=new T.BoxGeometry(.72,1.03,.56),tabletGeo=new T.BoxGeometry(.13,.15,.025);
- const materials=[new T.MeshStandardMaterial({color:lime,roughness:.88}),new T.MeshStandardMaterial({color:white,roughness:.84}),new T.MeshStandardMaterial({color:dark,roughness:.65}),new T.MeshStandardMaterial({color:'#ddf6a4',roughness:.92}),new T.MeshStandardMaterial({color:'#83c744',roughness:.90}),new T.MeshBasicMaterial({color:tones.unknown}),new T.MeshBasicMaterial({visible:false}),new T.MeshBasicMaterial({color:'#19352c',opacity:.23,transparent:true,depthWrite:false}),new T.MeshStandardMaterial({color:blush,roughness:.9}),new T.MeshBasicMaterial({color:'#fffbea'})];
- const [green,eyes,black,belly,limb,indicator,invisible,shadowMat,cheek,glint]=materials;
- function ball(parent,x,y,z,sx,sy,sz,mat){const q=new T.Mesh(sphere,mat);q.position.set(x,y,z);q.scale.set(sx,sy,sz);parent.add(q);return q;}
+ // Same voxel proportions, panel materials and stance as spaceRobot (scale 4).
+ // A frog-themed green shell with two compact brow pods and a dark LED visor.
+ const cube=new T.BoxGeometry(1,1,1),shadowGeo=new T.CircleGeometry(.22,20),markerGeo=new T.BoxGeometry(.72,1.03,.56),tabletGeo=new T.BoxGeometry(.13,.15,.025);
+ const mat=(color,roughness=.88)=>new T.MeshStandardMaterial({color,roughness});
+ const materials=[mat(lime),mat(shellGreen),mat(dark),mat(trimGreen),mat('#a5b7c8'),mat('#d5edb6'),new T.MeshBasicMaterial({color:white}),new T.MeshBasicMaterial({color:lime}),new T.MeshBasicMaterial({color:tones.unknown}),new T.MeshBasicMaterial({visible:false}),new T.MeshBasicMaterial({color:'#19352c',opacity:.23,transparent:true,depthWrite:false})];
+ const [accent,armor,black,trim,metal,panel,eyes,led,indicator,invisible,shadowMat]=materials;
+ function block(parent,w,h,d,x,y,z,material){const q=new T.Mesh(cube,material);q.position.set(x,y,z);q.scale.set(w,h,d);parent.add(q);return q;}
  const shadow=new T.Mesh(shadowGeo,shadowMat);shadow.rotation.x=-Math.PI/2;shadow.scale.set(1.22,.75,1);shadow.position.set(spots.home.x,.074,spots.home.z);scene.add(shadow);
- // Employee-scale Q mascot: round pear body, short feet and tiny flipper arms.
- // Eye bumps are part of the silhouette; head and torso have nearly equal mass.
- ball(body,0,.365,0,.196,.239,.148,green);ball(body,0,.362,.103,.137,.157,.069,belly);ball(body,0,.659,0,.225,.175,.162,green);
+ block(body,.38,.26,.26,0,.32,0,accent);
+ block(body,.31,.15,.015,0,.34,.137,panel);
+ block(body,.40,.045,.26,0,.192,0,black);
+ block(body,.44,.34,.36,0,.63,0,armor);
+ block(body,.46,.04,.36,0,.79,0,accent);
+ block(body,.48,.245,.038,0,.645,.183,black);
+ block(body,.40,.026,.008,0,.747,.205,trim);
  const arms=[],legs=[];
  for(const side of [-1,1]){
-  ball(body,side*.116,.814,.018,.103,.109,.106,green);ball(body,side*.116,.815,.091,.074,.079,.046,eyes);ball(body,side*.116,.807,.128,.051,.060,.031,black);
-  ball(body,side*.116-.015,.830,.155,.017,.018,.009,glint);
-  ball(body,side*.145,.651,.124,.045,.024,.016,cheek);
-  const bow=new T.Mesh(bowGeo,black);bow.position.set(side*.048,.524,.148);bow.rotation.z=side*Math.PI/2;bow.scale.set(.57,.73,.42);body.add(bow);
-  const arm=new T.Group();arm.position.set(side*.164,.451,0);body.add(arm);ball(arm,side*.042,-.068,.024,.052,.090,.057,limb);ball(arm,side*.054,-.125,.04,.061,.047,.059,green);arms.push(arm);
-  const leg=new T.Group();leg.position.set(side*.099,.158,0);body.add(leg);ball(leg,side*.013,-.029,.008,.074,.072,.076,limb);ball(leg,side*.022,-.079,.054,.087,.044,.106,green);legs.push(leg);
+  block(body,.111,.108,.115,side*.145,.855,.007,trim);
+  block(body,.092,.064,.119,side*.145,.889,.007,accent);
+  block(body,.099,.077,.015,side*.112,.674,.211,eyes);
+  block(body,.028,.026,.012,side*.19,.576,.208,led);
+  const arm=new T.Group();arm.position.set(side*.245,.391,0);body.add(arm);
+  block(arm,.095,.20,.14,0,-.075,0,metal);block(arm,.104,.075,.15,0,-.176,0,accent);arms.push(arm);
+  const leg=new T.Group();leg.position.set(side*.103,.19,0);body.add(leg);
+  block(leg,.085,.15,.14,0,-.058,0,trim);block(leg,.125,.065,.17,0,-.14,.027,armor);legs.push(leg);
  }
- const mouthGeo=new T.TubeGeometry(new T.QuadraticBezierCurve3(new T.Vector3(-.045,.644,.159),new T.Vector3(0,.614,.174),new T.Vector3(.045,.644,.159)),12,.009,5,false);
- const mouth=new T.Mesh(mouthGeo,black);body.add(mouth);
- ball(body,0,.524,.167,.027,.026,.025,black);const tablet=new T.Mesh(tabletGeo,black);tablet.position.set(.13,.36,.204);tablet.rotation.z=-.12;tablet.visible=false;body.add(tablet);
- const light=ball(root,.29,.89,0,.037,.037,.037,indicator);
+ // Three tiny LED pixels form a friendly expression within the visor.
+ block(body,.035,.016,.012,0,.594,.211,led);
+ for(const side of [-1,1])block(body,.012,.024,.012,side*.024,.608,.211,led);
+ const tablet=new T.Mesh(tabletGeo,black);tablet.position.set(.19,.33,.19);tablet.rotation.z=-.12;tablet.visible=false;body.add(tablet);
+ block(tablet,.10,.105,.004,0,0,.014,accent);
+ const light=block(root,.06,.06,.06,.29,.89,0,indicator);
  const label=roleBadge(root,'小跳蛙 · CEO 助理',0,1.12,0,'#b8eb56');label.scale.set(1.30,.28,1);
  const marker=new T.Mesh(markerGeo,invisible);marker.position.y=.54;marker.userData.officeAssistant=true;root.add(marker);
- return {marker,root,update(state,now,fixed,heading,neighbors=[]){const pose=director.sample({state,now,spots,fixed,neighbors}),m=assistantMotion(state,now,fixed),stride=pose.moving?Math.sin(pose.phase):0,hop=pose.moving?Math.abs(Math.sin(pose.phase))*.055:m.hop*.35;root.position.x=shadow.position.x=pose.x;root.position.z=shadow.position.z=pose.z;root.rotation.y=pose.moving?pose.heading:pose.behavior==='observe'?-Math.PI/2:heading;const rest=pose.behavior==='rest'&&!fixed;body.scale.set(m.scaleX,m.scaleY*(rest?.92:1),m.scaleX);body.position.y=hop;tablet.visible=pose.behavior==='work'&&pose.atHome;for(let i=0;i<2;i++){legs[i].rotation.x=(i?1:-1)*stride*.40;arms[i].rotation.x=pose.moving?(i?-1:1)*stride*.44:pose.behavior==='work'&&!fixed?-.42+Math.sin(now/220+i)*.12:pose.behavior==='stretch'&&!fixed?-.95:rest?-.16:0;}indicator.color.set(m.tone);return {animated:!fixed&&state!=='paused',...pose};},dispose(){for(const g of [sphere,bowGeo,shadowGeo,markerGeo,tabletGeo,mouthGeo])g.dispose();for(const m of materials)m.dispose();}};
+ return {marker,root,update(state,now,fixed,heading,neighbors=[]){const pose=director.sample({state,now,spots,fixed,neighbors}),m=assistantMotion(state,now,fixed),stride=pose.moving?Math.sin(pose.phase):0,hop=pose.moving?Math.abs(Math.sin(pose.phase))*.055:m.hop*.35;root.position.x=shadow.position.x=pose.x;root.position.z=shadow.position.z=pose.z;root.rotation.y=pose.moving?pose.heading:pose.behavior==='observe'?-Math.PI/2:heading;const rest=pose.behavior==='rest'&&!fixed;body.scale.set(1+(m.scaleX-1)*.35,1+(m.scaleY-1)*.35-(rest?.025:0),1+(m.scaleX-1)*.35);body.position.y=hop;tablet.visible=pose.behavior==='work'&&pose.atHome;for(let i=0;i<2;i++){legs[i].rotation.x=(i?1:-1)*stride*.40;arms[i].rotation.x=pose.moving?(i?-1:1)*stride*.44:pose.behavior==='work'&&!fixed?-.42+Math.sin(now/220+i)*.12:pose.behavior==='stretch'&&!fixed?-.95:rest?-.16:0;}indicator.color.set(m.tone);return {animated:!fixed&&state!=='paused',...pose};},dispose(){for(const g of [cube,shadowGeo,markerGeo,tabletGeo])g.dispose();for(const m of materials)m.dispose();}};
 }
