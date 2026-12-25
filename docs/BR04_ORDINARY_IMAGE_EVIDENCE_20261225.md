@@ -21,3 +21,7 @@
 单图不能复用文字通道的终态判断。新增明确独立 `ordinary_chrome_image` 类型，仅在受信任的 explicit imageAdapter（授权、上传回执独立校验、原文件读回）配置存在时才能通过独立 reserveImage 使用。当前正式服务未配置它，普通 reserve 拒绝该类型，不创建新图片字段或赋予权限。
 复用原 Provider lease 的全局 Chat ID 唯一活动写锁，绑定 sender/recipient 代次、原始 creation tuple（若有）、准确 manifest 和 payload fingerprint。持久化 reserved → upload_intent → upload_verified → submit_intent；每次阶段必须持有本进程 fresh fence，其他进程/重启后不能继续上传或提交。未提交且仍 reserved 才能取消；一旦 upload intent，未知回执保留锁。准确原件 SHA/平台消息关联且 fileId 与已核实上传文件一致才允许读回收敛。普通 CDP/文字 settle 不可解除图片锁。该合同尚无真实 browser upload/原件读回适配器，仍不注册或启用生产图片能力。
 独立锁/证据 16 项通过；完整 Team 623 项，621 通过、2 既有跳过、0 失败。未调用真实云端、未更改任何正式请求或人员。
+
+## 09:26 隔离图片编排验收
+新增内部候选 `createOrdinaryImageTransferRoute`，仅受信任配置提供精确成员/权限、已核实 Git artifact、短期准备票据、图片适配器、共用租约和独立读回。按原件 manifest → 附件前置准备（不等同上传）→ 共享锁 → upload intent → 真实上传回执合同 → submit intent → 独立原件读回的顺序执行；授权、绑定、artifact/票据变化停止，未知请求只读原回执，重复 send 不查询或触发新上传/提交。未提交仅在取消无上传意图的 reserved 后显示，已提交等待回复保留占用，最终 exact bytes & fileId 与 turn 一致才收敛。不对外注册任何工具/接口或授权生产适配器。
+合成图片通过真实本地 SQLite 共用锁和原件 SHA 证据 reader，成功仅一次 upload/submit；测试错准备票据/错 manifest/节点迁移/丢上传回执/丢提交回执/正常等待/同请求变更均不错误执行。22 项专项、629 项 Team（627 通过、2 既有跳过、0 失败）。全部是隔离合成传输，不声称真实普通 Chrome 文件已送达，待公开支持的实际原件读回验证。

@@ -132,6 +132,7 @@ export function openProviderNodeLeases(file,{now=Date.now,ordinaryImageAdapter=n
      liveImageFences.delete(id);
      return safeView(byId.get(id));
     }
+    if(imageAllowed(s)&&current.image_phase==='submit_intent'&&verified?.state==='pending'&&verified.canRetry===false)return safeView(current);
     // An upload intent, even without a known submit, retains the global
     // writer fence. No automatic replay, cancellation or text-only settlement.
     if(current.state==='started'){const r=transition(id,fence,['started'],'needs_reconciliation');liveImageFences.delete(id);return r;}
