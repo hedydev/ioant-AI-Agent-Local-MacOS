@@ -161,3 +161,34 @@ test('old screenshot failures outside fast poll window remain scoped to original
  allowed=true;assert.deepEqual(await trans.reconcileIncident(p,{memberId:'dev',generation:6,messageId}),{id:messageId,memberId:'dev',generation:6,state:'read_reported'});
  assert.equal(reads,1);assert.equal(posts,1);assert.deepEqual(trans.recoveryCandidates(p),[]);
 });
+
+test('legacy screenshot route blocks ordinary or other selected destination before resolving artifact',async t=>{
+ const f=setup(t);let resolved=0,posted=0,read=0;
+ const trans=openTeamScreenshotTransfers(f,{stores,authorize:async()=>true,allowTransport:()=>false,
+  resolveArtifact:async()=>{resolved++;return artifact;},post:async()=>{posted++;},readback:async()=>{read++;return {state:'delivered'};}});
+ t.after(()=>trans.close());
+ await assert.rejects(trans.submit(actor,{messageId,artifactId}),/route_unavailable/);
+ assert.equal(resolved,0);assert.equal(posted,0);assert.equal(read,0);assert.equal(trans.list(p,[messageId]).length,0);
+});
+test('route changes after artifact resolution block reservation; no legacy upload attempt',async t=>{
+ const f=setup(t);let allowed=true,posted=0;
+ const trans=openTeamScreenshotTransfers(f,{stores,authorize:async()=>true,allowTransport:()=>allowed,
+  resolveArtifact:async()=>{allowed=false;return artifact;},post:async()=>{posted++;},readback:async()=>({state:'delivered'})});
+ t.after(()=>trans.close());
+ await assert.rejects(trans.submit(actor,{messageId,artifactId}),/route_unavailable/);
+ assert.equal(posted,0);assert.equal(trans.list(p,[messageId]).length,0);
+});
+test('route migration during permit revalidation or readback never replays or settles previous receipt',async t=>{
+ const f=setup(t);let allowed=true,posted=0,read=0,writePermitted=null;
+ const trans=openTeamScreenshotTransfers(f,{stores,authorize:async()=>true,allowTransport:()=>allowed,
+  resolveArtifact:async()=>({...artifact,revalidate:async()=>true}),
+  post:async({revalidate})=>{posted++;allowed=false;writePermitted=await revalidate();throw Error('no longer eligible');},
+  readback:async()=>{read++;allowed=false;return {state:'delivered'};}});
+ t.after(()=>trans.close());
+ const first=await trans.submit(actor,{messageId,artifactId});
+ assert.equal(first.state,'uncertain');assert.equal(writePermitted,false);assert.equal(posted,1);
+ assert.equal((await trans.submit(actor,{messageId,artifactId})).state,'uncertain');assert.equal(posted,1);
+ assert.equal((await trans.reconcile(p,messageId)).state,'uncertain');assert.equal(read,0);
+ allowed=true;assert.equal((await trans.reconcile(p,messageId)).state,'uncertain');assert.equal(read,1);
+ assert.equal((await trans.readIncidentReceipt(p,{memberId:'dev',generation:6,messageId})),null);
+});

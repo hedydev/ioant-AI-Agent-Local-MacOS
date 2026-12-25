@@ -576,7 +576,17 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const screenshotReview=reviewConfig?open(openScreenshotApproval,'employee-screenshot-reviews',{authorizeOwner:reviewConfig.authorizeOwner,resolveCandidate:reviewConfig.resolveCandidate,allowProject:async p=>{const policy=await adapters.policy(p);return policy?.authorized===true&&policy.allowEmployeeScreenshotReview===true;}}):null;
   const ownerApprovedScreenshot=screenshotReview?createOwnerApprovedScreenshotResolver({...reviewConfig.git,reviews:screenshotReview}):null;
   const qaScreenshotTool={name:'openclaw_team_qa_screenshot',description:'Forward a committed QA screenshot to a same-project developer or lead under the project policy.',inputSchema:{type:'object',additionalProperties:false,required:['messageId','taskId','taskRevision','fileName'],properties:{messageId:{type:'string'},taskId:{type:'string'},taskRevision:{type:'integer',minimum:1},fileName:{type:'string'}}}};
-  const screenshotTransfers=adapters.employeeScreenshotTransport?open(openTeamScreenshotTransfers,'employee-screenshot-transfers',{stores,authorize:screenshotAuthorized,...createEmployeeScreenshotTransport({...adapters.employeeScreenshotTransport,...(screenshotReview?{resolveArtifact:async x=>await reviewConfig.resolveQaAuthorized?.(x)??await ownerApprovedScreenshot(x)}:{}),stores})}):null;
+  // The legacy scoped screenshot client owns only the default route.
+  // An ordinary or separately selected participant needs a distinct, proven
+  // attachment capability. Never use the default client as a fallback.
+  const screenshotLegacyRoute=scope=>{
+   const a=chatRegistryScope(scope.teamProjectId,scope.senderMemberId,scope.senderGeneration);
+   const b=chatRegistryScope(scope.teamProjectId,scope.recipientMemberId,scope.recipientGeneration);
+   const isLegacy=s=>!!s&&s.route==='default'&&!ordinaryAssigned(s)&&!explicitlySelected(s)&&!fixtureSelected(s);
+   return isLegacy(a)&&isLegacy(b)&&a.accountId===scope.accountId&&b.accountId===scope.accountId&&
+    a.projectId===scope.providerProjectId&&b.projectId===scope.providerProjectId&&b.conversationId===scope.recipientChatId;
+  };
+  const screenshotTransfers=adapters.employeeScreenshotTransport?open(openTeamScreenshotTransfers,'employee-screenshot-transfers',{stores,authorize:screenshotAuthorized,allowTransport:screenshotLegacyRoute,...createEmployeeScreenshotTransport({...adapters.employeeScreenshotTransport,...(screenshotReview?{resolveArtifact:async x=>await reviewConfig.resolveQaAuthorized?.(x)??await ownerApprovedScreenshot(x)}:{}),stores})}):null;
   if(messageEnabled&&adapters.planReviewTransport&&draftOps)leadRoundWake=createLeadRoundWake({tasks,dispatches,members,mailbox,
    execution,operations:draftOps,continuations,transport:adapters.planReviewTransport,stores,
    getPolicy:p=>adapters.policy(p),isReady:(p,m)=>!ordinaryAssigned({projectKey:p,memberId:m.id,generation:m.generation})&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),

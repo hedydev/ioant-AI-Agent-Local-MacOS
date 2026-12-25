@@ -25,8 +25,8 @@ function pinMessage(stores,projectKey,messageId,actor){
  return {m,sender,recipient,accountId:src.account_id,providerProjectId:binding.provider_project_id};
 }
 
-export function openTeamScreenshotTransfers(file,{stores,authorize,resolveArtifact,post,readback,clock=Date.now}){
- if(!stores||[authorize,resolveArtifact,post,readback].some(f=>typeof f!=='function'))throw Error('screenshot_transfers_not_configured');
+export function openTeamScreenshotTransfers(file,{stores,authorize,resolveArtifact,post,readback,allowTransport=()=>true,clock=Date.now}){
+ if(!stores||[authorize,resolveArtifact,post,readback,allowTransport].some(f=>typeof f!=='function'))throw Error('screenshot_transfers_not_configured');
  const db=new DatabaseSync(file);
  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS team_screenshot_transfers(project TEXT NOT NULL,message TEXT NOT NULL,request_id TEXT NOT NULL UNIQUE,sender TEXT NOT NULL,recipient TEXT NOT NULL,artifact TEXT NOT NULL,task TEXT NOT NULL,branch TEXT NOT NULL,commit_id TEXT NOT NULL,file_name TEXT NOT NULL,scope TEXT NOT NULL,state TEXT NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(project,message));');
  if(!db.prepare('PRAGMA table_info(team_screenshot_transfers)').all().some(c=>c.name==='authorization'))
@@ -36,11 +36,22 @@ export function openTeamScreenshotTransfers(file,{stores,authorize,resolveArtifa
  const set=(row,state)=>db.prepare('UPDATE team_screenshot_transfers SET state=?,updated_at=? WHERE project=? AND message=? AND request_id=? AND state=?')
   .run(state,clock(),row.project,row.message,row.request_id,row.state).changes===1;
  const transportView=(row)=>({...view(row),canRetry:false});
+ // The legacy screenshot lane must never follow a member onto an ordinary
+ // Chrome or explicitly selected node. Route checks are derived from the
+ // current verified registry, not from calls or an attachment name.
+ const routeAllowed=scope=>{try{return allowTransport(scope)===true;}catch{return false;}};
+ const routeScope=(p,pin)=>({teamProjectId:p,accountId:pin.accountId,providerProjectId:pin.providerProjectId,
+  senderMemberId:pin.m.sender,senderGeneration:pin.sender.generation,recipientMemberId:pin.m.recipient,
+  recipientGeneration:pin.recipient.generation,recipientChatId:pin.recipient.session_key});
+
  let sweep=null;
  async function reconcile(projectKey,messageId){
   const row=get(projectKey,messageId);if(!row)return null;
   if(!TERMINAL.has(row.state)&&row.state!=='reserved'){
-   const outcome=await readback(JSON.parse(row.scope));
+   const scope=JSON.parse(row.scope);
+   if(await authorize(projectKey)!==true||!routeAllowed(scope))return transportView(row);
+   const outcome=await readback(scope);
+   if(await authorize(projectKey)!==true||!routeAllowed(scope))return transportView(get(projectKey,messageId));
    if(STATES.has(outcome?.state)&&outcome.state!=='not_observed'&&outcome.state!==row.state&&
       !(row.state==='delivered'&&['pending','submitting','uncertain','not_submitted'].includes(outcome.state)))set(row,outcome.state);
   }
@@ -57,6 +68,7 @@ export function openTeamScreenshotTransfers(file,{stores,authorize,resolveArtifa
     if(existing.sender!==actor.memberId||existing.artifact!==artifactId)throw Error('screenshot_transfer_conflict');
     return transportView(existing);
    }
+   if(!routeAllowed(routeScope(p,pin)))throw Error('screenshot_transport_route_unavailable');
    // resolveArtifact is an internal trusted artifact resolver, not a caller
    // path/URL. It verifies task revision and the recorded source commit.
    const {accountId,providerProjectId}=pin;
@@ -82,6 +94,7 @@ export function openTeamScreenshotTransfers(file,{stores,authorize,resolveArtifa
     recipientGeneration:pin.recipient.generation,reservedAt:clock(),attachment
    });
    if(!resolveScreenshotEmployeeBindings(stores,scope))throw Error('screenshot_message_binding_changed');
+   if(!routeAllowed(scope))throw Error('screenshot_transport_route_unavailable');
    const inserted=db.prepare('INSERT OR IGNORE INTO team_screenshot_transfers (project,message,request_id,sender,recipient,artifact,task,branch,commit_id,file_name,scope,state,updated_at,authorization) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
     p,messageId,scope.requestId,scope.senderMemberId,scope.recipientMemberId,artifactId,
     scope.taskId,scope.branch,scope.commit,scope.attachment.name,JSON.stringify(scope),'reserved',clock(),artifact.authorization==='qa_project_policy'?'qa_project_policy':'owner_review').changes===1;
@@ -91,11 +104,11 @@ export function openTeamScreenshotTransfers(file,{stores,authorize,resolveArtifa
    // only be recovered by reading by request ID; it never creates a resend.
    if(!set(row,'submitting'))return transportView(get(p,messageId));
    try{
-    if(!resolveScreenshotEmployeeBindings(stores,scope))throw Error('screenshot_message_binding_changed');
+    if(!resolveScreenshotEmployeeBindings(stores,scope)||!routeAllowed(scope))throw Error('screenshot_message_binding_changed');
     await post({scope,bytes,modelMode:'instant',revalidate:typeof artifact.revalidate==='function'?async()=>{
-      if(await authorize(p,actor)!==true||await artifact.revalidate()!==true)return false;
+      if(await authorize(p,actor)!==true||!routeAllowed(scope)||await artifact.revalidate()!==true)return false;
       const fresh=pinMessage(stores,p,messageId,actor);
-      return !!fresh&&fresh.sender.session_key===target.senderChatId&&fresh.recipient.session_key===target.recipientChatId&&!!resolveScreenshotEmployeeBindings(stores,scope);
+      return !!fresh&&fresh.sender.session_key===target.senderChatId&&fresh.recipient.session_key===target.recipientChatId&&!!resolveScreenshotEmployeeBindings(stores,scope)&&routeAllowed(scope);
      }:undefined,
      senderName:pin.sender.name,senderRole:pin.sender.role,recipientName:pin.recipient.name,recipientRole:pin.recipient.role});
     set({...row,state:'submitting'},'pending');
@@ -110,7 +123,7 @@ export function openTeamScreenshotTransfers(file,{stores,authorize,resolveArtifa
    const rows=db.prepare("SELECT message,scope,state FROM team_screenshot_transfers WHERE project=? AND state IN ('submitting','pending','uncertain','delivered') AND updated_at<=? ORDER BY updated_at,message LIMIT 100").all(projectKey,clock()-120000);
    return rows.flatMap(r=>{
     const scope=JSON.parse(r.scope);
-    return resolveScreenshotEmployeeBindings(stores,scope)?[{memberId:scope.recipientMemberId,generation:scope.recipientGeneration,messageId:r.message}]:[];
+    return routeAllowed(scope)&&resolveScreenshotEmployeeBindings(stores,scope)?[{memberId:scope.recipientMemberId,generation:scope.recipientGeneration,messageId:r.message}]:[];
    });
   },
   // Return terminal local evidence only. Never invoke readback or upload.
@@ -118,16 +131,16 @@ export function openTeamScreenshotTransfers(file,{stores,authorize,resolveArtifa
    if(!safeKey(projectKey)||!safeKey(memberId)||!safeKey(messageId)||!Number.isSafeInteger(generation)||generation<1||await authorize(projectKey)!==true)return null;
    const row=get(projectKey,messageId);if(!row||!['synthetic_read_verified','read_reported'].includes(row.state))return null;
    const scope=JSON.parse(row.scope);
-   if(scope.recipientMemberId!==memberId||scope.recipientGeneration!==generation||!resolveScreenshotEmployeeBindings(stores,scope))return null;
+   if(scope.recipientMemberId!==memberId||scope.recipientGeneration!==generation||!resolveScreenshotEmployeeBindings(stores,scope)||!routeAllowed(scope))return null;
    return {id:messageId,memberId,generation,state:row.state};
   },
   async reconcileIncident(projectKey,{memberId,generation,messageId}){
    if(!safeKey(projectKey)||!safeKey(memberId)||!safeKey(messageId)||!Number.isSafeInteger(generation)||generation<1||await authorize(projectKey)!==true)return null;
    const row=get(projectKey,messageId);if(!row)return null;
    const scope=JSON.parse(row.scope);
-   if(scope.recipientMemberId!==memberId||scope.recipientGeneration!==generation||!resolveScreenshotEmployeeBindings(stores,scope))return null;
+   if(scope.recipientMemberId!==memberId||scope.recipientGeneration!==generation||!resolveScreenshotEmployeeBindings(stores,scope)||!routeAllowed(scope))return null;
    const result=await reconcile(projectKey,messageId);
-   if(await authorize(projectKey)!==true||!resolveScreenshotEmployeeBindings(stores,scope)||result?.requestId!==scope.requestId)return null;
+   if(await authorize(projectKey)!==true||!resolveScreenshotEmployeeBindings(stores,scope)||!routeAllowed(scope)||result?.requestId!==scope.requestId)return null;
    return {id:messageId,memberId,generation,state:result.state};
   },
   poll(allowProject){
