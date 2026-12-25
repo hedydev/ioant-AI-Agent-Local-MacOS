@@ -1,3 +1,4 @@
+import {bindOfficeAssistant} from './team-office-assistant.js';
 import {bindCeoWorkbench} from './team-ceo-workbench-ui.js';
 import {renderSuccession} from './team-succession.js';
 import {bindSecretaryInbox} from './team-secretary-ui.js';
@@ -737,6 +738,7 @@ const enrollmentReceiptPoll=createEnrollmentReceiptPolling({api,getBoard:()=>boa
  const executionWatchDisplay=bindExecutionWatchDisplay({controls:$('#openclawExecutionWatch'),read:()=>api('openclawExecutionStatus'),selection:()=>boardProject===$('#project').value?boardProject:null,isActive:()=>view()==='tasks'});
 const behaviorUI=createBehaviorView({api,getBoard:()=>board,isActive:()=>view()==='behavior'&&!!boardProject&&boardProject===picker.value});
 const officeRoot=$('#projectOfficeMode');
+const officeAssistant=bindOfficeAssistant({request:teamSession,dialog:$('#officeAssistantDialog'),onChange:()=>officeMode.refresh(),onWorkbench:()=>{location.hash='secretary';}});
 const officeStereo=bindOfficeStereo({dialog:$('#officeStereoDialog'),trigger:$('#officeStereoButton')});
  const officeWorkspace=bindOfficeWorkspace({root:officeRoot,onClose:()=>{
   rememberChatDraft();chatInput.stop();chatCycle++;clearTimeout(chatTimer);
@@ -745,7 +747,7 @@ const officeStereo=bindOfficeStereo({dialog:$('#officeStereoDialog'),trigger:$('
  let officeStatus=[];
  const officeServiceDialog=bindServiceHealthDialog({dialog:$('#serviceHealthDialog'),list:$('#serviceHealthDialogList'),stamp:$('#serviceHealthDialogChecked'),service:serviceHealth,icon:navIcon});
  $('#officeHealthKeyboard').onclick=()=>officeServiceDialog.open();
- const officeMode=bindOfficeMode({root:officeRoot,onStereo:officeStereo.open,onHealth:officeServiceDialog.open,getHealth:()=>officeStatus,
+ const officeMode=bindOfficeMode({root:officeRoot,assistant:officeAssistant,onStereo:officeStereo.open,onHealth:officeServiceDialog.open,getHealth:()=>officeStatus,
   musicPlaying:()=>{const a=$('#officeStereoDialog audio');return !!a&&!a.paused&&!a.ended&&a.currentTime>0;},
   getState:()=>boardProject===$('#project').value?{projectKey:boardProject,board}:null,
   openMember:id=>{

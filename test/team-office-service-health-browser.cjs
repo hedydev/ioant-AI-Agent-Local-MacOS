@@ -65,7 +65,7 @@ const fixture=http.createServer(async(req,res)=>{
    console.log('Verified viewport '+width+' '+renderer);
    await page.close();
   }
-  assert.ok(calls.every(s=>['dashboard','board','providerNodeSignals','listBehavior','talentCatalog','teamTemplates'].includes(s)),JSON.stringify([...new Set(calls)]));
+  assert.ok(calls.every(s=>['dashboard','board','providerNodeSignals','listBehavior','talentCatalog','teamTemplates','ceoRunnerStatus'].includes(s)),JSON.stringify([...new Set(calls)]));
   console.log('PASS: real 3D and fallback blackboard clicks, shared health updates, reduced motion, mobile header, regular page strip');
  }finally{await browser.close();fixture.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;fixture.close();});

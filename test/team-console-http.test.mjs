@@ -21,6 +21,8 @@ test('team Console serves assets and protects operator endpoint',async()=>{
  assert.doesNotMatch(html,/<section(?![^>]*hidden)[^>]*data-panel="(?!dashboard)/);
  const js=await fetch(origin+'/team-autonomous.js');assert.equal(js.status,200);
  const secretary=await fetch(origin+'/team-secretary-ui.js');assert.equal(secretary.status,200);assert.match(await secretary.text(),/bindSecretaryInbox/);
+ assert.match(html,/id="officeAssistantDialog"/);
+ for(const [path,marker] of [['/team-office-assistant.js',/officeAssistantStatus/],['/team-office-assistant-avatar.js',/buildOfficeAssistant/]]){const asset=await fetch(origin+path);assert.equal(asset.status,200);assert.match(await asset.text(),marker);}
  const post=headers=>fetch(origin+'/api/team/operator',{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify({action:'board',projectKey:'fixture'})});
  assert.equal((await post({})).status,403);
  assert.equal((await post({'x-console-token':token,origin:'https://example.invalid'})).status,403);

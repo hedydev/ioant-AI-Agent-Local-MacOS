@@ -33,6 +33,7 @@ export function openCeoWorkbench(file,{now=Date.now}={}){
  const runner=createCeoRunnerState(db,file,{now,tx,taskExists:id=>!!q(id)});
  return {
   runner,
+  reportedActivity(){return db.prepare('SELECT state,task_id,note,at FROM ceo_activity WHERE id=1').get()??null;},
   list(){return {runnerActivity:runner.observation(),rows:db.prepare('SELECT * FROM ceo_tasks ORDER BY id').all(),activity:db.prepare('SELECT * FROM ceo_activity WHERE id=1').get()??null,observedAt:now(),statuses,priorities};},
   importMarkdown(source){const rows=parseTaskMarkdown(source);return tx(()=>{if(db.prepare('SELECT count(*) AS n FROM ceo_tasks').get().n!==0)throw Error('ceo_import_already_initialized');for(const r of rows)insert(r,'migration');return {count:rows.length};});},
   add(r){return tx(()=>insert(r,'owner'));},

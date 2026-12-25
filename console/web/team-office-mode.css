@@ -137,3 +137,12 @@ body[data-office-chat=true] .office-tool-dock{visibility:hidden}
  .autonomous[data-console-view=office][data-office-chat=true][data-chat-keyboard=true] .office-chat-drawer{padding-top:var(--team-safe-top);padding-bottom:0}
  .autonomous[data-console-view=office][data-office-chat=true][data-chat-keyboard=true] #workChatDraft{max-height:4rem;min-height:2.5rem}
 }
+
+.office-assistant-status{font-weight:650;margin:8px 0;color:var(--ink);display:flex;align-items:center;gap:7px}
+.office-assistant-status::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
+.office-assistant-status[data-state="working"]::before,.office-assistant-status[data-state="step_succeeded"]::before{background:#22a06b}
+.office-assistant-status[data-state="waiting"]::before,.office-assistant-status[data-state="queued"]::before{background:#d99526}
+.office-assistant-status[data-state="step_failed"]::before{background:#e05c65}
+.office-assistant-details{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 12px;font-size:var(--console-body,.87rem);margin:12px 0}
+.office-assistant-details dt{color:var(--muted)}
+.office-assistant-details dd{margin:0;overflow-wrap:anywhere}

@@ -5,7 +5,7 @@ import * as T from './three.module.min.js';
 import {createOfficeWorld} from './team-office-three-world.js';
 
 const sleepBand=(v,a,b)=>Math.max(a,Math.min(b,v));
-export function createThreeOffice({stage,onMember,onStereo,onHealth,onFallback,onRedraw=()=>{}}){
+export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,onFallback,onRedraw=()=>{}}){
  const canvas=document.createElement('canvas');canvas.className='office-three-canvas';canvas.setAttribute('aria-label','三维办公室。点击员工打开工作聊天；也可使用员工索引。');canvas.tabIndex=0;
  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'low-power'});
  renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
@@ -31,14 +31,14 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onFallback,o
   if(disabled||!model)return null;const r=canvas.getBoundingClientRect();if(!r.width||!r.height)return null;
   pointer.set((evt.clientX-r.left)*2/r.width-1,1-(evt.clientY-r.top)*2/r.height);
   ray.setFromCamera(pointer,camera);
-  return ray.intersectObjects([...model.actors.values()].map(a=>a.marker).concat(model.stereo,model.walls.rear.visible?[model.healthBoard]:[]),false).map(x=>x.object.userData).find(x=>x.employeeId||x.officeStereo||x.officeHealth)??null;
+  return ray.intersectObjects([...model.actors.values()].map(a=>a.marker).concat(model.stereo,model.assistant.root.visible?[model.assistant.marker]:[],model.walls.rear.visible?[model.healthBoard]:[]),false).map(x=>x.object.userData).find(x=>x.employeeId||x.officeStereo||x.officeHealth||x.officeAssistant)??null;
  };
  canvas.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')canvas.style.cursor=hand(e)?'pointer':'default';});
- canvas.addEventListener('click',e=>{if(orbit.suppressClick(e))return;const hit=hand(e);if(hit?.officeHealth)onHealth?.();else if(hit?.officeStereo)onStereo?.();else if(hit?.employeeId)onMember(hit.employeeId);});
+ canvas.addEventListener('click',e=>{if(orbit.suppressClick(e))return;const hit=hand(e);if(hit?.officeAssistant)onAssistant?.();else if(hit?.officeHealth)onHealth?.();else if(hit?.officeStereo)onStereo?.();else if(hit?.employeeId)onMember(hit.employeeId);});
  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();if(!disposed){disabled=true;onFallback();}});
 
  return {
-  render({staff,pairs,theme,now,fixed,projectKey,music=false,rain=null,health=[]}){
+  render({staff,pairs,theme,now,fixed,projectKey,music=false,rain=null,health=[],assistant=null}){
    if(disabled)return null;
    const signature=JSON.stringify([projectKey,theme,staff.map(m=>[m.id,m.role,m.persona,m.onboarded,m.state==='unbound'||m.state==='handoff_pending'||m.state==='replacement_pending'])]);
    if(signature!==key){model?.dispose();model=world.build(staff,theme);key=signature;}
@@ -106,6 +106,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onFallback,o
    canvas.dataset.officeSkyRain=String(model.sky.paintWeather(rain));
    canvas.dataset.officeRainWindows=String(model.walls.rainWindows);
    model.updateHealth(health,now,fixed);
+   model.assistant.root.visible=Boolean(assistant);if(assistant){const animated=model.assistant.update(assistant.state,now,fixed,orbit.read().azimuth);keep ||= animated;const p=model.assistant.marker.getWorldPosition(new T.Vector3()).project(camera);canvas.dataset.officeAssistantState=assistant.state;canvas.dataset.officeAssistantPoint=[(1+p.x)/2,(1-p.y)/2].map(x=>x.toFixed(4)).join(',');}else delete canvas.dataset.officeAssistantPoint;
    if(model.walls.rear.visible){
     const worldPoint=model.healthBoard.getWorldPosition(new T.Vector3()).project(camera);
     canvas.dataset.officeHealthPoint=[(1+worldPoint.x)/2,(1-worldPoint.y)/2].map(x=>x.toFixed(4)).join(',');

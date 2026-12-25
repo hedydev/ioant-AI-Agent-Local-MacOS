@@ -5,7 +5,7 @@ import {createOfficeMotion} from './team-office-motion.js';
 import {createOfficeIdleDirector} from './team-office-idle-director.js';
 
 const size=12;
-export function bindOfficeMode({root,getState,openMember,onStereo,onHealth,getHealth=()=>[],musicPlaying=()=>false}){
+export function bindOfficeMode({root,getState,openMember,onStereo,onHealth,getHealth=()=>[],musicPlaying=()=>false,assistant=null}){
  let weather;try{weather=bindOfficeWeather({root});}catch{weather=null;}
  const notice=root.querySelector('#officeRenderNotice');let fallback=false;
  const stage=root.querySelector('.office-stage'),zoom=root.querySelector('#officeZoom');
@@ -29,7 +29,7 @@ export function bindOfficeMode({root,getState,openMember,onStereo,onHealth,getHe
   try{
    const m=await import('./team-office-three-runtime.js');
    if(!enabled){threeAttempted=false;return;}
-   three=m.createThreeOffice({stage,onMember:openMember,onStereo,onHealth,onFallback:restoreRaster,onRedraw:queue});queue();
+   three=m.createThreeOffice({stage,onMember:openMember,onStereo,onHealth,onAssistant:()=>assistant?.open(),onFallback:restoreRaster,onRedraw:queue});queue();
   }catch{restoreRaster();}
  }
  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -48,14 +48,14 @@ export function bindOfficeMode({root,getState,openMember,onStereo,onHealth,getHe
   const pairs=state.pairs.filter(p=>visible.has(p.from.id)||visible.has(p.to.id)).slice(0,6);
   if(three){
    try{
-    const frame=three.render({staff,pairs,projectKey:project,theme,now:performance.now(),fixed:Boolean(reduced?.matches),music:musicPlaying(),rain,health:getHealth()});
+    const frame=three.render({staff,pairs,projectKey:project,theme,now:performance.now(),fixed:Boolean(reduced?.matches),music:musicPlaying(),rain,health:getHealth(),assistant:assistant?.snapshot()});
     if(frame){canvas.hidden=true;zoom.hidden=false;notice.hidden=true;if(frame.animated||weatherAnimating)animation=setTimeout(queue,55);return;}
     restoreRaster();
    }catch{restoreRaster();}
   }
   canvas.hidden=false;zoom.hidden=true;
   if(!canvas.clientWidth){notice.textContent='正在等待场景显示区域。';notice.hidden=false;return;}
-  const l=officeLayout(canvas.clientWidth,staff.length,pairs.length,{minHeight:canvas.parentElement.clientHeight,extra:100}),ratio=Math.min(2,Math.max(1,devicePixelRatio||1));
+  const l=officeLayout(canvas.clientWidth,staff.length,pairs.length,{minHeight:canvas.parentElement.clientHeight,extra:assistant?220:100}),ratio=Math.min(2,Math.max(1,devicePixelRatio||1));
   const pixelsWide=Math.round(l.w*ratio),pixelsHigh=Math.round(l.height*ratio);
   if(canvas.width!==pixelsWide)canvas.width=pixelsWide;
   if(canvas.height!==pixelsHigh)canvas.height=pixelsHigh;
@@ -65,12 +65,13 @@ export function bindOfficeMode({root,getState,openMember,onStereo,onHealth,getHe
   const key=JSON.stringify([project,page,l.w]),now=performance.now(),fixed=Boolean(reduced?.matches);
   const poses=motion.sample(officeDestinations(l,staff,pairs,{now,animateIdle:!fixed,idleDirector}),now,{snap:fixed||layoutKey!==key});
   layoutKey=key;
-  hits=renderOfficeScene(c,l,staff,pairs,{poses,step:fixed?0:Math.floor(now/140),theme:document.body.dataset.theme,rain,health:getHealth(),now,fixed});
+  hits=renderOfficeScene(c,l,staff,pairs,{poses,step:fixed?0:Math.floor(now/140),theme:document.body.dataset.theme,rain,health:getHealth(),now,fixed,assistant:assistant?.snapshot()});
   stage.dataset.officeRenderer='two';notice.hidden=!fallback;if(fallback)notice.textContent='3D 暂不可用，已切换为 2D。';
+  if(assistant){canvas.dataset.officeAssistantState=assistant.snapshot().state;const hit=hits.find(h=>h.assistant);if(hit)canvas.dataset.officeAssistantPoint=[(hit.x+hit.w/2)/l.w,(hit.y+20)/l.height].map(x=>x.toFixed(4)).join(',');}
   if(weatherAnimating)animation=setTimeout(queue,65);
   else if(!fixed){
    if(poses.some(p=>p.walking))queue();
-   else if(pairs.length||staff.some(m=>m.state==='working'))animation=setTimeout(queue,140);
+   else if(pairs.length||staff.some(m=>m.state==='working')||['working','waiting','queued','idle'].includes(assistant?.snapshot()?.state))animation=setTimeout(queue,140);
    else if(staff.some(m=>m.state==='idle')||getHealth().some(r=>['success','danger'].includes(r.tone)))animation=setTimeout(queue,180);
   }
  }
@@ -87,7 +88,8 @@ export function bindOfficeMode({root,getState,openMember,onStereo,onHealth,getHe
    b.setAttribute('aria-label',b.textContent+(m.title?' · '+m.title:'')+'，打开私聊');
    b.addEventListener('click',()=>openMember(m.id));return b;
   });
-  if(!buttons.length){const empty=document.createElement('p');empty.textContent='项目暂无员工。';access.replaceChildren(empty);}
+  if(assistant){const b=document.createElement('button');b.type='button';b.textContent='小跳蛙 · CEO 助理';b.setAttribute('aria-label','小跳蛙 · CEO 助理，查看状态');b.addEventListener('click',()=>assistant.open());buttons.unshift(b);}
+  if(!state.staff.length){const empty=document.createElement('p');empty.textContent='项目暂无员工。';access.replaceChildren(...buttons,empty);}
   else access.replaceChildren(...buttons);
  }
  function normalize(){
@@ -106,7 +108,7 @@ export function bindOfficeMode({root,getState,openMember,onStereo,onHealth,getHe
   if(key!==signature){signature=key;state=data;controls();}
  }
  function setMode(nextMode){
-  enabled=Boolean(nextMode);
+  enabled=Boolean(nextMode);assistant?.setActive(enabled);
   if(enabled)normalize();
   if(!enabled)for(const dialog of dockDialogs)if(dialog.open)dialog.close();
   root.hidden=!enabled;
@@ -119,7 +121,7 @@ export function bindOfficeMode({root,getState,openMember,onStereo,onHealth,getHe
   if(!enabled||!state)return;
   const b=canvas.getBoundingClientRect(),x=event.clientX-b.left,y=event.clientY-b.top;
   const cell=hits.find(i=>x>=i.x&&y>=i.y&&x<=i.x+i.w&&y<=i.y+i.h);
-  if(cell?.health)onHealth?.();else if(cell)openMember(cell.id);
+  if(cell?.assistant)assistant?.open();else if(cell?.health)onHealth?.();else if(cell)openMember(cell.id);
  });
  canvas.addEventListener('pointermove',event=>{
   if(event.pointerType!=='mouse')return;
