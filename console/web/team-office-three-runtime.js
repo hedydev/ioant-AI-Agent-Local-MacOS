@@ -31,7 +31,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
   if(disabled||!model)return null;const r=canvas.getBoundingClientRect();if(!r.width||!r.height)return null;
   pointer.set((evt.clientX-r.left)*2/r.width-1,1-(evt.clientY-r.top)*2/r.height);
   ray.setFromCamera(pointer,camera);
-  return ray.intersectObjects([...model.actors.values()].map(a=>a.marker).concat(model.stereo,model.assistant.root.visible?[model.assistant.marker]:[],model.walls.rear.visible?[model.healthBoard]:[]),false).map(x=>x.object.userData).find(x=>x.employeeId||x.officeStereo||x.officeHealth||x.officeAssistant)??null;
+  return ray.intersectObjects([...model.actors.values()].map(a=>a.marker).concat(model.stereo,model.assistant.root.visible?[model.assistant.marker,model.assistant.deskMarker]:[],model.walls.rear.visible?[model.healthBoard]:[]),false).map(x=>x.object.userData).find(x=>x.employeeId||x.officeStereo||x.officeHealth||x.officeAssistant)??null;
  };
  canvas.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')canvas.style.cursor=hand(e)?'pointer':'default';});
  canvas.addEventListener('click',e=>{if(orbit.suppressClick(e))return;const hit=hand(e);if(hit?.officeAssistant)onAssistant?.();else if(hit?.officeHealth)onHealth?.();else if(hit?.officeStereo)onStereo?.();else if(hit?.employeeId)onMember(hit.employeeId);});
@@ -106,7 +106,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
    canvas.dataset.officeSkyRain=String(model.sky.paintWeather(rain));
    canvas.dataset.officeRainWindows=String(model.walls.rainWindows);
    model.updateHealth(health,now,fixed);
-   model.assistant.root.visible=Boolean(assistant);if(assistant){const pose=model.assistant.update(assistant.state,now,fixed,orbit.read().azimuth,[...model.actors.values()].map(a=>({x:a.shell.position.x,z:a.shell.position.z})));keep ||= pose.animated;canvas.dataset.officeAssistantBehavior=pose.behavior;canvas.dataset.officeAssistantLocation=[pose.x,pose.z].map(v=>v.toFixed(2)).join(',');const p=model.assistant.marker.getWorldPosition(new T.Vector3()).project(camera);canvas.dataset.officeAssistantState=assistant.state;canvas.dataset.officeAssistantPoint=[(1+p.x)/2,(1-p.y)/2].map(x=>x.toFixed(4)).join(',');}else delete canvas.dataset.officeAssistantPoint;
+   model.assistant.root.visible=model.assistant.desk.visible=Boolean(assistant);if(assistant){const pose=model.assistant.update(assistant.state,now,fixed,orbit.read().azimuth,[...model.actors.values()].map(a=>({x:a.shell.position.x,z:a.shell.position.z})));keep ||= pose.animated;canvas.dataset.officeAssistantBehavior=pose.behavior;canvas.dataset.officeAssistantLocation=[pose.x,pose.z].map(v=>v.toFixed(2)).join(',');const p=model.assistant.marker.getWorldPosition(new T.Vector3()).project(camera);canvas.dataset.officeAssistantState=assistant.state;canvas.dataset.officeAssistantPoint=[(1+p.x)/2,(1-p.y)/2].map(x=>x.toFixed(4)).join(',');const d=model.assistant.deskMarker.getWorldPosition(new T.Vector3()).project(camera);canvas.dataset.officeAssistantDeskPoint=[(1+d.x)/2,(1-d.y)/2].map(x=>x.toFixed(4)).join(',');}else{delete canvas.dataset.officeAssistantPoint;delete canvas.dataset.officeAssistantDeskPoint;}
    if(model.walls.rear.visible){
     const worldPoint=model.healthBoard.getWorldPosition(new T.Vector3()).project(camera);
     canvas.dataset.officeHealthPoint=[(1+worldPoint.x)/2,(1-worldPoint.y)/2].map(x=>x.toFixed(4)).join(',');

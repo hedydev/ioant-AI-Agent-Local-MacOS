@@ -1,9 +1,10 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {officeAssistantStatus,UNKNOWN_ASSISTANT} from '../console/web/team-ceo-workbench-ui.js';
-import {assistantMotion,officeAssistantHit} from '../console/web/team-office-decor.js';
+import {assistantMotion,officeAssistantHit,assistantDeskHit,assistantCoffeeSip,buildOfficeAssistant} from '../console/web/team-office-decor.js';
 import {officeLayout} from '../console/web/team-office-scene.js';
 import {createAssistantWander,assistantOfficeSpots2D,assistantOfficeSpots3D} from '../console/web/team-office-leisure.js';
 import {officePlan} from '../console/web/team-office-voxel-kit.js';
+import * as T from '../console/web/three.module.min.js';
 import {openCeoWorkbench} from '../console/ceo-workbench-store.mjs';
 import {createTeamOperator} from '../console/team-operator.mjs';
 const runner={taskId:'BR-15',step:'test',state:'working',observedAt:100000};
@@ -48,4 +49,47 @@ test('2D assistant walks only inside reserved strip; obstacle ahead pauses rathe
  for(const width of [160,320,390,1240]){const l=officeLayout(width,12,4,{extra:220}),s=assistantOfficeSpots2D(l);for(const p of [s.home,...s.visits]){const h=officeAssistantHit(l,p);assert.ok(h.x>=0&&h.x+h.w<=l.w);assert.ok(h.y+h.h<l.height-84);}}
  const s={home:{id:'home',x:0,z:0,behavior:'rest'},visits:[{id:'observe',x:0,z:4,behavior:'observe'}]};const a=createAssistantWander({random:()=>0,speed:1,clearance:.62});a.sample({state:'idle',now:0,spots:s});let p;for(let t=100;t<=2200;t+=100)p=a.sample({state:'idle',now:t,spots:s,neighbors:[{x:0,z:.40}]});assert.equal(p.behavior,'yield');assert.equal(p.z,0);
  p=a.sample({state:'idle',now:2300,spots:s,neighbors:[]});assert.equal(p.moving,true);assert.ok(p.z>0);
+});
+
+test('dedicated desk is outside the employee slot list and the safe walking aisle',()=>{
+ for(const count of [0,4,12,30]){
+  const staff=Array.from({length:count},(_,i)=>({id:String(i),state:'idle',onboarded:true})),L=officePlan(staff),spots=assistantOfficeSpots3D(L);
+  assert.equal(L.desks.filter(d=>d.id!==null).length,count);
+  assert.equal(spots.desk.x,spots.home.x-.77);assert.ok(spots.desk.x+.27<spots.home.x-.35);
+  assert.ok(spots.desk.z+.55<L.depth/2);assert.ok(spots.desk.x-.27>-L.w/2);
+  const scene=new T.Scene(),badge=parent=>{const g=new T.Group();parent.add(g);return g;};
+  const a=buildOfficeAssistant(T,scene,L,badge);
+  assert.equal(a.deskMarker.userData.officeAssistant,true);assert.equal(a.deskMarker.userData.assistantDesk,true);
+  const desk=a.desk.position.clone();a.update('working',0,true,0);a.update('working',500,true,0);
+  assert.ok(a.desk.position.equals(desk));assert.equal(a.root.rotation.y,-Math.PI/2);a.dispose();
+ }
+ for(const width of [160,320,390,1240]){
+  const old=officeLayout(width,12,4,{extra:220}),l=officeLayout(width,12,4,{extra:260}),d=assistantDeskHit(l),h=officeAssistantHit(l);
+  assert.equal(l.height-old.height,40);assert.ok(d.x>=l.pad&&d.x+d.w<=l.w-l.pad);
+  assert.ok(d.y>=l.height-260&&d.y+d.h<l.height-84);assert.ok(d.y<h.y);
+ }
+});
+test('coffee is a low-frequency stationary leisure visit, cancelled by real work and reduced motion',()=>{
+ const s={home:{id:'home',x:0,z:0,behavior:'rest'},visits:[{id:'coffee',x:0,z:.20,behavior:'coffee'},{id:'observe',x:0,z:.35,behavior:'observe'}]};
+ const a=createAssistantWander({random:()=>0,speed:2,clearance:.5});a.sample({state:'idle',now:0,spots:s});
+ let first=null,visits=0,was=false,cut=false;
+ for(let t=100;t<=34000;t+=100){
+  const p=a.sample({state:'idle',now:t,spots:s});
+  if(p.behavior==='coffee'&&!was){visits++;first??=t;}
+  if(p.behavior==='coffee'){assert.equal(p.moving,false);assert.equal(assistantCoffeeSip(p,t).visible,true);}
+  was=p.behavior==='coffee';
+  if(first!==null&&t===first+600){const next=a.sample({state:'working',now:t+1,spots:s});assert.notEqual(next.behavior,'coffee');assert.equal(assistantCoffeeSip(next,t+1).visible,false);cut=true;}
+ }
+ assert.ok(first!==null&&cut);assert.equal(visits,1);
+ assert.equal(assistantCoffeeSip({behavior:'coffee',moving:false},1400,true).visible,false);
+ assert.equal(assistantCoffeeSip({behavior:'coffee',moving:true},1400).visible,false);
+ assert.ok(assistantCoffeeSip({behavior:'coffee',moving:false},1400).lift>.9);
+});
+
+test('3D cup prop is only visible in a coffee rest, not at the desk or during work',()=>{
+ const L=officePlan([]),s=new T.Scene(),a=buildOfficeAssistant(T,s,L,parent=>{const g=new T.Group();parent.add(g);return g;},{random:()=>.999});
+ a.update('idle',0,false,0);let coffee=false;
+ for(let t=100;t<=10000;t+=100){const p=a.update('idle',t,false,0);if(p.coffee){coffee=true;break;}}
+ assert.equal(coffee,true);assert.equal(a.update('working',10100,false,0).coffee,false);
+ assert.equal(a.update('idle',10200,true,0).coffee,false);a.dispose();
 });
