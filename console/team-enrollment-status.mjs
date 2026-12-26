@@ -19,7 +19,7 @@ const spec={
 const operationId=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x)?x:null;
 function projectState(state,owner,op=null){
  const [label,reason,nextAction,nextActor,lastVerified]=spec[state];
- return {state,label,reason,nextAction,nextActor,lastVerified,leadOwnerId:owner??null,operationId:operationId(op),open:!['ready','retired'].includes(state)};
+ return {state,label,reason,nextAction,nextActor:owner==='ceo-assistant'?(nextActor==='lead'?'assistant':nextActor==='system'?'assistant_system':nextActor):nextActor,lastVerified,leadOwnerId:owner??null,operationId:operationId(op),open:!['ready','retired'].includes(state)};
 }
 export function projectEnrollmentStatus({member,binding,creation,candidate,onboarding,lane,projectRegistered,leadOwnerId,now=Date.now()}){
  const m=member;

@@ -1,5 +1,5 @@
 const labels={
- lead_review:'等待 Lead 审核',lead_pending:'正在核对 Lead 回执',lead_hold:'Lead 未确认接替，尚未招聘',
+ assistant_review:'等待 CEO 助理审核',assistant_hold:'CEO 助理暂缓，尚未招聘',lead_review:'等待 Lead 审核',lead_pending:'正在核对 Lead 回执',lead_hold:'Lead 未确认接替，尚未招聘',
  lead_not_sent:'未发给 Lead，请检查会话与额度',no_capacity:'团队名额已满，尚未招聘',
  recruiting:'正在招聘同岗位员工',enrolling:'正在核验 Instant、绑定并办理入职',
  creation_not_sent:'新会话未提交，请到新员工详情继续入职',
@@ -16,7 +16,10 @@ export function renderSuccession({node,body,b,m,confirm,current,submit,refresh})
  const own=rows.find(r=>r.memberId===m.id);
  const lead=b.members.find(x=>x.role==='lead'&&bound(x)&&b.onboarding?.some(o=>o.memberId===x.id&&o.generation===x.generation&&o.ready));
  const task=m.task_id?b.tasks?.find(t=>t.id===m.task_id):null;
- const canStart=(!own||own.retryable)&&b.leadSuccessionAvailable&&b.operatorControls?.startLeadSuccession&&
+ const assistant=b.assistantSuccessionConfigured===true;
+ const route=assistant?'startAssistantSuccession':'startLeadSuccession';
+ const available=assistant?b.assistantSuccessionAvailable:b.leadSuccessionAvailable;
+ const canStart=(!own||own.retryable)&&available&&b.operatorControls?.[route]&&
   m.role!=='lead'&&b.roleDetails?.[m.role]&&bound(m)&&(!m.task_id||task)&&!rows.some(r=>r.successorId===m.id&&r.state!=='received');
  if(!rows.length&&!canStart)return;
  const box=node('details',undefined,'employee-detail-extra employee-succession');
@@ -42,11 +45,11 @@ export function renderSuccession({node,body,b,m,confirm,current,submit,refresh})
  }
  line.append(reason);
  note.maxLength=360;note.rows=3;note.placeholder=task?'补充最近进展、文件或未解决问题（选填）':'填写需要续接的工作和进度，最多 360 字';
- const field=node('label','给 '+lead.name+' 和新员工的交接说明');field.append(note);
+ const field=node('label',assistant?'给 CEO 助理和新员工的交接说明':'给 '+lead.name+' 和新员工的交接说明');field.append(note);
  box.append(line,field,node('small','账号额度用尽时请等待恢复。仅交接任务摘要、检查结果和你的说明，不复制历史聊天与执行权限。'));
  const status=node('p');status.setAttribute('role','status');
  let pending=false;
- const action=button('交给 Lead 接替',async()=>{
+ const action=button(assistant?'交给 CEO 助理接替':'交给 Lead 接替',async()=>{
   if(pending||!current())return;
   if(!task&&!note.value.trim()){status.textContent='当前没有任务记录，请补充接手内容。';note.focus();return;}
   const input={memberId:m.id,expectedGeneration:m.generation,leadId:lead.id,leadGeneration:lead.generation,
@@ -54,10 +57,10 @@ export function renderSuccession({node,body,b,m,confirm,current,submit,refresh})
    ...(own?{retryOf:own.successorId}:{})};
   pending=true;action.disabled=true;
   try{
-   if(!await confirm('请 '+lead.name+' 审核 '+m.name+' 的交接。通过后将占用一个团队名额，创建并绑定新 Instant 会话。新员工签收并向 Lead 回报。旧会话保留，正在执行的任务仍需核对。',{title:'交给 Lead 接替',approveLabel:'确认交接'}))return;
+   if(!await confirm((assistant?'请 CEO 助理审核 ':'请 '+lead.name+' 审核 ')+m.name+' 的交接。通过后将占用一个团队名额，创建并绑定新 Instant 会话。新员工签收后仅向 Lead 汇报项目交接结果。旧会话保留，正在执行的任务仍需核对。',{title:assistant?'交给 CEO 助理接替':'交给 Lead 接替',approveLabel:'确认交接'}))return;
    if(!current())return;
    status.textContent='正在登记交接…';
-   await submit(input,status);
+   await submit(input,status,route);
   }finally{pending=false;action.disabled=false;}
  });
  box.append(status);

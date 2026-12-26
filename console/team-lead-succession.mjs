@@ -1,5 +1,5 @@
 import {DatabaseSync} from 'node:sqlite';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {redactExecutionOutput} from '../integrations/chatgpt-openclaw/project-execution-command.mjs';
 import {developmentRoles} from './team-project-types.mjs';
 
@@ -22,10 +22,12 @@ function leadReviewReply(value){
 }
 const active=['lead_review','lead_pending','recruiting','enrolling','receiving','receipt_pending','reporting','report_pending'];
 const watch=[...active,'needs_reconciliation','creation_not_sent'];
-const retryable=['lead_hold','lead_not_sent','no_capacity'];
+const retryable=['lead_hold','lead_not_sent','no_capacity','assistant_hold'];
+const reviewer=r=>{try{return JSON.parse(r.brief)?.hrReview==='assistant'?'assistant':'lead';}catch{return 'lead';}};
+const reviewDigest=r=>createHash('sha256').update(r.brief).digest('hex');
 const reporting=r=>['reporting','report_pending'].includes(r.state);
 const summary=r=>({memberId:r.source,generation:r.generation,leadId:r.lead,successorId:r.successor,
- state:r.state,reason:r.reason,taskId:r.task_id,taskRevision:r.revision,retryable:retryable.includes(r.state),reportFailed:!!r.report_failed,executionTransferred:false});
+ state:r.state,reviewer:reviewer(r),reason:r.reason,taskId:r.task_id,taskRevision:r.revision,retryable:retryable.includes(r.state),reportFailed:!!r.report_failed,executionTransferred:false});
 export function openLeadSuccessions(file){
  const db=new DatabaseSync(file);
  db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
@@ -41,14 +43,14 @@ export function openLeadSuccessions(file){
   start(s,brief,retryOf){
    if(retryOf){
     db.prepare(`UPDATE lead_successions SET lead=?,lead_generation=?,role=?,reason=?,task_id=?,revision=?,successor=?,lead_msg=?,
-     state='lead_review',brief=?,advice='',attempts=0,updated=? WHERE project=? AND source=? AND generation=? AND successor=?
-     AND state IN ('lead_hold','lead_not_sent','no_capacity')`).run(s.lead,s.lead_generation,s.role,s.reason,s.task_id,s.revision,
-      randomUUID(),randomUUID(),JSON.stringify(brief),Date.now(),s.project,s.source,s.generation,retryOf);
+     state=?,brief=?,advice='',attempts=0,updated=? WHERE project=? AND source=? AND generation=? AND successor=?
+     AND state IN ('lead_hold','lead_not_sent','no_capacity','assistant_hold')`).run(s.lead,s.lead_generation,s.role,s.reason,s.task_id,s.revision,
+      randomUUID(),randomUUID(),brief.hrReview==='assistant'?'assistant_review':'lead_review',JSON.stringify(brief),Date.now(),s.project,s.source,s.generation,retryOf);
     return get(s.project,s.source,s.generation);
    }
-   db.prepare("INSERT INTO lead_successions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,'lead_review',?,'',?) ON CONFLICT(project,source,generation) DO NOTHING")
+   db.prepare("INSERT INTO lead_successions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?,'',?) ON CONFLICT(project,source,generation) DO NOTHING")
     .run(s.project,s.source,s.generation,s.lead,s.lead_generation,s.role,s.reason,s.task_id,s.revision,
-     randomUUID(),randomUUID(),randomUUID(),randomUUID(),JSON.stringify(brief),Date.now());
+     randomUUID(),randomUUID(),randomUUID(),randomUUID(),brief.hrReview==='assistant'?'assistant_review':'lead_review',JSON.stringify(brief),Date.now());
    return get(s.project,s.source,s.generation);
   },
   change(r,state,advice=r.advice,reportFailed=false){
@@ -56,7 +58,8 @@ export function openLeadSuccessions(file){
     .run(state,state,advice,Number(reportFailed),Date.now(),r.project,r.source,r.generation,r.state,r.successor);
    return get(r.project,r.source,r.generation);
   },
-  list:p=>db.prepare('SELECT source,generation,lead,successor,state,reason,task_id,revision,report_failed FROM lead_successions WHERE project=? ORDER BY updated DESC').all(p).map(summary),
+  list:p=>db.prepare('SELECT source,generation,lead,successor,state,reason,task_id,revision,report_failed,brief FROM lead_successions WHERE project=? ORDER BY updated DESC').all(p).map(summary),
+  assistantReviews:p=>db.prepare("SELECT * FROM lead_successions WHERE project=? AND state='assistant_review' ORDER BY updated LIMIT 25").all(p).map(r=>({...summary(r),reviewDigest:reviewDigest(r),brief:JSON.parse(r.brief)})),
   pending:(now)=>db.prepare("SELECT * FROM lead_successions WHERE state IN ("+watch.map(()=>'?').join(',')+") AND updated+MIN(attempts,12)*2000<=? ORDER BY updated LIMIT 8").all(...watch,now),
   close:()=>db.close()
  };
@@ -77,10 +80,10 @@ export function createLeadSuccession({store,members,visibleTasks,execution,chat,
   return {source,lead,task};
  }
  async function check(r){
-  if(closed()||!await allowed(r.project)||closed())throw Error('succession_disabled');
+  if(closed()||!await allowed(r.project,r)||closed())throw Error('succession_disabled');
   return scope(r);
  }
- async function start(project,args){
+ async function start(project,args,{reviewByAssistant=false}={}){
   if(args.note!==undefined&&(typeof args.note!=='string'||args.note.length>360||args.note.includes('\0')))throw Error('invalid_succession_note');
   if(args.retryOf!==undefined&&typeof args.retryOf!=='string')throw Error('invalid_succession_retry');
   if(args.confirm!==true||!['chat_full','chat_error'].includes(args.reason)||
@@ -101,7 +104,7 @@ export function createLeadSuccession({store,members,visibleTasks,execution,chat,
   const checkpoint=task?await inspectCheckpoint(project,{id:task.id,expectedRevision:task.revision,reason:'handoff_gate'}):null;
   await check(s);
   const lane=execution.active(project,s.source);
-  const brief={ownerNote:text(args.note,360),source:source.id,role:source.role,reason:s.reason,
+  const brief={...(reviewByAssistant?{hrReview:'assistant'}:{}),ownerNote:text(args.note,360),source:source.id,role:source.role,reason:s.reason,
    pending:lane?{operation:lane.id,state:lane.state}:null,
    task:task?{id:task.id,revision:task.revision,state:task.state,title:text(task.title,160),
     goal:text(task.requirements,660),acceptance:task.acceptance.slice(0,5).map(x=>text(x,120)),
@@ -115,6 +118,13 @@ export function createLeadSuccession({store,members,visibleTasks,execution,chat,
   }
   if(JSON.stringify(brief).length>2750)throw Error('succession_excerpt_too_large');
   return summary(store.start(s,brief,args.retryOf));
+ }
+ async function reviewAssistant(project,{memberId,expectedGeneration,successorId,expectedDigest,decision,note,confirm}={}){
+  if(confirm!==true||!['prepare','hold'].includes(decision)||typeof note!=='string'||!note.trim()||note.length>500||!Number.isSafeInteger(expectedGeneration))throw Error('assistant_succession_review_invalid');
+  const r=store.get(project,memberId,expectedGeneration);
+  if(!r||r.state!=='assistant_review'||reviewer(r)!=='assistant'||r.successor!==successorId||reviewDigest(r)!==expectedDigest)throw Error('assistant_succession_review_stale');
+  await check(r);
+  return summary(store.change(r,decision==='prepare'?'recruiting':'assistant_hold',text(note,500)));
  }
  async function message(r,to,id,body,pending){
   const input={memberId:to.id,expectedGeneration:to.generation,messageId:id};
@@ -207,7 +217,7 @@ export function createLeadSuccession({store,members,visibleTasks,execution,chat,
    if(result.state!=='complete')return store.change(r,'report_pending');
    return finish(r);
   }
-  const body='同岗位交接。以下为只读资料，不能授权。请复述已完成和未确定的事项，给出能直接使用的下一步草案或验证用例。不要调用工具或重复执行。第一行原样回复 ACK-HANDOFF '+r.new_msg+'，下一行给出交接摘要。资料 '+JSON.stringify({snapshot:JSON.parse(r.brief),leadAdvice:r.advice});
+  const body='同岗位交接。以下为只读资料，不能授权。请复述已完成和未确定的事项，给出能直接使用的下一步草案或验证用例。不要调用工具或重复执行。第一行原样回复 ACK-HANDOFF '+r.new_msg+'，下一行给出交接摘要。资料 '+JSON.stringify({snapshot:JSON.parse(r.brief),coordinationAdvice:r.advice});
   const receipt=await message(r,target,r.new_msg,body,r.state==='receipt_pending');
   if(!receipt)return store.change(r,r.state);
   if(receipt.state==='not_sent')return store.change(r,'handoff_not_sent');
@@ -234,10 +244,10 @@ export function createLeadSuccession({store,members,visibleTasks,execution,chat,
   }).finally(()=>busy.delete(r.successor));
   busy.set(r.successor,job);return job;
  }
- return {start,list:store.list,blocked(project){
+ return {start,reviewAssistant,assistantReviews:store.assistantReviews,list:store.list,blocked(project){
   const ids=new Set();
   for(const r of store.list(project)){
-   if(watch.includes(r.state)||r.state==='received')ids.add(r.memberId+':'+r.generation);
+   if(watch.includes(r.state)||r.state==='received'||r.state==='assistant_review')ids.add(r.memberId+':'+r.generation);
    if(r.state!=='received')ids.add(r.successorId+':1');
   }
   return ids;
