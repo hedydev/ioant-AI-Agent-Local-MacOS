@@ -278,3 +278,70 @@ export function buildOfficeAssistant(T,scene,L,roleBadge,{random=Math.random,roo
  const marker=new T.Mesh(markerGeo,invisible);marker.position.y=.54;marker.userData.officeAssistant=true;root.add(marker);
  return {marker,root,room,chair,desk,deskMarker,update(state,now,fixed,heading,neighbors=[]){const pose=director.sample({state,now,spots,fixed,neighbors}),m=assistantMotion(state,now,fixed),stride=pose.moving?Math.sin(pose.phase):0,hop=pose.moving?Math.abs(Math.sin(pose.phase))*.055:m.hop*.35;root.position.x=shadow.position.x=pose.x;root.position.z=shadow.position.z=pose.z;root.rotation.y=pose.moving?pose.heading:pose.atHome?-Math.PI/2:pose.behavior==='observe'?-Math.PI/2:heading;const rest=pose.behavior==='rest'&&!fixed,sip=assistantCoffeeSip(pose,now,fixed);body.scale.set(1+(m.scaleX-1)*.35,1+(m.scaleY-1)*.35-(rest?.025:0),1+(m.scaleX-1)*.35);const seated=pose.atHome&&!pose.moving;body.position.y=seated?.055:hop;const typingNow=pose.behavior==='work'&&seated;typing.update(typingNow,now,fixed,{keyY:.61-body.position.y,keyReach:.67});tablet.visible=pose.behavior==='work'&&!seated;cup.visible=sip.visible;for(const arm of arms)arm.visible=!typingNow;for(let i=0;i<2;i++){legs[i].rotation.x=seated?-1.32:(i?1:-1)*stride*.40;arms[i].rotation.x=pose.moving?(i?-1:1)*stride*.44:pose.behavior==='work'&&!fixed?-.42+Math.sin(now/220+i)*.12:pose.behavior==='stretch'&&!fixed?-.95:rest?-.16:0;}if(sip.visible){const angle=-.55-1.60*sip.lift;arms[1].rotation.x=angle;cup.position.set(arms[1].position.x,arms[1].position.y-.176*Math.cos(angle)+.035,-.176*Math.sin(angle)+.085);}indicator.color.set(m.tone);return {animated:!fixed&&(pose.moving||m.animated||sip.visible),...pose,coffee:sip.visible,seated,typing:typingNow};},dispose(){for(const g of [cube,shadowGeo,markerGeo,tabletGeo,portraitGeometry])g?.dispose();portraitTexture?.dispose();for(const m of materials)m.dispose();}};
 }
+
+// Original silent miniature screen graphics. The displays are decorative,
+// not media players or network requests, and update only when occupied.
+export function paintEntertainmentScreen(c,x,y,w,h,kind,frame=0){
+ c.save();c.translate(x,y);c.scale(w/192,h/108);c.beginPath();c.rect(0,0,192,108);c.clip();
+ const rect=(a,b,ww,hh,color)=>{c.fillStyle=color;c.fillRect(Math.round(a),Math.round(b),ww,hh);};
+ const polygon=(color,points)=>{c.fillStyle=color;c.beginPath();points.forEach(([px,py],i)=>i?c.lineTo(px,py):c.moveTo(px,py));c.closePath();c.fill();};
+ if(kind==='movie'){
+  rect(0,0,192,108,'#263a59');rect(0,63,192,45,'#1a3943');
+  c.fillStyle='#f6d181';c.beginPath();c.arc(141,22,13,0,Math.PI*2);c.fill();
+  for(let i=0;i<10;i++)rect((17+i*37)%188,(7+i*19)%39,2,2,(i+frame)%5===0?'#fff1c9':'#b0d1de');
+  polygon('#4e777b',[[0,62],[27,30],[54,63],[87,23],[127,66],[150,40],[192,70],[192,86],[0,86]]);
+  polygon('#839e93',[[69,44],[87,23],[103,44],[88,39]]);
+  polygon('#345759',[[0,67],[39,49],[83,80],[121,54],[192,82],[192,108],[0,108]]);
+  rect(0,83,192,25,'#4f4656');for(let i=0;i<7;i++)rect(((i*31-frame*3)%217+217)%217-15,96,15,2,'#e4b879');
+  const car=19+(frame*3)%140;rect(car,80,27,11,'#e98d53');rect(car+6,76,15,6,'#b9e3da');rect(car+4,91,5,4,'#223244');rect(car+20,91,5,4,'#223244');
+ }else{
+  rect(0,0,192,108,'#162d44');for(let i=0;i<12;i++)rect(95,i*10,2,5,'#4b6984');
+  rect(10,10,172,1,'#6f95ac');rect(10,97,172,1,'#6f95ac');
+  const pos=(n,range)=>range-Math.abs((n%(2*range)+2*range)%(2*range)-range);
+  const bx=14+pos(frame*4,164),by=17+pos(frame*3,73);
+  rect(10,Math.max(12,Math.min(76,by-10)),5,22,'#a2e8c2');rect(177,Math.max(12,Math.min(76,by-10)),5,22,'#f6b779');
+  rect(bx,by,5,5,'#f6f7da');rect(83,4,3,6,'#a2e8c2');rect(85,4,3,6,'#a2e8c2');rect(104,4,3,6,'#f6b779');
+ }
+ c.restore();
+}
+export function buildOfficeEntertainment(T,{scene,L,c,box,sign,textures}){
+ const e=L.entertainment,room=new T.Group();room.position.set(e.x,0,e.z);scene.add(room);
+ box(room,e.w+.24,.35,e.d+.24,0,-.23,0,c.outline);box(room,e.w,.07,e.d,0,-.017,0,c.tile);
+ for(const b of assistantFloorPlanks(L,e))box(room,b.w,.008,e.d-.1,b.x,.023,0,b.index%4===0?c.tileAlt:b.index%7===2&&c.tileShade?c.tileShade:c.tile);
+ box(room,e.w,.95,.11,0,.475,-e.d/2,c.wall);box(room,e.w,.07,.17,0,.98,-e.d/2,c.outline);
+ box(room,.12,.76,e.d,e.w/2,.38,0,c.wall);box(room,.17,.065,e.d,e.w/2,.79,0,c.outline);
+ box(room,e.w,.18,.10,0,.09,e.d/2,c.outline);
+ box(room,1.90,.026,2.14,-.87,.042,.06,c.rug);
+ box(room,1.70,.026,2.14,1.03,.042,.06,c.design);
+ // Cinema sofa and separate game chair, facing their own screens.
+ for(const [x,width] of [[-.87,1.50],[1.02,.62]]){
+  box(room,width,.32,.52,x,.16,.46,c.lounge);box(room,width,.43,.11,x,.39,.69,c.seat);
+  for(const side of [-1,1])box(room,.10,.31,.54,x+side*(width/2-.05),.28,.46,c.seat);
+ }
+ box(room,1.42,.13,.36,-.87,.44,-1.05,c.desk);
+ box(room,1.18,.08,.51,1.02,.54,-.92,c.desk);
+ for(const side of [-1,1])box(room,.06,.49,.06,1.02+side*.50,.25,-.92,c.outline);
+ box(room,.28,.06,.13,1.02,.61,-.65,'#273547');
+ for(const dir of [-1,1])box(room,.065,.018,.05,1.02+dir*.08,.65,-.65,dir<0?'#a2e8c2':'#efb879');
+ const geometry=new T.PlaneGeometry(1,1),screens=[];
+ for(const [kind,x,width,y,z] of [['movie',-.87,1.47,.95,-1.28],['game',1.02,.91,.91,-1.08]]){
+  const height=width*.57;
+  box(room,width+.09,height+.09,.08,x,y,z,c.outline);
+  const canvas=document.createElement('canvas');canvas.width=384;canvas.height=216;
+  const ctx=canvas.getContext('2d');const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;textures.add(tex);
+  const material=new T.MeshBasicMaterial({map:tex,toneMapped:false});const screen=new T.Mesh(geometry,material);
+  screen.position.set(x,y,z+.048);screen.scale.set(width,height,1);screen.userData.entertainmentScreen=kind;room.add(screen);
+  screens.push({kind,canvas,ctx,tex,material,last:null});paintEntertainmentScreen(ctx,0,0,384,216,kind,0);tex.needsUpdate=true;
+ }
+ sign(room,'娱乐区',0,1.35,1.10,c.ink);
+ let revision=0;
+ return {room,screens,update(guests,now,fixed=false){
+  for(const s of screens){
+   const active=guests[s.kind]>0&&!fixed,frame=active?Math.floor(now/140)%600:0;
+   if(s.last===frame)continue;s.last=frame;
+   paintEntertainmentScreen(s.ctx,0,0,s.canvas.width,s.canvas.height,s.kind,frame);
+   s.tex.needsUpdate=true;revision++;
+  }
+  return revision;
+ },dispose(){geometry.dispose();for(const s of screens)s.material.dispose();}};
+}

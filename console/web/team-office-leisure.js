@@ -3,7 +3,7 @@ const far=(a,b)=>!a||Math.hypot(a.x-b.x,a.z-b.z)>.53;
 const near=(a,b)=>!!a&&Math.hypot(a.x-b.x,a.z-b.z)<.10;
 const hashed=id=>{let n=2166136261;for(const c of String(id))n=Math.imul(n^c.codePointAt(0),16777619);return n>>>0;};
 function rng(seed){let n=seed||1423;return ()=>{n^=n<<13;n^=n>>>17;n^=n<<5;return (n>>>0)/4294967296;};}
-const ranges={rest:[11000,23000],sleep:[17500,30500],phone:[8900,17500],reading:[14500,26000],drink:[4600,9500],snack:[5800,12500],meeting_idle:[6700,16500],walking:[3500,7500]};
+const ranges={rest:[11000,23000],sleep:[17500,30500],phone:[8900,17500],reading:[14500,26000],drink:[4600,9500],snack:[5800,12500],meeting_idle:[6700,16500],walking:[3500,7500],movie:[11000,21000],game:[8000,16000]};
 export function officeLeisureSpots(L,meetingActive){
  const {x,z}=L.lounge;
  const spots=[];
@@ -15,6 +15,7 @@ export function officeLeisureSpots(L,meetingActive){
   {id:'tea',x:x-1.38,z:z+.48,face:0,c:'drink',behavior:'drink',activity:'drink'},
   {id:'snacks',x:x-.52,z:z+.33,face:Math.PI,c:'snack',behavior:'snack',activity:'snack'},
   {id:'stretch',x:L.entrance.x+.86,z:L.entrance.z-1.43,face:.8,c:'walk',behavior:'look',activity:'walking'});
+ if(L.entertainment){const e=L.entertainment;for(const i of [-1,1])spots.push({id:'cinema:'+i,x:e.x-.87+i*.32,z:e.z+.46,face:Math.PI,c:'entertainment',behavior:'movie',activity:'movie',seatHeight:.27});spots.push({id:'gaming',x:e.x+1.02,z:e.z+.46,face:Math.PI,c:'entertainment',behavior:'game',activity:'game',seatHeight:.27});}
  if(!meetingActive)for(const side of [-1,1])for(const i of [-1,0,1]){
   spots.push({id:'meeting:'+side+':'+i,x:L.meeting.x+i*.64,z:L.meeting.z+side*.82,face:side===1?Math.PI:0,c:'meeting_idle',behavior:'rest',activity:'meeting_idle',seatHeight:.32});
  }
@@ -22,7 +23,7 @@ export function officeLeisureSpots(L,meetingActive){
 }
 function optionWeight(option,persona){
  const a=option.activity,h=new Set(persona?.hobbies??[]),p=persona?.personality;
- let w=({rest:1,sleep:.72,phone:1.1,reading:1.0,drink:2.1,snack:1.75,meeting_idle:.33,walking:1.50})[a]??1;
+ let w=({rest:1,sleep:.72,phone:1.1,reading:1.0,drink:2.1,snack:1.75,meeting_idle:.33,walking:1.50,movie:.9,game:1.15})[a]??1;
  if(a==='drink'&&h.has('coffee')||a==='snack'&&h.has('snacks')||a==='reading'&&h.has('reading')||a==='walking'&&(h.has('walking')||h.has('plants')))w*=2.5;
  if((p==='calm'||p==='thoughtful')&&['rest','sleep','reading'].includes(a)||p==='outgoing'&&a==='meeting_idle'||p==='playful'&&['phone','walking'].includes(a))w*=1.6;
  return w;
@@ -96,8 +97,8 @@ export function assistantOfficeSpots3D(L){
   {id:'coffee',x,z:front+.65,behavior:'coffee'}]};
 }
 export function assistantOfficeSpots2D(l){
- const y=l.height-218,left=l.pad+34,right=l.w-l.pad-34;
- const room={x:l.pad,y:l.height-330,w:l.w-2*l.pad,h:238};
+ const height=l.officeHeight??l.height,y=height-218,left=l.pad+34,right=l.w-l.pad-34;
+ const room={x:l.pad,y:height-330,w:l.w-2*l.pad,h:238};
  const home={id:'home',x:l.w/2-22,z:y,behavior:'rest'};
  return {room,home,desk:{x:home.x+43,z:y-8},visits:[
   {id:'observe',x:left,z:y+49,behavior:'observe'},

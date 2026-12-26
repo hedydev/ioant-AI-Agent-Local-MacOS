@@ -1,4 +1,4 @@
-import {decorateOfficeRoom,createOfficeMoodMaps,buildOfficeAssistant} from './team-office-decor.js';
+import {decorateOfficeRoom,createOfficeMoodMaps,buildOfficeAssistant,buildOfficeEntertainment} from './team-office-decor.js';
 import {buildKeyboardTypingRig} from './team-office-voxel-kit.js';
 import {buildOfficeCat} from './team-office-cat.js';
 import {officeRoleLabel} from './team-office-life.js';
@@ -96,6 +96,10 @@ export function createOfficeWorld(T){
    ctx.moveTo(48,17);ctx.bezierCurveTo(45,23,36,30,36,37);ctx.bezierCurveTo(36,50,60,50,60,37);ctx.bezierCurveTo(60,30,51,23,48,17);ctx.fill();
   }else if(action==='phone'){
    ctx.roundRect(39,17,18,32,4);ctx.stroke();ctx.moveTo(45,43);ctx.lineTo(51,43);ctx.stroke();
+  }else if(action==='movie'){
+   ctx.roundRect(25,19,46,29,3);ctx.stroke();ctx.beginPath();ctx.moveTo(44,26);ctx.lineTo(44,41);ctx.lineTo(57,33);ctx.closePath();ctx.fill();
+  }else if(action==='game'){
+   ctx.roundRect(23,23,50,24,9);ctx.stroke();ctx.beginPath();ctx.moveTo(35,29);ctx.lineTo(35,41);ctx.moveTo(29,35);ctx.lineTo(41,35);ctx.stroke();ctx.beginPath();ctx.arc(58,35,2.7,0,Math.PI*2);ctx.arc(65,30,2.7,0,Math.PI*2);ctx.fill();
   }else if(action==='sleep'){
    ctx.arc(48,32,14,.68,5.83);ctx.quadraticCurveTo(42,41,60,41);ctx.fill();
    ctx.beginPath();ctx.arc(63,22,2.1,0,Math.PI*2);ctx.fill();
@@ -179,6 +183,7 @@ export function createOfficeWorld(T){
   const windowView=day?null:{geometry:new T.PlaneGeometry(1.43,1.02),material:new T.MeshBasicMaterial({map:sky.texture,toneMapped:false})};
   const walls=room(scene,L,c,windowView);
   const decor=decorateOfficeRoom(T,{scene,walls,L,c,box,textures});
+  const entertainment=buildOfficeEntertainment(T,{scene,L,c,box,sign,textures});
   const moodMaps=createOfficeMoodMaps(T,textures);
   const lights={spots:0,screenMaterial:new Map()};
   // Two task lights illuminate surfaces at night without adding a roof
@@ -240,6 +245,7 @@ export function createOfficeWorld(T){
    const toolBadge=roleBadge(shell,'>_',0,1.54,0,'#99dfc7');toolBadge.scale.set(.52,.23,1);toolBadge.visible=false;
    const cup=box(shell,.090,.13,.088,.32,.49,.13,c.glow);cup.visible=false;
    const phone=box(shell,.101,.145,.025,.28,.51,.19,c.pane,true);phone.visible=false;
+   const controller=box(shell,.26,.07,.15,0,.42,.24,'#263547');controller.visible=false;for(const side of [-1,1])box(controller,.18,.2,.24,side*.31,.5,.0,accent);
    const leisure=new T.Sprite(new T.SpriteMaterial({transparent:true,depthWrite:false}));
    leisure.position.set(0,1.51,0);leisure.scale.set(.47,.32,1);leisure.visible=false;leisure.renderOrder=5;shell.add(leisure);
    const setLeisure=action=>{
@@ -249,12 +255,12 @@ export function createOfficeWorld(T){
    const mood=new T.Sprite(new T.SpriteMaterial({transparent:true,depthWrite:false,toneMapped:false}));
    mood.position.set(0,1.58,0);mood.scale.set(.40,.4,1);mood.visible=false;mood.renderOrder=6;shell.add(mood);
    const setMood=kind=>{if(kind&&mood.material.map!==moodMaps[kind]){mood.material.map=moodMaps[kind];mood.material.needsUpdate=true;}mood.visible=!!kind;};
-   actors.set(m.id,{setMood,shell,marker,invisible,member:m,home:{x:d.x,z:d.z},reception:d.reception,job,bubble,toolBadge,cup,phone,setLeisure,shadow,typing,
+   actors.set(m.id,{setMood,shell,marker,invisible,member:m,home:{x:d.x,z:d.z},reception:d.reception,job,bubble,toolBadge,cup,phone,controller,setLeisure,shadow,typing,
     arms:[obj.children[5],obj.children[8]],legs:[obj.children[4],obj.children[7]],seed:Math.random(),last:null});
   }
   const cat=buildOfficeCat(T,scene,L,box);
   const assistant=buildOfficeAssistant(T,scene,L,roleBadge,{roomDecor:{colors:c,box,sign}});
-  return {assistant,stereo:decor.stereo,healthBoard:decor.healthBoard,updateHealth:decor.updateHealth,scene,L,actors,walls,cat,sky,spotlights:lights.spots,dispose(){assistant.dispose();windowView?.geometry.dispose();windowView?.material.dispose();decor.dispose();for(const m of lights.screenMaterial.values())m.dispose();for(const x of actors.values())x.invisible.dispose();scene.traverse(o=>{if(o.isSprite)o.material.dispose();});}};
+  return {assistant,entertainment,updateEntertainment:entertainment.update,stereo:decor.stereo,healthBoard:decor.healthBoard,updateHealth:decor.updateHealth,scene,L,actors,walls,cat,sky,spotlights:lights.spots,dispose(){assistant.dispose();windowView?.geometry.dispose();windowView?.material.dispose();decor.dispose();entertainment.dispose();for(const m of lights.screenMaterial.values())m.dispose();for(const x of actors.values())x.invisible.dispose();scene.traverse(o=>{if(o.isSprite)o.material.dispose();});}};
  }
  return {build,dispose(){cube.dispose();disc.dispose();shadowMaterial.dispose();for(const m of materials.values())m.dispose();for(const t of textures)t.dispose();}};
 }

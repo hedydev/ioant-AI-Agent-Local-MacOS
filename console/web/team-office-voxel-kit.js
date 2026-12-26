@@ -28,7 +28,8 @@ export function officePlan(staff){
  const desks=Array.from({length:slotCount},(_,i)=>({id:placed[i]?.id??null,x:-w/2+1.65+(i%columnCount)*2.13,z:-depth/2+1.62+Math.floor(i/columnCount)*1.85}));
  const entrance={x:-w/2+2.0,z:depth/2-1.66};
  const reception=waiting.map((m,i)=>({id:m.id,x:entrance.x+(i%3-1)*.66,z:entrance.z+.21-Math.floor(i/3)*.55}));
- return {desks,reception,w,depth,meeting:{x:w/2-2.70,z:-depth/2+2.1},lounge:{x:w/2-2.65,z:depth/2-1.8},entrance};
+ const entertainment={x:w/2+2.0,z:depth/2-1.8,w:4.0,d:3.4,entrance:{x:w/2+.05,z:depth/2-3.14}};
+ return {desks,reception,w,depth,entertainment,meeting:{x:w/2-2.70,z:-depth/2+2.1},lounge:{x:w/2-2.65,z:depth/2-1.8},entrance};
 }
 // Scene-only typing animation, anchored to the visible keyboard. Two
 // mechanical fingers per hand; alternate key taps only during real work.

@@ -9,6 +9,16 @@ const same=(a,b)=>len(a,b)<.035;
 export function officeFootpath(from,goal,L){
  const startDesk=from.c==='desk',endDesk=goal.c==='desk';
  const target={x:goal.x,z:goal.z};
+ // Entertainment is beyond the former east boundary. Route around the
+ // lounge along its rear aisle before crossing the dedicated doorway.
+ const e=L?.entertainment,wasEntertainment=e&&(from.c==='entertainment'||from.x>L.w/2+.04),toEntertainment=e&&goal.c==='entertainment';
+ if(e&&(wasEntertainment||toEntertainment)&&!(wasEntertainment&&toEntertainment)){
+  const gate=e.entrance,inside={x:e.x,z:gate.z},aisle=L.meeting.x-2.51;
+  const depart={x:from.x,z:from.z+(startDesk?.46:0)},arrive={x:goal.x,z:goal.z+(endDesk?.43:0)};
+  const common={x:aisle,z:gate.z};
+  const points=toEntertainment?[depart,{x:aisle,z:depart.z},common,gate,inside,target]:[inside,gate,common,{x:aisle,z:arrive.z},arrive,target];
+  return points.filter((p,i)=>!same(p,i?points[i-1]:from));
+ }
  if(from.c===goal.c||!(startDesk||endDesk)||!L?.meeting)return [target];
  const aisle=L.meeting.x-2.51;
  const depart={x:from.x,z:from.z+(startDesk ? .46:0)}, arrive={x:goal.x,z:goal.z+(endDesk ? .43:0)};

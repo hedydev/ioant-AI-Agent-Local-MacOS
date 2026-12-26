@@ -2,10 +2,11 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {officeAssistantStatus,UNKNOWN_ASSISTANT} from '../console/web/team-ceo-workbench-ui.js';
 import {assistantMotion,officeAssistantHit,assistantDeskHit,assistantCoffeeSip,assistantFloorPlanks,buildOfficeAssistant} from '../console/web/team-office-decor.js';
 import {buildKeyboardTypingRig,keyboardTap} from '../console/web/team-office-voxel-kit.js';
-import {officeLayout} from '../console/web/team-office-scene.js';
-import {createAssistantWander,assistantOfficeSpots2D,assistantOfficeSpots3D} from '../console/web/team-office-leisure.js';
+import {officeLayout,officeEntertainmentVisitors} from '../console/web/team-office-scene.js';
+import {createAssistantWander,assistantOfficeSpots2D,assistantOfficeSpots3D,officeLeisureSpots,createOfficeLeisureDirector} from '../console/web/team-office-leisure.js';
 import {officePlan} from '../console/web/team-office-voxel-kit.js';
 import * as T from '../console/web/three.module.min.js';
+import {officeFootpath} from '../console/web/team-office-walking.js';
 import {openCeoWorkbench} from '../console/ceo-workbench-store.mjs';
 import {createTeamOperator} from '../console/team-operator.mjs';
 const runner={taskId:'BR-15',step:'test',state:'working',observedAt:100000};
@@ -135,4 +136,29 @@ test('working keyboard rig has two hands with two fingers each and remains hidde
  assert.equal(keyboardTap(100,0,true),keyboardTap(5000,1,true));rig.update(false,5100);assert.equal(rig.root.visible,false);
  const frog=buildOfficeAssistant(T,new T.Scene(),officePlan([]),p=>{const g=new T.Group();p.add(g);return g;});
  assert.equal(frog.update('working',0,true,0).typing,true);assert.equal(frog.update('waiting',100,true,0).typing,false);frog.dispose();geo.dispose();mat.dispose();
+});
+
+test('entertainment seats are independent of lounge, have safe entry and work can preempt visits',()=>{
+ const L=officePlan(Array.from({length:4},(_,i)=>({id:String(i),onboarded:true,state:'idle'})));
+ const e=L.entertainment,spots=officeLeisureSpots(L,false),ent=spots.filter(s=>s.c==='entertainment');
+ assert.equal(ent.length,3);assert.equal(new Set(ent.map(s=>s.id)).size,3);
+ assert.ok(e.x-e.w/2>=L.w/2);assert.ok(ent.every(s=>s.x>L.w/2&&Math.abs(s.z-e.z)<e.d/2));
+ assert.ok(spots.some(s=>s.c==='lounge'));
+ const home={id:'home',x:L.desks[0].x,z:L.desks[0].z+.84,c:'desk'};
+ const to=officeFootpath(home,ent[0],L);assert.ok(to.some(p=>p.x===e.entrance.x&&p.z===e.entrance.z));
+ const back=officeFootpath(ent[0],home,L);assert.ok(back.some(p=>p.x===e.entrance.x&&p.z===e.entrance.z));
+ assert.deepEqual(back.at(-1),{x:home.x,z:home.z});
+ const d=createOfficeLeisureDirector({random:()=>.95,departureSpacingMs:0}),m={id:'fixture-idle',state:'idle',persona:{hobbies:['music']}};
+ let position=home,seen=new Set();for(let t=0;t<360000;t+=1000){
+  const goal=d.sample(m,{now:t,L,home,position,enabled:true,meetingActive:false});position=goal;seen.add(goal.activity);
+ }
+ assert.ok(seen.has('movie')||seen.has('game'));
+ const stop=d.sample({...m,state:'working'},{now:361000,L,home,position,enabled:false,meetingActive:false});assert.equal(stop.c,'desk');
+ const staff=[{id:'a',state:'idle'},{id:'b',state:'idle'},{id:'c',state:'working'},{id:'d',state:'idle',inConversation:true}];
+ for(const w of [160,320,390,1240]){
+  const l=officeLayout(w,4,0,{extra:350,entertainment:true}),v=officeEntertainmentVisitors(l,staff,15000,true);
+  assert.equal(v.size,2);assert.equal(new Set([...v.values()].map(x=>x.seat)).size,2);assert.ok(!v.has('c')&&!v.has('d'));
+  assert.ok([...v.values()].every(x=>x.y>l.officeHeight&&x.y<l.height&&x.x>=l.pad&&x.x<=l.w-l.pad));
+  assert.equal(officeEntertainmentVisitors(l,staff,15000,false).size,0);
+ }
 });

@@ -56,7 +56,7 @@ export function bindOfficeMode({root,getState,openMember,onStereo,onHealth,getHe
   }
   canvas.hidden=false;zoom.hidden=true;
   if(!canvas.clientWidth){notice.textContent='正在等待场景显示区域。';notice.hidden=false;return;}
-  const l=officeLayout(canvas.clientWidth,staff.length,pairs.length,{minHeight:canvas.parentElement.clientHeight,extra:assistant?350:100}),ratio=Math.min(2,Math.max(1,devicePixelRatio||1));
+  const l=officeLayout(canvas.clientWidth,staff.length,pairs.length,{minHeight:canvas.parentElement.clientHeight,extra:assistant?350:100,entertainment:true}),ratio=Math.min(2,Math.max(1,devicePixelRatio||1));
   const pixelsWide=Math.round(l.w*ratio),pixelsHigh=Math.round(l.height*ratio);
   if(canvas.width!==pixelsWide)canvas.width=pixelsWide;
   if(canvas.height!==pixelsHigh)canvas.height=pixelsHigh;
@@ -68,7 +68,7 @@ export function bindOfficeMode({root,getState,openMember,onStereo,onHealth,getHe
   layoutKey=key;
   const assistantState=assistant?.snapshot(),assistantPose=assistantState?frogWalk.sample({state:assistantState.sceneState??assistantState.state,now,spots:assistantOfficeSpots2D(l),fixed}):null;
   hits=renderOfficeScene(c,l,staff,pairs,{poses,step:fixed?0:Math.floor(now/140),theme:document.body.dataset.theme,rain,health:getHealth(),now,fixed,assistant:assistantState?{...assistantState,state:assistantState.sceneState??assistantState.state}:null,assistantPose});
-  canvas.dataset.officeTypingActors=String(poses.filter(p=>!p.walking&&p.kind==='desk'&&p.member.state==='working'&&!p.member.inConversation).length);stage.dataset.officeRenderer='two';notice.hidden=!fallback;if(fallback)notice.textContent='3D 暂不可用，已切换为 2D。';
+  canvas.dataset.officeMovieGuests=String(poses.filter(p=>!p.walking&&p.activity==='movie').length);canvas.dataset.officeGameGuests=String(poses.filter(p=>!p.walking&&p.activity==='game').length);canvas.dataset.officeTypingActors=String(poses.filter(p=>!p.walking&&p.kind==='desk'&&p.member.state==='working'&&!p.member.inConversation).length);stage.dataset.officeRenderer='two';notice.hidden=!fallback;if(fallback)notice.textContent='3D 暂不可用，已切换为 2D。';
   if(assistant){canvas.dataset.officeAssistantState=assistantState.state;canvas.dataset.officeAssistantBehavior=assistantPose.behavior;canvas.dataset.officeAssistantTyping=String(assistantPose.behavior==='work'&&assistantPose.atHome&&!assistantPose.moving);canvas.dataset.officeAssistantLocation=[assistantPose.x,assistantPose.z].map(v=>v.toFixed(2)).join(',');const hit=hits.find(h=>h.assistant&&!h.assistantDesk),desk=hits.find(h=>h.assistantDesk);if(hit)canvas.dataset.officeAssistantPoint=[(hit.x+hit.w/2)/l.w,(hit.y+20)/l.height].map(x=>x.toFixed(4)).join(',');if(desk)canvas.dataset.officeAssistantDeskPoint=[(desk.x+desk.w/2)/l.w,(desk.y+desk.h/2)/l.height].map(x=>x.toFixed(4)).join(',');}
   if(weatherAnimating)animation=setTimeout(queue,65);
   else if(!fixed){

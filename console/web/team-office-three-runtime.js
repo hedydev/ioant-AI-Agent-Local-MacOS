@@ -18,11 +18,11 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
   if(w<1||h<1)return false;
   if(w!==width||h!==height){width=w;height=h;renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2,Math.sqrt(3500000/(w*h))));renderer.setSize(w,h,false);}
   canvas.dataset.officeSkyAspect=String(model.sky.resize(w,h));
-  const aspect=w/h,depth=model.L.depth+roomExtension,span=Math.max((model.L.w+depth)/2+1, (model.L.w+depth)*.73/aspect)*(roomExtension?1.08:1);
+  const aspect=w/h,depth=model.L.depth+roomExtension,totalWidth=model.L.w+(model.L.entertainment?.w??0),span=Math.max((totalWidth+depth)/2+1, (totalWidth+depth)*.73/aspect)*(roomExtension?1.08:1);
   const {zoom,azimuth,elevation,panX,panZ}=orbit.read(),R=Math.hypot(16,17,19);
   camera.left=-span*aspect/(2*zoom);camera.right=-camera.left;camera.top=span/(2*zoom);camera.bottom=-camera.top;
   const x=R*Math.cos(elevation)*Math.sin(azimuth),z=R*Math.cos(elevation)*Math.cos(azimuth);
-  const centerZ=panZ+roomExtension/2;camera.position.set(panX+x,R*Math.sin(elevation),centerZ+z);camera.lookAt(panX,.4,centerZ);camera.updateProjectionMatrix();camera.updateMatrixWorld();
+  const centerZ=panZ+roomExtension/2,centerX=panX+(model.L.entertainment?.w??0)/2;camera.position.set(centerX+x,R*Math.sin(elevation),centerZ+z);camera.lookAt(centerX,.4,centerZ);camera.updateProjectionMatrix();camera.updateMatrixWorld();
   model.walls.left.visible=x>-.8;model.walls.rear.visible=z>-.8;
   canvas.dataset.officeCamera=[azimuth,elevation,panX,panZ,zoom].map(x=>x.toFixed(3)).join(',');
   return true;
@@ -46,7 +46,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
    if(idleProject!==projectKey){idleProject=projectKey;leisure.reset();}
    leisure.prune(new Set(staff.map(m=>m.id)),now);
    const around=officeMeetingPlan(pairs,model.L.meeting,new Set([...model.actors].filter(([,a])=>!a.reception).map(([id])=>id)));
-   let keep=false,meetingActors=0,walkingActors=0,typingActors=0;
+   let keep=false,meetingActors=0,walkingActors=0,typingActors=0,movieGuests=0,gameGuests=0;
    for(const m of staff){
     const a=model.actors.get(m.id);if(!a)continue;
     const idle=m.state==='idle'&&!a.reception&&!around.has(m.id)&&!fixed;
@@ -59,6 +59,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
     const talk=goal.c==='meet',work=m.state==='working'&&goal.c==='desk'&&!m.inConversation,rest=goal.behavior==='rest';
     const useCup=!move.active&&!fixed&&['drink','snack'].includes(goal.behavior);
     const usePhone=!move.active&&!fixed&&goal.behavior==='phone';
+    const watching=idle&&!move.active&&goal.behavior==='movie',gaming=idle&&!move.active&&goal.behavior==='game';if(watching)movieGuests++;if(gaming)gameGuests++;a.controller.visible=gaming;
     a.shell.rotation.x=!move.active&&goal.behavior==='sleep'?-.17:0;
     a.phone.visible=usePhone;
     a.shell.position.y=move.y+(move.walking ? .011*Math.abs(Math.sin(move.phase)):0);
@@ -67,7 +68,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
     for(let i=0;i<2;i++){
      const stride=fixed?0:Math.sin((move.walking?move.phase:now/125)+a.seed+(i===0?0:Math.PI));
      a.legs[i].rotation.x=move.walking?stride*.49:0;
-     a.arms[i].rotation.x=move.walking ? -stride*.45 : work ? -.5+stride*.20 : talk&&!fixed ? stride*.17 : (useCup||usePhone)&&i===1 ? -.96+stride*.15:0;
+     a.arms[i].rotation.x=move.walking ? -stride*.45 : work ? -.5+stride*.20 : talk&&!fixed ? stride*.17 : gaming?-.84+stride*.08:(useCup||usePhone)&&i===1 ? -.96+stride*.15:0;
     }
     const typing=work&&!move.active&&!a.reception;
     if(a.typing.update(typing,now,fixed,{keyY:.63-a.shell.position.y,keyReach:.67}))typingActors++;
@@ -92,6 +93,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
    canvas.dataset.officeReceptionActors=String(model.L.reception.length);
    canvas.dataset.officeMeetingActors=String(meetingActors);
    canvas.dataset.officeWalkingActors=String(walkingActors);canvas.dataset.officeTypingActors=String(typingActors);
+   canvas.dataset.officeMovieGuests=String(movieGuests);canvas.dataset.officeGameGuests=String(gameGuests);canvas.dataset.officeEntertainmentFrame=String(model.updateEntertainment({movie:movieGuests,game:gameGuests},now,fixed));
    const catGuests=[];
    if(!fixed)for(const m of staff){
     const actor=model.actors.get(m.id);

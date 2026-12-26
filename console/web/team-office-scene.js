@@ -1,4 +1,4 @@
-import {paintOfficeAssistant,paintOfficeAssistantDesk,paintOfficeAssistantRoom} from './team-office-decor.js';
+import {paintOfficeAssistant,paintOfficeAssistantDesk,paintOfficeAssistantRoom,paintEntertainmentScreen} from './team-office-decor.js';
 import {keyboardTap} from './team-office-voxel-kit.js';
 import {paintOfficeHealthBoard} from './team-office-health.js';
 import {idleOfficePose} from './team-office-idle.js';
@@ -114,11 +114,11 @@ function meeting(c,x,y,w,p,hits,step,speaker){
  text(c,p.from.name,x+8,y+72,{size:11,weight:700,width:w/2-12});text(c,p.to.name,x+w-8,y+72,{size:11,weight:700,width:w/2-12,align:'right'});
  hits.push({x,y,w:w/2,h:92,id:p.from.id},{x:x+w/2,y,w:w/2,h:92,id:p.to.id});
 }
-export function officeLayout(width,staffCount,pairCount,{minHeight=0,extra=0}={}){
+export function officeLayout(width,staffCount,pairCount,{minHeight=0,extra=0,entertainment=false}={}){
  const w=Math.max(160,Math.floor(width)),pad=w<390?10:16,gap=w<390?8:12;
  const columns=w>=770?4:w>=540?3:w<265?1:2,meetCols=w>=620?2:1;
  const height=42+32+Math.max(1,Math.ceil(pairCount/meetCols))*102+31+Math.ceil(staffCount/columns)*96+14;
- return {w,height:Math.max(height+extra,minHeight),pad,gap,columns,meetCols,amenities:extra>=100};
+ const officeHeight=Math.max(height+extra,minHeight);return {w,height:officeHeight+(entertainment?254:0),officeHeight,pad,gap,columns,meetCols,amenities:extra>=100,entertainment};
 }
 function cells(l,staff,pairs){
  const {w,pad,gap,columns,meetCols}=l;
@@ -132,11 +132,24 @@ function cells(l,staff,pairs){
  };
 }
 
+export function officeEntertainmentVisitors(l,staff,now,enabled=true){
+ const visits=new Map();if(!enabled||!l.entertainment)return visits;
+ const idle=staff.filter(m=>m.state==='idle'&&!m.inConversation);
+ const t=Math.max(0,Number(now)||0),cycle=Math.floor(t/46000),phase=t%46000;
+ if(!idle.length||phase<10500||phase>30500)return visits;
+ for(const [i,activity] of ['movie','game'].entries()){
+  if(i>=idle.length)break;
+  const member=idle[(cycle+i)%idle.length],x=l.pad+(l.w-2*l.pad)*(.25+i*.5),y=l.officeHeight+135;
+  visits.set(member.id,{x,y,face:0,mood:activity==='game'?'play':'rest',activity,kind:'idle',seat:'entertainment:'+activity});
+ }
+ return visits;
+}
 export function officeDestinations(l,staff,pairs,{now=0,animateIdle=false,idleDirector=null}={}){
- const {desks,meetings}=cells(l,staff,pairs),actors=new Map();
+ const {desks,meetings}=cells(l,staff,pairs),actors=new Map(),entertainment=officeEntertainmentVisitors(l,staff,now,animateIdle);
  idleDirector?.prune(staff.filter(m=>m.state==='idle'&&!m.inConversation).map(m=>m.id));
  let lastMood=null;
  for(const {member,x,y,w} of desks)if(!member.inConversation){
+  if(entertainment.has(member.id)){actors.set(member.id,{member,...entertainment.get(member.id)});continue;}
   const home={x:x+w/2-19,y:y+26};
   const args={...home,width:w,enabled:animateIdle,avoid:lastMood};
   const idle=idleDirector?idleDirector.sample(member,now,args):idleOfficePose(member,now,args);
@@ -161,7 +174,8 @@ export function renderOfficeScene(c,l,staff,pairs,{poses=officeDestinations(l,st
  const readyToTalk=new Map();
  officeTheme.set(c,theme);
  floor(c,w,height,rain);
- if(l.amenities)paintOfficeLounge(c,w,height,pad);
+ if(l.amenities)paintOfficeLounge(c,w,l.officeHeight??height,pad);
+ if(l.entertainment)paintOfficeEntertainment(c,l,poses,now,fixed);
  text(c,'沟通区',pad,50,{size:14,weight:720});
  text(c,pairs.length?pairs.length+' 组正在沟通':'暂无进行中的内部沟通',w-pad,53,{size:11,align:'right',ink:'#c9d7ef'});
  const y=73;
@@ -203,4 +217,18 @@ function paintOfficeLounge(c,w,h,pad){
  paint(c,mid-45,y+26,59,27,'#b59796');paint(c,mid-46,y+30,61,10,'#dbc4ac');
  paint(c,mid-46,y+38,60,14,'#9a7d81');paint(c,mid+28,y+28,29,26,'#bf9b70');
  paint(c,mid+32,y+32,21,17,'#dfc6a8');paint(c,mid+40,y+34,5,6,'#fbedd3');
+}
+
+function paintOfficeEntertainment(c,l,poses,now,fixed){
+ const y=l.officeHeight+8,span=l.w-2*l.pad,gap=8,half=(span-gap)/2;
+ paint(c,l.pad,y,span,178,'#243854');text(c,'娱乐区',l.pad+8,y+6,{size:14,weight:700});
+ for(const [i,kind] of ['movie','game'].entries()){
+  const x=l.pad+i*(half+gap),mid=x+half/2,sw=Math.min(half-12,104),sh=sw*.56;
+  text(c,kind==='movie'?'电影':'游戏',mid,y+26,{size:11,weight:600,align:'center'});
+  const sy=y+43;paint(c,mid-sw/2-3,sy-3,sw+6,sh+6,'#101b2f');
+  const active=poses.some(p=>p.activity===kind&&!p.walking);
+  paintEntertainmentScreen(c,mid-sw/2,sy,sw,sh,kind,active&&!fixed?Math.floor(now/140)%600:0);
+  paint(c,mid-23,y+137,46,17,'#8b9c91');paint(c,mid-25,y+150,50,5,'#5c6d67');
+  if(kind==='game'){paint(c,mid-8,y+130,16,6,'#263547');paint(c,mid+3,y+131,3,2,'#a2e8c2');}
+ }
 }
