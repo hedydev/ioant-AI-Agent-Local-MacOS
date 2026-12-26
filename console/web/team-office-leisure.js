@@ -89,7 +89,7 @@ export function assistantOfficeSpots3D(L){
  // Separate room extension, attached to the original entrance aisle.
  const room={x,z:front+1.70,w:3.48,d:3.40,doorZ:front};
  const home={id:'home',x,z:front+1.75,behavior:'rest'};
- return {room,home,desk:{x:home.x-.77,z:home.z,face:Math.PI/2},visits:[
+ return {room,home,desk:{x:home.x-.57,z:home.z,face:Math.PI/2},visits:[
   {id:'observe',x,z:-front+3.55,behavior:'observe'},
   {id:'lounge',x,z:front-1.78,behavior:'rest'},
   {id:'stretch',x,z:front-3.15,behavior:'stretch'},
@@ -100,7 +100,7 @@ export function assistantOfficeSpots2D(l){
  const height=l.officeHeight??l.height,y=height-218,left=l.pad+34,right=l.w-l.pad-34;
  const room={x:l.pad,y:height-330,w:l.w-2*l.pad,h:238};
  const home={id:'home',x:l.w/2-22,z:y,behavior:'rest'};
- return {room,home,desk:{x:home.x+43,z:y-8},visits:[
+ return {room,home,desk:{x:home.x+35,z:y-8},visits:[
   {id:'observe',x:left,z:y+49,behavior:'observe'},
   {id:'lounge',x:right,z:y+49,behavior:'rest'},
   {id:'stretch',x:left,z:y+17,behavior:'stretch'},

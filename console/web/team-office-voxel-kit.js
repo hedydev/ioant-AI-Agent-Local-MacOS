@@ -29,7 +29,9 @@ export function officePlan(staff){
  const entrance={x:-w/2+2.0,z:depth/2-1.66};
  const reception=waiting.map((m,i)=>({id:m.id,x:entrance.x+(i%3-1)*.66,z:entrance.z+.21-Math.floor(i/3)*.55}));
  const entertainment={x:w/2+2.0,z:depth/2-1.8,w:4.0,d:3.4,entrance:{x:w/2+.05,z:depth/2-3.14}};
- return {desks,reception,w,depth,entertainment,meeting:{x:w/2-2.70,z:-depth/2+2.1},lounge:{x:w/2-2.65,z:depth/2-1.8},entrance};
+ const side=Math.ceil(Math.max(w+entertainment.w,depth+3.4)*2)/2;
+ const outer={side,minX:-w/2,maxX:-w/2+side,minZ:-depth/2,maxZ:-depth/2+side,x:-w/2+side/2,z:-depth/2+side/2};
+ return {desks,reception,w,depth,outer,entertainment,meeting:{x:w/2-2.70,z:-depth/2+2.1},lounge:{x:w/2-2.65,z:depth/2-1.8},entrance};
 }
 // Scene-only typing animation, anchored to the visible keyboard. Two
 // mechanical fingers per hand; alternate key taps only during real work.
@@ -38,7 +40,7 @@ export function keyboardTap(now=0,index=0,fixed=false){
  const phase=Math.max(0,Number(now)||0)/135+index*Math.PI*.88;
  return Math.max(0,Math.cos(phase))**4;
 }
-export function buildKeyboardTypingRig(T,parent,box,{accent='#a5b7c8',shell='#414c59',shoulderY=.32,shoulderX=.245,reach=.64}={}){
+export function buildKeyboardTypingRig(T,parent,box,{accent='#a5b7c8',shell='#414c59',shoulderY=.32,shoulderX=.245,reach=.46}={}){
  const root=new T.Group();root.visible=false;parent.add(root);
  const axis=new T.Vector3(0,1,0),delta=new T.Vector3(),start=new T.Vector3(),end=new T.Vector3();
  const hands=[-1,1].map(side=>{
@@ -58,7 +60,7 @@ export function buildKeyboardTypingRig(T,parent,box,{accent='#a5b7c8',shell='#41
   if(!active)return false;
   for(const [i,h] of hands.entries()){
    const side=h.side,tap=keyboardTap(now,i,fixed);
-   const hand=[side*.084,keyY+.033-tap*.018,keyReach-.045],elbow=[side*.18,keyY+.09,keyReach*.45];
+   const hand=[side*.084,keyY+.033-tap*.018,keyReach-.045],elbow=[side*.18,keyY-.035,keyReach*.45];
    segment(h.upper,[side*shoulderX,shoulderY,0],elbow,.075,.085);
    segment(h.fore,elbow,hand,.067,.075);
    h.palm.position.set(...hand);

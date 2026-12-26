@@ -57,7 +57,7 @@ test('dedicated desk is outside the employee slot list and the safe walking aisl
  for(const count of [0,4,12,30]){
   const staff=Array.from({length:count},(_,i)=>({id:String(i),state:'idle',onboarded:true})),L=officePlan(staff),spots=assistantOfficeSpots3D(L);
   assert.equal(L.desks.filter(d=>d.id!==null).length,count);
-  assert.equal(spots.desk.x,spots.home.x-.77);assert.ok(spots.desk.x+.27<spots.home.x-.35);
+  assert.equal(spots.desk.x,spots.home.x-.57);assert.ok(spots.desk.x+.27<spots.home.x-.25);
   assert.ok(spots.desk.z-.55>L.depth/2&&spots.desk.z+.55<L.depth/2+spots.room.d);assert.ok(spots.desk.x-.27>-L.w/2);
   const scene=new T.Scene(),badge=parent=>{const g=new T.Group();parent.add(g);return g;};
   const a=buildOfficeAssistant(T,scene,L,badge);
@@ -160,5 +160,15 @@ test('entertainment seats are independent of lounge, have safe entry and work ca
   assert.equal(v.size,2);assert.equal(new Set([...v.values()].map(x=>x.seat)).size,2);assert.ok(!v.has('c')&&!v.has('d'));
   assert.ok([...v.values()].every(x=>x.y>l.officeHeight&&x.y<l.height&&x.x>=l.pad&&x.x<=l.w-l.pad));
   assert.equal(officeEntertainmentVisitors(l,staff,15000,false).size,0);
+ }
+});
+
+test('office floor is square and covers original floor, private and entertainment area for all roster sizes',()=>{
+ for(const count of [0,4,12,30]){
+  const L=officePlan(Array.from({length:count},(_,i)=>({id:String(i),state:'idle',onboarded:true})));
+  const o=L.outer,r=assistantOfficeSpots3D(L).room,e=L.entertainment;
+  assert.equal(o.maxX-o.minX,o.maxZ-o.minZ);
+  for(const room of [r,e]){assert.ok(room.x-room.w/2>=o.minX-.001&&room.x+room.w/2<=o.maxX+.001);assert.ok(room.z-room.d/2>=o.minZ-.001&&room.z+room.d/2<=o.maxZ+.001);}
+  assert.ok(o.side>=Math.max(L.w+e.w,L.depth+r.d));
  }
 });
