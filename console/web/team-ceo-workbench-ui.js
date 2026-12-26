@@ -63,23 +63,23 @@ export function bindCeoWorkbench({request,visible}){
 }
 
 // Owner-only office projection. No employee registration, dispatch or capability writes.
-const RUNNER_TTL=15000,REPORT_TTL=300000;
+const RUNNER_TTL=15000,REPORT_TTL=300000,REPORT_REFRESH_MS=12000;
 const steps={test:'测试',build:'构建',git:'Git',diagnose:'诊断',publish:'发布',receipt:'回执核对',inspect:'检查'};
 const reportLabels={working:'最近报告：工作中',waiting:'最近报告：等待回执',idle:'最近报告：空闲',paused:'最近报告：暂停'};
-export const UNKNOWN_ASSISTANT=Object.freeze({state:'unknown',label:'状态未知',source:'none',taskId:null,step:null,at:null,note:'暂无可信的近期状态；场景漫游仅为动画'});
+export const UNKNOWN_ASSISTANT=Object.freeze({state:'unknown',sceneState:'unknown',label:'状态未知',source:'none',taskId:null,step:null,at:null,note:'暂无可信的近期状态；角色回工位保持待命'});
 const fresh=(stamp,at,elapsed,ttl)=>Number.isSafeInteger(stamp)&&Number.isSafeInteger(at)&&at>0&&stamp>=at&&Number.isFinite(elapsed)&&elapsed>=0&&stamp-at+elapsed<ttl;
 export function officeAssistantStatus(response,elapsed=0){
  const stamp=response?.observedAt,r=response?.runnerActivity;
  if(fresh(stamp,r?.observedAt,elapsed,RUNNER_TTL)){
   const labels={working:'正在执行',waiting:'等待回执',queued:'后台排队',step_succeeded:'最近步骤通过',step_failed:'最近步骤失败'};
-  if(labels[r.state])return {state:r.state,label:labels[r.state],source:'runner',taskId:r.taskId??null,step:steps[r.step]??null,at:r.observedAt,note:'受控执行回执'};
+  if(labels[r.state])return {state:r.state,sceneState:r.state,label:labels[r.state],source:'runner',taskId:r.taskId??null,step:steps[r.step]??null,at:r.observedAt,note:'受控执行回执'};
  }
  const a=response?.reportedActivity;
- if(fresh(stamp,a?.at,elapsed,REPORT_TTL)&&reportLabels[a.state])return {state:a.state==='idle'||a.state==='paused'?a.state:'reported',label:reportLabels[a.state],source:'report',taskId:a.task_id??null,step:null,at:a.at,note:typeof a.note==='string'?a.note.slice(0,500):''};
+ if(fresh(stamp,a?.at,elapsed,REPORT_TTL)&&reportLabels[a.state])return {state:a.state==='idle'||a.state==='paused'?a.state:'reported',sceneState:a.state,label:reportLabels[a.state],source:'report',taskId:a.task_id??null,step:null,at:a.at,note:typeof a.note==='string'?a.note.slice(0,500):''};
  return UNKNOWN_ASSISTANT;
 }
 export function bindOfficeAssistant({request,dialog,onChange=()=>{},onWorkbench=()=>{}}){
- let enabled=false,loading=false,queuedReport=false,generation=0,response=null,report=null,received=0,stamp=0,signature='';
+ let enabled=false,loading=false,queuedReport=false,generation=0,response=null,report=null,received=0,stamp=0,reportRead=-Infinity,signature='';
  const $=s=>dialog.querySelector(s);
  const current=()=>officeAssistantStatus(response,Math.max(0,performance.now()-received));
  function paint(){
@@ -92,17 +92,17 @@ export function bindOfficeAssistant({request,dialog,onChange=()=>{},onWorkbench=
   $('[data-assistant-time]').textContent=v.at?new Date(v.at).toLocaleString(document.documentElement.lang||undefined,{hour12:false}):'—';
  }
  async function refresh(includeReport=false){
-  if(!enabled||document.hidden)return;if(loading){queuedReport ||= includeReport;return;}
+  if(!enabled||document.hidden)return;includeReport ||= performance.now()-reportRead>=REPORT_REFRESH_MS;if(loading){queuedReport ||= includeReport;return;}
   loading=true;const g=generation,started=performance.now();
-  try{const next=await request({action:includeReport?'ceoWorkbenchList':'ceoRunnerStatus'});if(g===generation){if(!Number.isSafeInteger(next?.observedAt)){response=null;report=null;stamp=0;}else if(next.observedAt>=stamp){if(includeReport)report=next.activity??null;stamp=next.observedAt;response={observedAt:stamp,runnerActivity:next.runnerActivity??null,reportedActivity:report};received=started;}}}
+  try{const next=await request({action:includeReport?'ceoWorkbenchList':'ceoRunnerStatus'});if(g===generation){if(!Number.isSafeInteger(next?.observedAt)){response=null;report=null;stamp=0;}else if(next.observedAt>=stamp){if(includeReport){report=next.activity??null;reportRead=performance.now();}stamp=next.observedAt;response={observedAt:stamp,runnerActivity:next.runnerActivity??null,reportedActivity:report};received=started;}}}
   catch{if(g===generation){response=null;report=null;stamp=0;}}
   finally{loading=false;paint();if(enabled&&(queuedReport||g!==generation)){const takeReport=queuedReport||g!==generation;queuedReport=false;void refresh(takeReport);}}
  }
  const close=()=>{if(dialog.open)dialog.close();};
  $('[data-assistant-workbench]').onclick=()=>{close();onWorkbench();};
  const timer=setInterval(()=>{if(enabled&&!document.hidden){void refresh();paint();}},4000);
- const onVisibility=()=>{if(!document.hidden&&enabled)void refresh();};document.addEventListener('visibilitychange',onVisibility);
+ const onVisibility=()=>{if(!document.hidden&&enabled)void refresh(true);};document.addEventListener('visibilitychange',onVisibility);
  return {snapshot:current,open(){if(!enabled)return;const directory=document.getElementById('officeDirectoryDialog');if(directory?.open)directory.close();if(!dialog.open)dialog.showModal();paint();void refresh(true);},close,
- setActive(next){next=Boolean(next);if(next===enabled)return;enabled=next;generation++;response=null;report=null;queuedReport=false;stamp=0;received=0;paint();if(next)void refresh(true);else close();},
+ setActive(next){next=Boolean(next);if(next===enabled)return;enabled=next;generation++;response=null;report=null;queuedReport=false;stamp=0;received=0;reportRead=-Infinity;paint();if(next)void refresh(true);else close();},
  dispose(){enabled=false;clearInterval(timer);document.removeEventListener('visibilitychange',onVisibility);close();}};
 }

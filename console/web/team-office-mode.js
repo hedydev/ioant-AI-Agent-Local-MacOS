@@ -66,14 +66,14 @@ export function bindOfficeMode({root,getState,openMember,onStereo,onHealth,getHe
   const key=JSON.stringify([project,page,l.w]),now=performance.now(),fixed=Boolean(reduced?.matches);
   const poses=motion.sample(officeDestinations(l,staff,pairs,{now,animateIdle:!fixed,idleDirector}),now,{snap:fixed||layoutKey!==key});
   layoutKey=key;
-  const assistantState=assistant?.snapshot(),assistantPose=assistantState?frogWalk.sample({state:assistantState.state,now,spots:assistantOfficeSpots2D(l),fixed}):null;
-  hits=renderOfficeScene(c,l,staff,pairs,{poses,step:fixed?0:Math.floor(now/140),theme:document.body.dataset.theme,rain,health:getHealth(),now,fixed,assistant:assistantState,assistantPose});
+  const assistantState=assistant?.snapshot(),assistantPose=assistantState?frogWalk.sample({state:assistantState.sceneState??assistantState.state,now,spots:assistantOfficeSpots2D(l),fixed}):null;
+  hits=renderOfficeScene(c,l,staff,pairs,{poses,step:fixed?0:Math.floor(now/140),theme:document.body.dataset.theme,rain,health:getHealth(),now,fixed,assistant:assistantState?{...assistantState,state:assistantState.sceneState??assistantState.state}:null,assistantPose});
   stage.dataset.officeRenderer='two';notice.hidden=!fallback;if(fallback)notice.textContent='3D 暂不可用，已切换为 2D。';
   if(assistant){canvas.dataset.officeAssistantState=assistantState.state;canvas.dataset.officeAssistantBehavior=assistantPose.behavior;canvas.dataset.officeAssistantLocation=[assistantPose.x,assistantPose.z].map(v=>v.toFixed(2)).join(',');const hit=hits.find(h=>h.assistant&&!h.assistantDesk),desk=hits.find(h=>h.assistantDesk);if(hit)canvas.dataset.officeAssistantPoint=[(hit.x+hit.w/2)/l.w,(hit.y+20)/l.height].map(x=>x.toFixed(4)).join(',');if(desk)canvas.dataset.officeAssistantDeskPoint=[(desk.x+desk.w/2)/l.w,(desk.y+desk.h/2)/l.height].map(x=>x.toFixed(4)).join(',');}
   if(weatherAnimating)animation=setTimeout(queue,65);
   else if(!fixed){
    if(poses.some(p=>p.walking))queue();
-   else if(pairs.length||staff.some(m=>m.state==='working')||assistantState&&assistantState.state!=='paused')animation=setTimeout(queue,140);
+   else if(pairs.length||staff.some(m=>m.state==='working')||assistantState&&(assistantPose?.moving||['working','waiting','queued','idle'].includes(assistantState.sceneState??assistantState.state)))animation=setTimeout(queue,140);
    else if(staff.some(m=>m.state==='idle')||getHealth().some(r=>['success','danger'].includes(r.tone)))animation=setTimeout(queue,180);
   }
  }

@@ -17,7 +17,7 @@ test('newer runner evidence is authoritative, finite freshness and terminal stat
 });
 test('fresh manual report does not masquerade as actual running or authorize an action',()=>{
  const r={observedAt:1000,reportedActivity:{state:'working',task_id:'BR-15',note:'开发',at:999}};
- assert.equal(officeAssistantStatus(r).state,'reported');assert.match(officeAssistantStatus(r).label,/最近报告/);
+ assert.equal(officeAssistantStatus(r).state,'reported');assert.equal(officeAssistantStatus(r).sceneState,'working');assert.match(officeAssistantStatus(r).label,/最近报告/);
  assert.equal(officeAssistantStatus(undefined),UNKNOWN_ASSISTANT);assert.equal(officeAssistantStatus({observedAt:1000,runnerActivity:{...runner,observedAt:1001}}),UNKNOWN_ASSISTANT);
  assert.equal(officeAssistantStatus({...r,reportedActivity:{...r.reportedActivity,state:'paused'}}).state,'paused');
 });
@@ -39,8 +39,8 @@ test('office projection reuses owner-only read action, never exposes task table 
 test('independent assistant has cosmetic wandering, safe aisle and a real-work return',()=>{
  const L=officePlan(Array.from({length:12},(_,i)=>({id:String(i),state:'idle',onboarded:true})));const spots=assistantOfficeSpots3D(L);
  assert.ok(spots.home.z>L.depth/2);assert.ok(spots.room.d>=3);for(const p of [spots.home,...spots.visits]){assert.ok(p.x>L.desks.at(-1).x+.6||p.x===L.meeting.x-2.51);assert.ok(p.z>-L.depth/2&&p.z<L.depth/2+spots.room.d);assert.equal(p.x,L.meeting.x-2.51);}
- const a=createAssistantWander({random:()=>0,speed:1.2});let pose=a.sample({state:'unknown',now:0,spots}),moved=false;
- for(let t=100;t<=7000;t+=100){pose=a.sample({state:'unknown',now:t,spots});moved ||= pose.moving;}assert.ok(moved);assert.ok(Math.hypot(pose.x-spots.home.x,pose.z-spots.home.z)>.3);
+ const a=createAssistantWander({random:()=>0,speed:1.2});let pose=a.sample({state:'idle',now:0,spots}),moved=false;
+ for(let t=100;t<=7000;t+=100){pose=a.sample({state:'idle',now:t,spots});moved ||= pose.moving;}assert.ok(moved);assert.ok(Math.hypot(pose.x-spots.home.x,pose.z-spots.home.z)>.3);
  for(let t=7100;t<=20000;t+=100)pose=a.sample({state:'working',now:t,spots});assert.equal(pose.atHome,true);assert.equal(pose.behavior,'work');
  const p=a.sample({state:'paused',now:20100,spots});assert.equal(p.moving,false);assert.equal(p.behavior,'rest');
  const fixed=a.sample({state:'unknown',now:30000,spots,fixed:true});assert.equal(fixed.atHome,true);assert.equal(fixed.moving,false);
@@ -108,4 +108,15 @@ test('private office uses the main floor palette and global plank grid, plus fra
   assert.ok(a.room.children.some(x=>x.userData.assistantRoomLabel));
   a.dispose();
  }
+});
+
+test('unknown, waiting and terminal evidence never initiates cosmetic leisure; only explicit idle does',()=>{
+ const spots=assistantOfficeSpots3D(officePlan([]));
+ const a=createAssistantWander({random:()=>0,speed:2});
+ for(const state of ['unknown','waiting','queued','step_succeeded','step_failed','reported','working']){
+  a.reset();for(let t=0;t<20000;t+=100){const p=a.sample({state,now:t,spots});assert.equal(p.atHome,true);assert.equal(p.moving,false);assert.notEqual(p.behavior,'coffee');}
+ }
+ const report={state:'waiting',task_id:'BR-16',at:1000,note:'等待'};
+ assert.equal(officeAssistantStatus({observedAt:1001,reportedActivity:report}).sceneState,'waiting');
+ assert.equal(officeAssistantStatus({observedAt:301001,reportedActivity:report}).sceneState,'unknown');
 });
