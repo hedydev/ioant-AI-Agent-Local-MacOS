@@ -111,7 +111,7 @@ export function assistantFloorPlanks(L,r){
  }
  return boards;
 }
-export function paintOfficeAssistantRoom(c,l,theme='dark'){
+export function paintOfficeAssistantRoom(c,l,theme='dark',name='CEO 助理'){
  const {room:r,home}=assistantOfficeSpots2D(l),day=theme==='light',center=r.x+r.w/2;
  const rect=(x,y,w,h,color)=>{c.fillStyle=color;c.fillRect(Math.round(x),Math.round(y),w,h);};
  // Use the existing scene's continuous tiled floor, not a separate green fill.
@@ -120,7 +120,7 @@ export function paintOfficeAssistantRoom(c,l,theme='dark'){
  // Cutaway wall with a doorway facing the adjacent office; no floating overlay.
  rect(r.x,r.y,(r.w-48)/2,5,wall);rect(center+24,r.y,(r.w-48)/2,5,wall);
  rect(r.x,r.y,5,r.h,wall);rect(r.x+r.w-5,r.y,5,r.h,wall);rect(r.x,r.y+r.h-5,r.w,5,wall);
- c.textAlign='center';c.textBaseline='top';c.font='700 13px system-ui';c.fillStyle=day?'#193328':'#e8f0ff';c.fillText('小跳蛙办公室',center,r.y+10,r.w-12);
+ c.textAlign='center';c.textBaseline='top';c.font='700 13px system-ui';c.fillStyle=day?'#193328':'#e8f0ff';c.fillText(name+'办公室',center,r.y+10,r.w-12);
  paintAssistantPortrait(c,r.x+8,r.y+26,Math.min(66,r.w*.28),Math.min(44,r.w*.28*2/3));
  // Low shelf and plant clarify this is a room, not an empty corridor.
  if(r.w>=210){rect(r.x+12,r.y+112,26,35,'#806d51');rect(r.x+14,r.y+113,22,3,'#bd9c71');for(let i=0;i<3;i++)rect(r.x+16+i*6,r.y+121,4,13,i%2?'#a8c493':'#d3c4a5');rect(r.x+r.w-29,r.y+117,15,12,'#99745c');rect(r.x+r.w-24,r.y+102,5,17,'#587951');rect(r.x+r.w-30,r.y+103,16,8,'#9aca78');}
@@ -144,7 +144,7 @@ export function paintOfficeAssistantDesk(c,l,theme='dark',seated=false){
  c.restore();return h;
 }
 export function officeAssistantHit(l,pose=null){const home=assistantOfficeSpots2D(l).home,x=pose?.x??home.x,z=pose?.z??home.z;return {x:x-32,y:z-30,w:64,h:60,assistant:true};}
-export function paintOfficeAssistant(c,l,state,now=0,fixed=false,pose=null){
+export function paintOfficeAssistant(c,l,state,now=0,fixed=false,pose=null,name='CEO 助理'){
  const h=officeAssistantHit(l,pose),x=h.x+h.w/2,y=h.y+22,m=assistantMotion(state,now,fixed),walking=Boolean(pose?.moving&&!fixed);
  const seated=Boolean(pose?.atHome&&!pose?.moving),stride=walking?(Math.sin(pose.phase)>0?2:-2):0,hop=seated?-4:walking?Math.abs(Math.sin(pose.phase))*2:m.hop*11,sip=assistantCoffeeSip(pose,now,fixed);
  c.save();c.fillStyle='#263e3e';c.fillRect(x-12,y+24,24,4);c.translate(Math.round(x),Math.round(y-hop));
@@ -162,7 +162,7 @@ export function paintOfficeAssistant(c,l,state,now=0,fixed=false,pose=null){
  if(pose?.behavior==='work'&&!typing){rect(6,10,8,10,dark);rect(7,11,6,6,'#8ce8bb');}
  if(sip.visible){const b=11-Math.round(sip.lift*12);rect(10,b,7,11,'#c2d6d7');rect(11,b+3,5,7,'#744327');rect(11,b+1,2,3,'#d9f4f6');rect(14,b+2,2,3,'#a7dce7');rect(9,b-1,9,2,'#cce9e9');rect(14,b-4,1,4,'#536b69');}
  c.restore();
- c.save();c.font='600 10px system-ui';c.textBaseline='middle';c.textAlign='center';c.fillStyle='#10232e';c.fillRect(x-32,h.y+46,64,14);c.fillStyle='#f7f9f4';c.fillText('小跳蛙',x,h.y+53);c.fillStyle=m.tone;c.beginPath();c.arc(x+19,h.y+10,3,0,Math.PI*2);c.fill();c.restore();return h;
+ c.save();c.font='600 10px system-ui';c.textBaseline='middle';c.textAlign='center';c.fillStyle='#10232e';c.fillRect(x-32,h.y+46,64,14);c.fillStyle='#f7f9f4';c.fillText(name,x,h.y+53,60);c.fillStyle=m.tone;c.beginPath();c.arc(x+19,h.y+10,3,0,Math.PI*2);c.fill();c.restore();return h;
 }
 export function buildOfficeAssistant(T,scene,L,roleBadge,{random=Math.random,roomDecor=null}={}){
  const spots=assistantOfficeSpots3D(L),director=createAssistantWander({random}),root=new T.Group(),body=new T.Group();root.position.set(spots.home.x,.04,spots.home.z);scene.add(root);root.add(body);
@@ -236,7 +236,7 @@ export function buildOfficeAssistant(T,scene,L,roleBadge,{random=Math.random,roo
  block(room,.23,.18,.23,-1.30,.14,1.16,woodMat);
  block(room,.045,.30,.045,-1.30,.37,1.16,trim);
  block(room,.28,.10,.21,-1.30,.52,1.16,accent);
- const roomLabel=(roomDecor?.sign??roleBadge)(room,'小跳蛙办公室',-1.13,1.30,-1.05,colors.ink);roomLabel.userData.assistantRoomLabel=true;
+ const roomLabel=(roomDecor?.sign??roleBadge)(room,'CEO 助理办公室',-1.13,1.30,-1.05,colors.ink);roomLabel.userData.assistantRoomLabel=true;
  // Desk and chair are separate scene objects, never employee slots.
  const desk=new T.Group();desk.position.set(spots.desk.x,.04,spots.desk.z);desk.rotation.y=spots.desk.face;scene.add(desk);
  const chair=new T.Group();chair.position.set(spots.home.x,.04,spots.home.z);chair.rotation.y=-Math.PI/2;room.add(chair);chair.position.set(spots.home.x-r.x,.04,spots.home.z-r.z);
@@ -274,9 +274,10 @@ export function buildOfficeAssistant(T,scene,L,roleBadge,{random=Math.random,roo
  const tablet=new T.Mesh(tabletGeo,black);tablet.position.set(.19,.33,.19);tablet.rotation.z=-.12;tablet.visible=false;body.add(tablet);
  block(tablet,.10,.105,.004,0,0,.014,accent);
  const light=block(root,.06,.06,.06,.29,.89,0,indicator);
- const label=roleBadge(root,'小跳蛙',0,1.17,0,'#b8eb56');
+ const label=roleBadge(root,'CEO 助理',0,1.17,0,'#b8eb56');
  const marker=new T.Mesh(markerGeo,invisible);marker.position.y=.54;marker.userData.officeAssistant=true;root.add(marker);
- return {marker,root,room,chair,desk,deskMarker,update(state,now,fixed,heading,neighbors=[]){const pose=director.sample({state,now,spots,fixed,neighbors}),m=assistantMotion(state,now,fixed),stride=pose.moving?Math.sin(pose.phase):0,hop=pose.moving?Math.abs(Math.sin(pose.phase))*.055:m.hop*.35;root.position.x=shadow.position.x=pose.x;root.position.z=shadow.position.z=pose.z;root.rotation.y=pose.moving?pose.heading:pose.atHome?-Math.PI/2:pose.behavior==='observe'?-Math.PI/2:heading;const rest=pose.behavior==='rest'&&!fixed,sip=assistantCoffeeSip(pose,now,fixed);body.scale.set(1+(m.scaleX-1)*.35,1+(m.scaleY-1)*.35-(rest?.025:0),1+(m.scaleX-1)*.35);const seated=pose.atHome&&!pose.moving;body.position.y=seated?.13:hop;screenMat.color.set(seated?'#619d81':'#10151e');screenMat.emissive.set(seated?'#75dbae':'#000000');screenMat.emissiveIntensity=seated?.32:0;const typingNow=pose.behavior==='work'&&seated;typing.update(typingNow,now,fixed,{keyY:.61-body.position.y,keyReach:.47});tablet.visible=pose.behavior==='work'&&!seated;cup.visible=sip.visible;for(const arm of arms)arm.visible=!typingNow;for(let i=0;i<2;i++){legs[i].rotation.x=seated?-1.32:(i?1:-1)*stride*.40;arms[i].rotation.x=pose.moving?(i?-1:1)*stride*.44:pose.behavior==='work'&&!fixed?-.42+Math.sin(now/220+i)*.12:pose.behavior==='stretch'&&!fixed?-.95:rest?-.16:0;}if(sip.visible){const angle=-.55-1.60*sip.lift;arms[1].rotation.x=angle;cup.position.set(arms[1].position.x,arms[1].position.y-.176*Math.cos(angle)+.035,-.176*Math.sin(angle)+.085);}indicator.color.set(m.tone);return {animated:!fixed&&(pose.moving||m.animated||sip.visible),...pose,coffee:sip.visible,seated,typing:typingNow};},dispose(){for(const g of [cube,shadowGeo,markerGeo,tabletGeo,portraitGeometry])g?.dispose();portraitTexture?.dispose();for(const m of materials)m.dispose();}};
+ let lastName='CEO 助理';
+ return {marker,root,room,chair,desk,deskMarker,setDisplayName(name='CEO 助理'){if(name===lastName)return;lastName=name;roomLabel.userData.setText?.(name+'办公室');label.userData.setText?.(name);},update(state,now,fixed,heading,neighbors=[]){const pose=director.sample({state,now,spots,fixed,neighbors}),m=assistantMotion(state,now,fixed),stride=pose.moving?Math.sin(pose.phase):0,hop=pose.moving?Math.abs(Math.sin(pose.phase))*.055:m.hop*.35;root.position.x=shadow.position.x=pose.x;root.position.z=shadow.position.z=pose.z;root.rotation.y=pose.moving?pose.heading:pose.atHome?-Math.PI/2:pose.behavior==='observe'?-Math.PI/2:heading;const rest=pose.behavior==='rest'&&!fixed,sip=assistantCoffeeSip(pose,now,fixed);body.scale.set(1+(m.scaleX-1)*.35,1+(m.scaleY-1)*.35-(rest?.025:0),1+(m.scaleX-1)*.35);const seated=pose.atHome&&!pose.moving;body.position.y=seated?.13:hop;screenMat.color.set(seated?'#619d81':'#10151e');screenMat.emissive.set(seated?'#75dbae':'#000000');screenMat.emissiveIntensity=seated?.32:0;const typingNow=pose.behavior==='work'&&seated;typing.update(typingNow,now,fixed,{keyY:.61-body.position.y,keyReach:.47});tablet.visible=pose.behavior==='work'&&!seated;cup.visible=sip.visible;for(const arm of arms)arm.visible=!typingNow;for(let i=0;i<2;i++){legs[i].rotation.x=seated?-1.32:(i?1:-1)*stride*.40;arms[i].rotation.x=pose.moving?(i?-1:1)*stride*.44:pose.behavior==='work'&&!fixed?-.42+Math.sin(now/220+i)*.12:pose.behavior==='stretch'&&!fixed?-.95:rest?-.16:0;}if(sip.visible){const angle=-.55-1.60*sip.lift;arms[1].rotation.x=angle;cup.position.set(arms[1].position.x,arms[1].position.y-.176*Math.cos(angle)+.035,-.176*Math.sin(angle)+.085);}indicator.color.set(m.tone);return {animated:!fixed&&(pose.moving||m.animated||sip.visible),...pose,coffee:sip.visible,seated,typing:typingNow};},dispose(){for(const g of [cube,shadowGeo,markerGeo,tabletGeo,portraitGeometry])g?.dispose();portraitTexture?.dispose();for(const m of materials)m.dispose();}};
 }
 
 // Original silent miniature screen graphics. The displays are decorative,

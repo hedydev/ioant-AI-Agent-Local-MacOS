@@ -1,3 +1,4 @@
+import {createAssistantIdentityReader} from '../console/team-assistant-identity.mjs';
 import {openCeoWorkbench} from '../console/ceo-workbench-store.mjs';
 import {startBrowserBindingPublisher,readBrowserBindingConfig} from '../console/team-browser-binding-display.mjs';
 import {createConsoleServer} from '../console/http-server.mjs';
@@ -21,7 +22,8 @@ if(adapterPath){
  for(const p of config.initialProjects??[]){if(!teamService.listProjects().some(x=>x.projectKey===p.projectKey))await teamService.registerProjectType(p.projectKey,'development');}
  if(typeof config.authorizeTalent==='function')talentCatalog=openTeamTalentCatalog(join(config.dataRoot,'talent-catalog.sqlite'));
  ceoWorkbench=openCeoWorkbench(join(config.dataRoot,"ceo-assistant-tasks.sqlite"));
- const execute=createTeamOperator({ceoWorkbench,service:teamService,authorize:config.authorizeOperator,talentCatalog,authorizeTalent:config.authorizeTalent,authorizeProjectSetup:config.authorizeProjectSetup,projectLabels:new Map((config.initialProjects??[]).map(p=>[p.projectKey,p.label??p.projectKey]))});
+ const readAssistantIdentity=createAssistantIdentityReader({port:Number(process.env.OPENCLAW_DOT_IDENTITY_PORT),token:process.env.OPENCLAW_DOT_IDENTITY_TOKEN,profileId:process.env.OPENCLAW_DOT_IDENTITY_PROFILE,generation:process.env.OPENCLAW_DOT_IDENTITY_GENERATION});
+ const execute=createTeamOperator({ceoWorkbench,readAssistantIdentity,service:teamService,authorize:config.authorizeOperator,talentCatalog,authorizeTalent:config.authorizeTalent,authorizeProjectSetup:config.authorizeProjectSetup,projectLabels:new Map((config.initialProjects??[]).map(p=>[p.projectKey,p.label??p.projectKey]))});
  teamOperator=request=>execute({kind:'local-console'},request);
  try{
   const binding=readBrowserBindingConfig(config.dataRoot);

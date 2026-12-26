@@ -78,14 +78,21 @@ export function officeAssistantStatus(response,elapsed=0){
  if(fresh(stamp,a?.at,elapsed,REPORT_TTL)&&reportLabels[a.state])return {state:a.state==='idle'||a.state==='paused'?a.state:'reported',sceneState:a.state,label:reportLabels[a.state],source:'report',taskId:a.task_id??null,step:null,at:a.at,note:typeof a.note==='string'?a.note.slice(0,500):''};
  return UNKNOWN_ASSISTANT;
 }
+export const DEFAULT_ASSISTANT_NAME='CEO 助理';
+export function officeAssistantName(identity,elapsed=0){
+ const name=identity?.displayName,age=identity?.ageMs;
+ return typeof name==='string'&&name.length>0&&name.trim()===name&&[...name].length<=64&&!/[\p{Cc}\p{Cf}\uFFF9-\uFFFB]/u.test(name)&&Number.isSafeInteger(age)&&age>=0&&Number.isFinite(elapsed)&&elapsed>=0&&age+elapsed<15000?name:DEFAULT_ASSISTANT_NAME;
+}
+export function officeAssistantTitle(name){return !name||name===DEFAULT_ASSISTANT_NAME?DEFAULT_ASSISTANT_NAME:name+' · '+DEFAULT_ASSISTANT_NAME;}
 export function bindOfficeAssistant({request,dialog,onChange=()=>{},onWorkbench=()=>{}}){
  let enabled=false,loading=false,queuedReport=false,generation=0,response=null,report=null,received=0,stamp=0,reportRead=-Infinity,signature='';
  const $=s=>dialog.querySelector(s);
- const current=()=>officeAssistantStatus(response,Math.max(0,performance.now()-received));
+ const current=()=>{const elapsed=Math.max(0,performance.now()-received);return {...officeAssistantStatus(response,elapsed),displayName:officeAssistantName(response?.assistantIdentity,elapsed)};};
  function paint(){
   const v=current();const key=JSON.stringify(v);
   if(key!==signature){signature=key;onChange();}
   if(!dialog.open)return;
+  $('#officeAssistantTitle').textContent=officeAssistantTitle(v.displayName);
   const state=$('[data-assistant-state]');state.textContent=v.label;state.dataset.state=v.state;
   $('[data-assistant-task]').textContent=v.taskId?[v.taskId,v.step].filter(Boolean).join(' · '):'—';
   $('[data-assistant-note]').textContent=v.note||'—';
@@ -94,7 +101,7 @@ export function bindOfficeAssistant({request,dialog,onChange=()=>{},onWorkbench=
  async function refresh(includeReport=false){
   if(!enabled||document.hidden)return;includeReport ||= performance.now()-reportRead>=REPORT_REFRESH_MS;if(loading){queuedReport ||= includeReport;return;}
   loading=true;const g=generation,started=performance.now();
-  try{const next=await request({action:includeReport?'ceoWorkbenchList':'ceoRunnerStatus'});if(g===generation){if(!Number.isSafeInteger(next?.observedAt)){response=null;report=null;stamp=0;}else if(next.observedAt>=stamp){if(includeReport){report=next.activity??null;reportRead=performance.now();}stamp=next.observedAt;response={observedAt:stamp,runnerActivity:next.runnerActivity??null,reportedActivity:report};received=started;}}}
+  try{const next=await request({action:includeReport?'ceoWorkbenchList':'ceoRunnerStatus'});if(g===generation){if(!Number.isSafeInteger(next?.observedAt)){response=null;report=null;stamp=0;}else if(next.observedAt>=stamp){if(includeReport){report=next.activity??null;reportRead=performance.now();}stamp=next.observedAt;response={observedAt:stamp,runnerActivity:next.runnerActivity??null,reportedActivity:report,assistantIdentity:next.assistantIdentity??null};received=started;}}}
   catch{if(g===generation){response=null;report=null;stamp=0;}}
   finally{loading=false;paint();if(enabled&&(queuedReport||g!==generation)){const takeReport=queuedReport||g!==generation;queuedReport=false;void refresh(takeReport);}}
  }

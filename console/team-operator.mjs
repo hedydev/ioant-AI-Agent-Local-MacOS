@@ -26,7 +26,7 @@ function employeeOverview(board,projectKey){
 }
 
 // Transport must authenticate the operator independently of request content.
-export function createTeamOperator({service,authorize,projectLabels=new Map(),talentCatalog,authorizeTalent,authorizeProjectSetup,ceoWorkbench}={}){
+export function createTeamOperator({service,authorize,projectLabels=new Map(),talentCatalog,authorizeTalent,authorizeProjectSetup,ceoWorkbench,readAssistantIdentity=async()=>null}={}){
  if(!service||typeof authorize!=='function')throw new Error('operator_dependencies_required');
  async function executeAction(principal,request){
   if(!request||typeof request!=='object'||Array.isArray(request))throw new Error('invalid_operator_request');
@@ -84,8 +84,11 @@ export function createTeamOperator({service,authorize,projectLabels=new Map(),ta
    if(principal?.kind!=='local-console'||!ceoWorkbench)throw Error('operator_access_denied');
    const keys={ceoRunnerStatus:['action'],ceoWorkbenchList:['action'],ceoWorkbenchAdd:['action','row'],ceoWorkbenchUpdate:['action','id','expectedRevision','patch'],ceoWorkbenchHistory:['action','id']}[action];
    if(Object.keys(request).length!==keys.length||!keys.every(k=>Object.hasOwn(request,k)))throw Error('invalid_operator_action');
-   if(action==='ceoRunnerStatus')return {runnerActivity:ceoWorkbench.runner.observation(),observedAt:Date.now()};
-   if(action==='ceoWorkbenchList')return ceoWorkbench.list();
+   if(action==='ceoRunnerStatus'||action==='ceoWorkbenchList'){
+    let assistantIdentity=null;try{assistantIdentity=await readAssistantIdentity();}catch{}
+    if(action==='ceoRunnerStatus')return {runnerActivity:ceoWorkbench.runner.observation(),observedAt:Date.now(),assistantIdentity};
+    return {...ceoWorkbench.list(),assistantIdentity};
+   }
    if(action==='ceoWorkbenchAdd')return ceoWorkbench.add(request.row);
    if(action==='ceoWorkbenchHistory')return ceoWorkbench.history(request.id);
    return ceoWorkbench.update({id:request.id,expectedRevision:request.expectedRevision,patch:request.patch});

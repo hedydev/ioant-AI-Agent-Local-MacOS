@@ -66,9 +66,9 @@ export function createOfficeWorld(T){
  }
  function sign(scene,value,x,y,z,tint){
   const cn=document.createElement('canvas');cn.width=512;cn.height=128;
-  const c=cn.getContext('2d');c.scale(2,2);c.clearRect(0,0,256,64);c.font='600 29px system-ui';c.textAlign='center';c.textBaseline='middle';const width=Math.min(244,Math.ceil(c.measureText(value).width)+28);c.fillStyle='rgba(7,12,20,.72)';c.beginPath();c.roundRect((256-width)/2,8,width,48,13);c.fill();c.fillStyle='#fff';c.fillText(value,128,32,width-24);
+  const c=cn.getContext('2d');c.scale(2,2);const paint=value=>{c.clearRect(0,0,256,64);c.font='600 29px system-ui';c.textAlign='center';c.textBaseline='middle';const width=Math.min(244,Math.ceil(c.measureText(value).width)+28);c.fillStyle='rgba(7,12,20,.72)';c.beginPath();c.roundRect((256-width)/2,8,width,48,13);c.fill();c.fillStyle='#fff';c.fillText(value,128,32,width-24);};paint(value);
   const tex=new T.CanvasTexture(cn);tex.colorSpace=T.SRGBColorSpace;textures.add(tex);
-  const m=new T.SpriteMaterial({map:tex,transparent:true,depthWrite:false});const sprite=new T.Sprite(m);sprite.position.set(x,y,z);sprite.scale.set(2.22,.555,1);scene.add(sprite);return sprite;
+  const m=new T.SpriteMaterial({map:tex,transparent:true,depthWrite:false});const sprite=new T.Sprite(m);sprite.position.set(x,y,z);sprite.scale.set(2.22,.555,1);sprite.userData.setText=value=>{paint(value);tex.needsUpdate=true;};scene.add(sprite);return sprite;
  }
  function plant(p,x,z,colors,height=.85){
   box(p,.38,.29,.38,x,.15,z,colors.warm);box(p,.42,.06,.42,x,.31,z,colors.outline);
@@ -77,14 +77,14 @@ export function createOfficeWorld(T){
  }
  function roleBadge(parent,value,x,y,z,accent,chat=false){
   const canvas=document.createElement('canvas');canvas.width=384;canvas.height=112;
-  const ctx=canvas.getContext('2d');ctx.scale(2,2);ctx.fillStyle=chat?'#2363c7':'rgba(7,12,20,.74)';ctx.beginPath();ctx.roundRect(4,4,184,46,16);ctx.fill();
+  const ctx=canvas.getContext('2d');ctx.scale(2,2);const paint=value=>{ctx.clearRect(0,0,192,56);ctx.fillStyle=chat?'#2363c7':'rgba(7,12,20,.74)';ctx.beginPath();ctx.roundRect(4,4,184,46,16);ctx.fill();
   ctx.strokeStyle=accent;ctx.lineWidth=3;ctx.stroke();ctx.fillStyle='#fff';
   if(chat){
    for(const p of [75,96,117]){ctx.beginPath();ctx.arc(p,27,4.5,0,Math.PI*2);ctx.fill();}
-  }else{ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='600 24px system-ui';ctx.fillText(value,96,28,168);}
+  }else{ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='600 24px system-ui';ctx.fillText(value,96,28,168);}};paint(value);
   const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;textures.add(tex);
   const s=new T.Sprite(new T.SpriteMaterial({map:tex,transparent:true,depthWrite:false}));
-  s.position.set(x,y,z);s.scale.set(chat ? .52:1.08,chat ? .22:.31,1);s.renderOrder=5;parent.add(s);return s;
+  s.position.set(x,y,z);s.scale.set(chat ? .52:1.08,chat ? .22:.31,1);s.renderOrder=5;s.userData.setText=value=>{paint(value);tex.needsUpdate=true;};parent.add(s);return s;
  }
  function leisureMap(action){
   if(leisureMaps.has(action))return leisureMaps.get(action);

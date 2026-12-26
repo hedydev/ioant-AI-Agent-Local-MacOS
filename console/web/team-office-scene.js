@@ -206,7 +206,7 @@ export function renderOfficeScene(c,l,staff,pairs,{poses=officeDestinations(l,st
  }
  const bx=w-pad-149;paintOfficeHealthBoard(c,bx,72,148,76,health,now,fixed);
  hits.unshift({x:bx,y:72,w:148,h:76,health:true});
- if(assistant){paintOfficeAssistantRoom(c,l,theme);hits.unshift(paintOfficeAssistantDesk(c,l,theme,Boolean(assistantPose?.atHome&&!assistantPose?.moving)));hits.unshift(paintOfficeAssistant(c,l,assistant.state,now,fixed,assistantPose));}
+ if(assistant){paintOfficeAssistantRoom(c,l,theme,assistant.displayName);hits.unshift(paintOfficeAssistantDesk(c,l,theme,Boolean(assistantPose?.atHome&&!assistantPose?.moving)));hits.unshift(paintOfficeAssistant(c,l,assistant.state,now,fixed,assistantPose,assistant.displayName));}
  return hits;
 }
 
