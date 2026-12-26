@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {officeAssistantStatus,UNKNOWN_ASSISTANT} from '../console/web/team-ceo-workbench-ui.js';
-import {assistantMotion,officeAssistantHit,assistantDeskHit,assistantCoffeeSip,buildOfficeAssistant} from '../console/web/team-office-decor.js';
+import {assistantMotion,officeAssistantHit,assistantDeskHit,assistantCoffeeSip,assistantFloorPlanks,buildOfficeAssistant} from '../console/web/team-office-decor.js';
 import {officeLayout} from '../console/web/team-office-scene.js';
 import {createAssistantWander,assistantOfficeSpots2D,assistantOfficeSpots3D} from '../console/web/team-office-leisure.js';
 import {officePlan} from '../console/web/team-office-voxel-kit.js';
@@ -92,4 +92,20 @@ test('3D cup prop is only visible in a coffee rest, not at the desk or during wo
  for(let t=100;t<=10000;t+=100){const p=a.update('idle',t,false,0);if(p.coffee){coffee=true;break;}}
  assert.equal(coffee,true);assert.equal(a.update('working',10100,false,0).coffee,false);
  assert.equal(a.update('idle',10200,true,0).coffee,false);a.dispose();
+});
+
+test('private office uses the main floor palette and global plank grid, plus framed keepsake',()=>{
+ for(const count of [0,4,12,30]){
+  const L=officePlan(Array.from({length:count},(_,i)=>({id:String(i),onboarded:true,state:'idle'}))),{room:r}=assistantOfficeSpots3D(L),planks=assistantFloorPlanks(L,r);
+  assert.ok(planks.length>=8);for(const p of planks){assert.ok(p.w>0&&p.w<=.35900001);assert.ok(Math.abs(p.x)+p.w/2<=r.w/2+.00001);}
+  const color={outline:'#111111',wall:'#222222',tile:'#333333',tileAlt:'#444444',tileShade:'#555555',ink:'#ffffff'},scene=new T.Scene();
+  const badge=(parent)=>{const o=new T.Group();parent.add(o);return o;};
+  const a=buildOfficeAssistant(T,scene,L,badge,{roomDecor:{colors:color}});
+  const floor=a.room.children.find(x=>x.userData.assistantFloor);
+  assert.equal(floor.material.color.getHexString(),'333333');
+  assert.ok(a.room.children.filter(x=>x.userData.assistantPlank).every(m=>['333333','444444','555555'].includes(m.material.color.getHexString())));
+  assert.ok(a.room.children.some(x=>x.userData.assistantPortrait));
+  assert.ok(a.room.children.some(x=>x.userData.assistantRoomLabel));
+  a.dispose();
+ }
 });

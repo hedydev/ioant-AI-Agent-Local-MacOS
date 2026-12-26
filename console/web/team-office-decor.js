@@ -80,16 +80,47 @@ export function assistantDeskHit(l){
  const spot=assistantOfficeSpots2D(l).desk,w=Math.min(116,l.w-2*l.pad);
  return {x:spot.x-w/2,y:spot.z-15,w,h:42,assistant:true,assistantDesk:true};
 }
+// An original stylized keepsake: a generic smiling CEO and the lime robot.
+// No camera image, external asset, or real person's likeness is used.
+export function paintAssistantPortrait(c,x,y,w,h){
+ c.save();c.translate(x,y);c.scale(w/384,h/256);
+ const rect=(a,b,ww,hh,color)=>{c.fillStyle=color;c.fillRect(a,b,ww,hh);};
+ const circle=(a,b,r,color)=>{c.fillStyle=color;c.beginPath();c.arc(a,b,r,0,Math.PI*2);c.fill();};
+ rect(0,0,384,256,'#a87c54');rect(9,9,366,238,'#e5d2aa');rect(17,17,350,222,'#b7d3c9');
+ circle(300,52,24,'#f7e5ae');
+ rect(17,185,350,54,'#93b7aa');
+ // Smiling CEO's simple face and blue jacket.
+ rect(45,177,154,62,'#466580');circle(121,119,65,'#f1c36f');
+ circle(101,107,6,'#354452');circle(141,107,6,'#354452');
+ c.strokeStyle='#354452';c.lineWidth=7;c.lineCap='round';c.beginPath();c.arc(121,121,24,.2,Math.PI-.2);c.stroke();
+ // Familiar frog robot visor and green brow pods.
+ rect(208,180,123,59,'#78a95c');rect(222,186,95,36,'#d5edb6');
+ rect(200,70,134,115,'#476958');rect(205,76,124,101,'#a6d95f');
+ rect(207,53,37,29,'#82b75c');rect(290,53,37,29,'#82b75c');
+ rect(215,91,104,66,'#242a34');rect(231,108,19,15,'#dbffb6');rect(283,108,19,15,'#dbffb6');
+ rect(254,138,26,5,'#a6d95f');rect(249,132,5,6,'#a6d95f');rect(280,132,5,6,'#a6d95f');
+ c.restore();
+}
+// Cut boards on the original global X grid; shade repeats exactly as in the main floor.
+export function assistantFloorPlanks(L,r){
+ const left=r.x-r.w/2+.05,right=r.x+r.w/2-.05,origin=-L.w/2+.16,boards=[];
+ for(let i=Math.floor((left-origin-.18)/.38);origin+i*.38-.18<right;i++){
+  const center=origin+i*.38,lo=Math.max(left,center-.359/2),hi=Math.min(right,center+.359/2);
+  if(hi>lo)boards.push({x:(lo+hi)/2-r.x,w:hi-lo,index:i});
+ }
+ return boards;
+}
 export function paintOfficeAssistantRoom(c,l,theme='dark'){
  const {room:r,home}=assistantOfficeSpots2D(l),day=theme==='light';
  const rect=(x,y,w,h,color)=>{c.fillStyle=color;c.fillRect(Math.round(x),Math.round(y),w,h);};
- const wall=day?'#789284':'#59756e',floor=day?'#dbe9d5':'#30453e';
- c.save();rect(r.x,r.y,r.w,r.h,floor);
- for(let x=r.x+5;x<r.x+r.w-5;x+=24)rect(x,r.y+6,1,r.h-12,day?'#c4d5bd':'#3a5149');
+ // Use the existing scene's continuous tiled floor, not a separate green fill.
+ const wall=day?'#95aaa7':'#5b6c87';
+ c.save();
  // Cutaway wall with a doorway facing the adjacent office; no floating overlay.
  rect(r.x,r.y,(r.w-48)/2,5,wall);rect(home.x+24,r.y,(r.w-48)/2,5,wall);
  rect(r.x,r.y,5,r.h,wall);rect(r.x+r.w-5,r.y,5,r.h,wall);rect(r.x,r.y+r.h-5,r.w,5,wall);
- c.textAlign='center';c.textBaseline='top';c.font='600 11px system-ui';c.fillStyle=day?'#314d3b':'#d7edcb';c.fillText('小跳蛙 · 独立办公室',home.x,r.y+10, r.w-12);
+ c.textAlign='center';c.textBaseline='top';c.font='700 13px system-ui';c.fillStyle=day?'#193328':'#e8f0ff';c.fillText('小跳蛙办公室',home.x,r.y+10,r.w-12);
+ paintAssistantPortrait(c,r.x+8,r.y+26,Math.min(66,r.w*.28),Math.min(44,r.w*.28*2/3));
  // Low shelf and plant clarify this is a room, not an empty corridor.
  if(r.w>=210){rect(r.x+12,r.y+112,26,35,'#806d51');rect(r.x+14,r.y+113,22,3,'#bd9c71');for(let i=0;i<3;i++)rect(r.x+16+i*6,r.y+121,4,13,i%2?'#a8c493':'#d3c4a5');rect(r.x+r.w-29,r.y+117,15,12,'#99745c');rect(r.x+r.w-24,r.y+102,5,17,'#587951');rect(r.x+r.w-30,r.y+103,16,8,'#9aca78');}
  // Seat and backrest are centred behind the desk, on their own floor tile.
@@ -130,7 +161,7 @@ export function paintOfficeAssistant(c,l,state,now=0,fixed=false,pose=null){
  c.restore();
  c.save();c.font='600 10px system-ui';c.textBaseline='middle';c.textAlign='center';c.fillStyle='#10232e';c.fillRect(x-32,h.y+46,64,14);c.fillStyle='#f7f9f4';c.fillText('小跳蛙',x,h.y+53);c.fillStyle=m.tone;c.beginPath();c.arc(x+19,h.y+10,3,0,Math.PI*2);c.fill();c.restore();return h;
 }
-export function buildOfficeAssistant(T,scene,L,roleBadge,{random=Math.random}={}){
+export function buildOfficeAssistant(T,scene,L,roleBadge,{random=Math.random,roomDecor=null}={}){
  const spots=assistantOfficeSpots3D(L),director=createAssistantWander({random}),root=new T.Group(),body=new T.Group();root.position.set(spots.home.x,.04,spots.home.z);scene.add(root);root.add(body);
  // Same voxel proportions, panel materials and stance as spaceRobot (scale 4).
  // A frog-themed green shell with two compact brow pods and a dark LED visor.
@@ -139,8 +170,13 @@ export function buildOfficeAssistant(T,scene,L,roleBadge,{random=Math.random}={}
  const materials=[mat(lime),mat(shellGreen),mat(dark),mat(trimGreen),mat('#a5b7c8'),mat('#d5edb6'),new T.MeshBasicMaterial({color:white}),new T.MeshBasicMaterial({color:lime}),new T.MeshBasicMaterial({color:tones.unknown}),new T.MeshBasicMaterial({visible:false}),new T.MeshBasicMaterial({color:'#19352c',opacity:.23,transparent:true,depthWrite:false})];
  const [accent,armor,black,trim,metal,panel,eyes,led,indicator,invisible,shadowMat]=materials;
  const woodMat=mat('#aa825b'),screenMat=mat('#3b6558'),coffeeMat=mat('#633a25'),iceMat=mat('#d0eff5'),cupMat=mat('#bdd9dc'),glassMat=new T.MeshStandardMaterial({color:'#b8dce8',roughness:.25,transparent:true,opacity:.32,depthWrite:false});
- const roomFloor=mat('#536b5b'),roomWall=mat('#829a88'),roomBase=mat('#334940'),rugMat=mat('#6b8974');
- materials.push(woodMat,screenMat,coffeeMat,iceMat,cupMat,glassMat,roomFloor,roomWall,roomBase,rugMat);
+ materials.push(woodMat,screenMat,coffeeMat,iceMat,cupMat,glassMat);
+ const colors=roomDecor?.colors??{outline:'#2c414c',wall:'#455c65',tile:'#54615f',tileAlt:'#4c5857',design:'#486d82',ink:'#d2e5dd'};
+ const roomMaterials=new Map(),roomAsset=roomDecor?.box??((parent,w,h,d,x,y,z,color)=>{
+  if(!roomMaterials.has(color)){const m=mat(color);roomMaterials.set(color,m);materials.push(m);}
+  return block(parent,w,h,d,x,y,z,roomMaterials.get(color));
+ });
+ let portraitTexture=null,portraitGeometry=null;
  function block(parent,w,h,d,x,y,z,material){const q=new T.Mesh(cube,material);q.position.set(x,y,z);q.scale.set(w,h,d);parent.add(q);return q;}
  const shadow=new T.Mesh(shadowGeo,shadowMat);shadow.rotation.x=-Math.PI/2;shadow.scale.set(1.22,.75,1);shadow.position.set(spots.home.x,.074,spots.home.z);scene.add(shadow);
  block(body,.38,.26,.26,0,.32,0,accent);
@@ -167,17 +203,29 @@ export function buildOfficeAssistant(T,scene,L,roleBadge,{random=Math.random}={}
  // Extend the main floor beyond its former front boundary. Low cutaway
  // walls preserve the isometric view; the middle doorway opens to the aisle.
  const room=new T.Group(),r=spots.room;room.position.set(r.x,0,r.z);scene.add(room);
- block(room,r.w+.18,.35,r.d+.18,0,-.23,0,roomBase);
- block(room,r.w,.07,r.d,0,-.017,0,roomFloor);
- block(room,2.65,.025,2.22,0,.038,.18,rugMat);
- for(const side of [-1,1]){
-  block(room,.10,.93,r.d,side*r.w/2,.465,0,roomWall);
-  block(room,.16,.06,r.d,side*r.w/2,.955,0,trim);
-  block(room,1.13,.93,.10,side*1.16,.465,-r.d/2,roomWall);
-  block(room,1.15,.06,.16,side*1.16,.955,-r.d/2,trim);
+ roomAsset(room,r.w+.36,.35,r.d+.36,0,-.23,0,colors.outline);
+ const floor=roomAsset(room,r.w,.07,r.d,0,-.017,0,colors.tile);floor.userData.assistantFloor=true;
+ for(const b of assistantFloorPlanks(L,r)){
+  const color=b.index%4===0?colors.tileAlt:b.index%7===2&&colors.tileShade?colors.tileShade:colors.tile;
+  const plank=roomAsset(room,b.w,.008,r.d-.1,b.x,.023,0,color);plank.userData.assistantPlank=true;
  }
- block(room,r.w,.22,.10,0,.11,r.d/2,roomWall);
- block(room,r.w,.06,.16,0,.26,r.d/2,trim);
+ for(const side of [-1,1]){
+  roomAsset(room,.10,.93,r.d,side*r.w/2,.465,0,colors.wall);
+  roomAsset(room,.16,.06,r.d,side*r.w/2,.955,0,colors.outline);
+  roomAsset(room,1.13,.93,.10,side*1.16,.465,-r.d/2,colors.wall);
+  roomAsset(room,1.15,.06,.16,side*1.16,.955,-r.d/2,colors.outline);
+ }
+ roomAsset(room,r.w,.22,.10,0,.11,r.d/2,colors.wall);
+ roomAsset(room,r.w,.06,.16,0,.26,r.d/2,colors.outline);
+ // Framed joint portrait on the inner left wall, facing into the office.
+ const portraitFrame=roomAsset(room,.065,.67,.94,-r.w/2+.084,.54,.00,'#725747');portraitFrame.userData.assistantPortrait=true;
+ if(typeof document!=='undefined'){
+  const sheet=document.createElement('canvas');sheet.width=384;sheet.height=256;paintAssistantPortrait(sheet.getContext('2d'),0,0,384,256);
+  portraitTexture=new T.CanvasTexture(sheet);portraitTexture.colorSpace=T.SRGBColorSpace;
+  portraitGeometry=new T.PlaneGeometry(.88,.59);
+  const portraitMat=new T.MeshBasicMaterial({map:portraitTexture,toneMapped:false});materials.push(portraitMat);
+  const portrait=new T.Mesh(portraitGeometry,portraitMat);portrait.position.set(-r.w/2+.121,.54,0);portrait.rotation.y=Math.PI/2;portrait.userData.assistantPortrait=true;room.add(portrait);
+ }
  // Shelving and a small plant sit behind the work zone, clear of the doorway.
  block(room,.36,.68,.70,1.30,.34,1.04,woodMat);
  block(room,.32,.035,.65,1.30,.71,1.04,trim);
@@ -185,7 +233,7 @@ export function buildOfficeAssistant(T,scene,L,roleBadge,{random=Math.random}={}
  block(room,.23,.18,.23,-1.30,.14,1.16,woodMat);
  block(room,.045,.30,.045,-1.30,.37,1.16,trim);
  block(room,.28,.10,.21,-1.30,.52,1.16,accent);
- const roomLabel=roleBadge(room,'小跳蛙办公室',-1.13,1.20,-1.05,'#b8eb56');roomLabel.scale.set(1.51,.26,1);
+ const roomLabel=(roomDecor?.sign??roleBadge)(room,'小跳蛙办公室',-1.13,1.30,-1.05,colors.ink);roomLabel.userData.assistantRoomLabel=true;
  // Desk and chair are separate scene objects, never employee slots.
  const desk=new T.Group();desk.position.set(spots.desk.x,.04,spots.desk.z);desk.rotation.y=spots.desk.face;scene.add(desk);
  const chair=new T.Group();chair.position.set(spots.home.x,.04,spots.home.z);chair.rotation.y=-Math.PI/2;room.add(chair);chair.position.set(spots.home.x-r.x,.04,spots.home.z-r.z);
@@ -222,7 +270,7 @@ export function buildOfficeAssistant(T,scene,L,roleBadge,{random=Math.random}={}
  const tablet=new T.Mesh(tabletGeo,black);tablet.position.set(.19,.33,.19);tablet.rotation.z=-.12;tablet.visible=false;body.add(tablet);
  block(tablet,.10,.105,.004,0,0,.014,accent);
  const light=block(root,.06,.06,.06,.29,.89,0,indicator);
- const label=roleBadge(root,'小跳蛙 · CEO 助理',0,1.12,0,'#b8eb56');label.scale.set(1.30,.28,1);
+ const label=roleBadge(root,'小跳蛙',0,1.17,0,'#b8eb56');
  const marker=new T.Mesh(markerGeo,invisible);marker.position.y=.54;marker.userData.officeAssistant=true;root.add(marker);
- return {marker,root,room,chair,desk,deskMarker,update(state,now,fixed,heading,neighbors=[]){const pose=director.sample({state,now,spots,fixed,neighbors}),m=assistantMotion(state,now,fixed),stride=pose.moving?Math.sin(pose.phase):0,hop=pose.moving?Math.abs(Math.sin(pose.phase))*.055:m.hop*.35;root.position.x=shadow.position.x=pose.x;root.position.z=shadow.position.z=pose.z;root.rotation.y=pose.moving?pose.heading:pose.atHome?-Math.PI/2:pose.behavior==='observe'?-Math.PI/2:heading;const rest=pose.behavior==='rest'&&!fixed,sip=assistantCoffeeSip(pose,now,fixed);body.scale.set(1+(m.scaleX-1)*.35,1+(m.scaleY-1)*.35-(rest?.025:0),1+(m.scaleX-1)*.35);const seated=pose.atHome&&!pose.moving;body.position.y=seated?.055:hop;tablet.visible=pose.behavior==='work'&&pose.atHome;cup.visible=sip.visible;for(let i=0;i<2;i++){legs[i].rotation.x=seated?-1.32:(i?1:-1)*stride*.40;arms[i].rotation.x=pose.moving?(i?-1:1)*stride*.44:pose.behavior==='work'&&!fixed?-.42+Math.sin(now/220+i)*.12:pose.behavior==='stretch'&&!fixed?-.95:rest?-.16:0;}if(sip.visible){const angle=-.55-1.60*sip.lift;arms[1].rotation.x=angle;cup.position.set(arms[1].position.x,arms[1].position.y-.176*Math.cos(angle)+.035,-.176*Math.sin(angle)+.085);}indicator.color.set(m.tone);return {animated:!fixed&&state!=='paused',...pose,coffee:sip.visible,seated};},dispose(){for(const g of [cube,shadowGeo,markerGeo,tabletGeo])g.dispose();for(const m of materials)m.dispose();}};
+ return {marker,root,room,chair,desk,deskMarker,update(state,now,fixed,heading,neighbors=[]){const pose=director.sample({state,now,spots,fixed,neighbors}),m=assistantMotion(state,now,fixed),stride=pose.moving?Math.sin(pose.phase):0,hop=pose.moving?Math.abs(Math.sin(pose.phase))*.055:m.hop*.35;root.position.x=shadow.position.x=pose.x;root.position.z=shadow.position.z=pose.z;root.rotation.y=pose.moving?pose.heading:pose.atHome?-Math.PI/2:pose.behavior==='observe'?-Math.PI/2:heading;const rest=pose.behavior==='rest'&&!fixed,sip=assistantCoffeeSip(pose,now,fixed);body.scale.set(1+(m.scaleX-1)*.35,1+(m.scaleY-1)*.35-(rest?.025:0),1+(m.scaleX-1)*.35);const seated=pose.atHome&&!pose.moving;body.position.y=seated?.055:hop;tablet.visible=pose.behavior==='work'&&pose.atHome;cup.visible=sip.visible;for(let i=0;i<2;i++){legs[i].rotation.x=seated?-1.32:(i?1:-1)*stride*.40;arms[i].rotation.x=pose.moving?(i?-1:1)*stride*.44:pose.behavior==='work'&&!fixed?-.42+Math.sin(now/220+i)*.12:pose.behavior==='stretch'&&!fixed?-.95:rest?-.16:0;}if(sip.visible){const angle=-.55-1.60*sip.lift;arms[1].rotation.x=angle;cup.position.set(arms[1].position.x,arms[1].position.y-.176*Math.cos(angle)+.035,-.176*Math.sin(angle)+.085);}indicator.color.set(m.tone);return {animated:!fixed&&state!=='paused',...pose,coffee:sip.visible,seated};},dispose(){for(const g of [cube,shadowGeo,markerGeo,tabletGeo,portraitGeometry])g?.dispose();portraitTexture?.dispose();for(const m of materials)m.dispose();}};
 }

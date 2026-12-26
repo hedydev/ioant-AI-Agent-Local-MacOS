@@ -251,7 +251,7 @@ export function createOfficeWorld(T){
     arms:[obj.children[5],obj.children[8]],legs:[obj.children[4],obj.children[7]],seed:Math.random(),last:null});
   }
   const cat=buildOfficeCat(T,scene,L,box);
-  const assistant=buildOfficeAssistant(T,scene,L,roleBadge);
+  const assistant=buildOfficeAssistant(T,scene,L,roleBadge,{roomDecor:{colors:c,box,sign}});
   return {assistant,stereo:decor.stereo,healthBoard:decor.healthBoard,updateHealth:decor.updateHealth,scene,L,actors,walls,cat,sky,spotlights:lights.spots,dispose(){assistant.dispose();windowView?.geometry.dispose();windowView?.material.dispose();decor.dispose();for(const m of lights.screenMaterial.values())m.dispose();for(const x of actors.values())x.invisible.dispose();scene.traverse(o=>{if(o.isSprite)o.material.dispose();});}};
  }
  return {build,dispose(){cube.dispose();disc.dispose();shadowMaterial.dispose();for(const m of materials.values())m.dispose();for(const t of textures)t.dispose();}};
