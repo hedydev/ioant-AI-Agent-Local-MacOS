@@ -1,4 +1,4 @@
-const MAX_OFFICE_ZOOM=2.13;
+export const MAX_OFFICE_ZOOM=5.5;
 // A separate visual director: verified team states are inputs, never produced here.
 export function officeRoleLabel(role) {
  return ({lead:'技术负责人',developer:'开发工程师',qa:'QA 测试',devops:'运维',designer:'设计',reviewer:'评审',writer:'文档',product:'产品'})[role]??'项目员工';
@@ -26,7 +26,7 @@ export function officeIdleDestination({seed,now,L,home,persona}){
  return {x:L.entrance.x+.40,z:L.entrance.z-.83,face:.5,c:'walk',behavior:'look'};
 }
 export function bindOfficeOrbit(canvas,changed){
- let azimuth=Math.atan2(16,19),elevation=Math.atan2(17,Math.hypot(16,19)),panX=0,panZ=0,zoom=1,drag=false,centroid=null;
+ let azimuth=Math.atan2(16,19),elevation=Math.atan2(17,Math.hypot(16,19)),panX=0,panZ=0,zoom=1,drag=false,centroid=null,view={span:18,height:600,limit:10};
  const start={azimuth,elevation};const tracked=new Map(),limit=(n,a,b)=>Math.max(a,Math.min(b,n));
  function update(){changed();}
  function snapshot(){
@@ -36,14 +36,14 @@ export function bindOfficeOrbit(canvas,changed){
   return {x:(list[0].x+list[1].x)/2,y:(list[0].y+list[1].y)/2,d:Math.hypot(list[0].x-list[1].x,list[0].y-list[1].y)};
  }
  function pan(dx,dy){
-  const amount=.018/zoom,theta=azimuth;
-  panX=limit(panX+(-dx*Math.cos(theta)+dy*Math.sin(theta))*amount,-5,5);
-  panZ=limit(panZ+(dx*Math.sin(theta)+dy*Math.cos(theta))*amount,-5,5);
+  const amount=view.span/Math.max(1,view.height)/zoom,theta=azimuth,groundY=dy/Math.max(.35,Math.sin(elevation));
+  panX=limit(panX+(-dx*Math.cos(theta)-groundY*Math.sin(theta))*amount,-view.limit,view.limit);
+  panZ=limit(panZ+(dx*Math.sin(theta)-groundY*Math.cos(theta))*amount,-view.limit,view.limit);
  }
  canvas.addEventListener('contextmenu',e=>e.preventDefault());
  canvas.addEventListener('pointerdown',e=>{
   if(!tracked.size)drag=false;
-  tracked.set(e.pointerId,{x:e.clientX,y:e.clientY,mode:e.button===2||e.shiftKey?'pan':'orbit'});
+  tracked.set(e.pointerId,{x:e.clientX,y:e.clientY,mode:e.button===2||e.shiftKey||e.pointerType==='touch'&&zoom>1.1?'pan':'orbit'});
   try{canvas.setPointerCapture(e.pointerId);}catch{}
   centroid=snapshot();
  });
@@ -56,7 +56,7 @@ export function bindOfficeOrbit(canvas,changed){
   if(tracked.size>1&&centroid){
    if(centroid.d>0&&next.d>0)zoom=limit(zoom*next.d/centroid.d,.65,MAX_OFFICE_ZOOM);
    pan(next.x-centroid.x,next.y-centroid.y);
-  }else if(prev.mode==='pan')pan(dx,dy);
+  }else if(prev.mode==='pan'||e.pointerType==='touch'&&zoom>1.1)pan(dx,dy);
   else{azimuth-=dx*.008;elevation=limit(elevation+dy*.006,.38,1.14);}
   centroid=next;update();
  });
@@ -65,6 +65,7 @@ export function bindOfficeOrbit(canvas,changed){
  return {
   suppressClick:(e)=>{if(!e.detail)return false;const skip=drag;drag=false;return skip;},
   read:()=>({azimuth,elevation,panX,panZ,zoom}),
+  setView(next){if(Number.isFinite(next?.span)&&Number.isFinite(next?.height)&&Number.isFinite(next?.limit)&&next.span>0&&next.height>0&&next.limit>0){view={...next};panX=limit(panX,-view.limit,view.limit);panZ=limit(panZ,-view.limit,view.limit);}},
   zoomBy(n){zoom=limit(zoom+n,.65,MAX_OFFICE_ZOOM);update();},
   reset(){({azimuth,elevation}=start);panX=panZ=0;zoom=1;update();}
  };

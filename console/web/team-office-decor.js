@@ -151,7 +151,7 @@ export function paintOfficeAssistant(c,l,state,now=0,fixed=false,pose=null){
  // Match the native 2D employee's pixel geometry and silhouette; frog motif is the armor, not animal anatomy.
  const rect=(a,b,w,h,color)=>{c.fillStyle=color;c.fillRect(Math.round(a),Math.round(b),w,h);};
  const typing=pose?.behavior==='work'&&pose?.atHome&&!walking;
- if(typing){for(const [i,yy] of [6,12].entries()){const tap=Math.round(keyboardTap(now,i,fixed)*2);rect(9,yy,23,3,'#a5b7c8');rect(31,yy-1,7,4,'#82b75c');for(const digit of [0,1])rect(37,yy-1+digit*3-tap,5,2,'#d5edb6');}}
+ if(typing){for(const [i,yy] of [6,12].entries()){const tap=Math.round(keyboardTap(now,i,fixed)*2);rect(9,yy,15,3,'#a5b7c8');rect(23,yy-1,7,4,'#82b75c');for(const digit of [0,1])rect(29,yy-1+digit*3-tap,5,2,'#d5edb6');}}
  const lift=pose?.behavior==='stretch'&&!fixed?4:0;
  for(const side of [-1,1]){rect(side<0?-8:-1,16+side*stride,8,7,dark);rect(side<0?-9:3,22+side*stride,6,4,trimGreen);const armLift=side===1&&sip.visible?Math.round(sip.lift*12):lift;rect(side<0?-12:8,9+side*stride-armLift,4,10,'#a5b7c8');rect(side<0?-12:8,16+side*stride-armLift,4,3,lime);}
  rect(-8,8,16,12,dark);rect(-6,9,12,9,lime);rect(-4,10,8,5,'#d5edb6');
@@ -206,12 +206,12 @@ export function buildOfficeAssistant(T,scene,L,roleBadge,{random=Math.random,roo
  // Extend the main floor beyond its former front boundary. Low cutaway
  // walls preserve the isometric view; the middle doorway opens to the aisle.
  const room=new T.Group(),r=spots.room;room.position.set(r.x,0,r.z);scene.add(room);
- roomAsset(room,r.w+.36,.35,r.d+.36,0,-.23,0,colors.outline);
+ if(!roomDecor?.sharedFloor){roomAsset(room,r.w+.36,.35,r.d+.36,0,-.23,0,colors.outline);
  const floor=roomAsset(room,r.w,.07,r.d,0,-.017,0,colors.tile);floor.userData.assistantFloor=true;
  for(const b of assistantFloorPlanks(L,r)){
   const color=b.index%4===0?colors.tileAlt:b.index%7===2&&colors.tileShade?colors.tileShade:colors.tile;
   const plank=roomAsset(room,b.w,.008,r.d-.1,b.x,.023,0,color);plank.userData.assistantPlank=true;
- }
+ }}
  for(const side of [-1,1]){
   roomAsset(room,.10,.93,r.d,side*r.w/2,.465,0,colors.wall);
   roomAsset(room,.16,.06,r.d,side*r.w/2,.955,0,colors.outline);
@@ -240,10 +240,10 @@ export function buildOfficeAssistant(T,scene,L,roleBadge,{random=Math.random,roo
  // Desk and chair are separate scene objects, never employee slots.
  const desk=new T.Group();desk.position.set(spots.desk.x,.04,spots.desk.z);desk.rotation.y=spots.desk.face;scene.add(desk);
  const chair=new T.Group();chair.position.set(spots.home.x,.04,spots.home.z);chair.rotation.y=-Math.PI/2;room.add(chair);chair.position.set(spots.home.x-r.x,.04,spots.home.z-r.z);
- block(chair,.39,.09,.39,0,.22,0,armor);
- block(chair,.40,.35,.075,0,.43,-.18,trim);
- block(chair,.34,.25,.025,0,.43,-.13,armor);
- block(chair,.065,.16,.065,0,.10,0,black);
+ block(chair,.39,.09,.39,0,.275,0,armor);
+ block(chair,.40,.35,.075,0,.485,-.18,trim);
+ block(chair,.34,.25,.025,0,.485,-.13,armor);
+ block(chair,.065,.215,.065,0,.127,0,black);
  block(chair,.46,.045,.07,0,.035,0,black);block(chair,.07,.045,.46,0,.035,0,black);
  for(const side of [-1,1])block(chair,.055,.061,.08,side*.20,.025,0,black);
  block(desk,1.10,.065,.54,0,.56,0,woodMat);
@@ -270,13 +270,13 @@ export function buildOfficeAssistant(T,scene,L,roleBadge,{random=Math.random,roo
  block(cup,.035,.028,.034,-.022,.046,.015,iceMat);
  block(cup,.031,.025,.032,.022,.044,-.018,iceMat);
  block(cup,.012,.076,.012,.030,.090,-.020,trim);
- const typing=buildKeyboardTypingRig(T,body,roomAsset,{accent:'#a5b7c8',shell:lime,shoulderY:.391,reach:.67});
+ const typing=buildKeyboardTypingRig(T,body,roomAsset,{accent:'#a5b7c8',shell:lime,shoulderY:.391,reach:.47});
  const tablet=new T.Mesh(tabletGeo,black);tablet.position.set(.19,.33,.19);tablet.rotation.z=-.12;tablet.visible=false;body.add(tablet);
  block(tablet,.10,.105,.004,0,0,.014,accent);
  const light=block(root,.06,.06,.06,.29,.89,0,indicator);
  const label=roleBadge(root,'小跳蛙',0,1.17,0,'#b8eb56');
  const marker=new T.Mesh(markerGeo,invisible);marker.position.y=.54;marker.userData.officeAssistant=true;root.add(marker);
- return {marker,root,room,chair,desk,deskMarker,update(state,now,fixed,heading,neighbors=[]){const pose=director.sample({state,now,spots,fixed,neighbors}),m=assistantMotion(state,now,fixed),stride=pose.moving?Math.sin(pose.phase):0,hop=pose.moving?Math.abs(Math.sin(pose.phase))*.055:m.hop*.35;root.position.x=shadow.position.x=pose.x;root.position.z=shadow.position.z=pose.z;root.rotation.y=pose.moving?pose.heading:pose.atHome?-Math.PI/2:pose.behavior==='observe'?-Math.PI/2:heading;const rest=pose.behavior==='rest'&&!fixed,sip=assistantCoffeeSip(pose,now,fixed);body.scale.set(1+(m.scaleX-1)*.35,1+(m.scaleY-1)*.35-(rest?.025:0),1+(m.scaleX-1)*.35);const seated=pose.atHome&&!pose.moving;body.position.y=seated?.055:hop;const typingNow=pose.behavior==='work'&&seated;typing.update(typingNow,now,fixed,{keyY:.61-body.position.y,keyReach:.67});tablet.visible=pose.behavior==='work'&&!seated;cup.visible=sip.visible;for(const arm of arms)arm.visible=!typingNow;for(let i=0;i<2;i++){legs[i].rotation.x=seated?-1.32:(i?1:-1)*stride*.40;arms[i].rotation.x=pose.moving?(i?-1:1)*stride*.44:pose.behavior==='work'&&!fixed?-.42+Math.sin(now/220+i)*.12:pose.behavior==='stretch'&&!fixed?-.95:rest?-.16:0;}if(sip.visible){const angle=-.55-1.60*sip.lift;arms[1].rotation.x=angle;cup.position.set(arms[1].position.x,arms[1].position.y-.176*Math.cos(angle)+.035,-.176*Math.sin(angle)+.085);}indicator.color.set(m.tone);return {animated:!fixed&&(pose.moving||m.animated||sip.visible),...pose,coffee:sip.visible,seated,typing:typingNow};},dispose(){for(const g of [cube,shadowGeo,markerGeo,tabletGeo,portraitGeometry])g?.dispose();portraitTexture?.dispose();for(const m of materials)m.dispose();}};
+ return {marker,root,room,chair,desk,deskMarker,update(state,now,fixed,heading,neighbors=[]){const pose=director.sample({state,now,spots,fixed,neighbors}),m=assistantMotion(state,now,fixed),stride=pose.moving?Math.sin(pose.phase):0,hop=pose.moving?Math.abs(Math.sin(pose.phase))*.055:m.hop*.35;root.position.x=shadow.position.x=pose.x;root.position.z=shadow.position.z=pose.z;root.rotation.y=pose.moving?pose.heading:pose.atHome?-Math.PI/2:pose.behavior==='observe'?-Math.PI/2:heading;const rest=pose.behavior==='rest'&&!fixed,sip=assistantCoffeeSip(pose,now,fixed);body.scale.set(1+(m.scaleX-1)*.35,1+(m.scaleY-1)*.35-(rest?.025:0),1+(m.scaleX-1)*.35);const seated=pose.atHome&&!pose.moving;body.position.y=seated?.13:hop;const typingNow=pose.behavior==='work'&&seated;typing.update(typingNow,now,fixed,{keyY:.61-body.position.y,keyReach:.47});tablet.visible=pose.behavior==='work'&&!seated;cup.visible=sip.visible;for(const arm of arms)arm.visible=!typingNow;for(let i=0;i<2;i++){legs[i].rotation.x=seated?-1.32:(i?1:-1)*stride*.40;arms[i].rotation.x=pose.moving?(i?-1:1)*stride*.44:pose.behavior==='work'&&!fixed?-.42+Math.sin(now/220+i)*.12:pose.behavior==='stretch'&&!fixed?-.95:rest?-.16:0;}if(sip.visible){const angle=-.55-1.60*sip.lift;arms[1].rotation.x=angle;cup.position.set(arms[1].position.x,arms[1].position.y-.176*Math.cos(angle)+.035,-.176*Math.sin(angle)+.085);}indicator.color.set(m.tone);return {animated:!fixed&&(pose.moving||m.animated||sip.visible),...pose,coffee:sip.visible,seated,typing:typingNow};},dispose(){for(const g of [cube,shadowGeo,markerGeo,tabletGeo,portraitGeometry])g?.dispose();portraitTexture?.dispose();for(const m of materials)m.dispose();}};
 }
 
 // Original silent miniature screen graphics. The displays are decorative,
@@ -306,8 +306,7 @@ export function paintEntertainmentScreen(c,x,y,w,h,kind,frame=0){
 }
 export function buildOfficeEntertainment(T,{scene,L,c,box,sign,textures}){
  const e=L.entertainment,room=new T.Group();room.position.set(e.x,0,e.z);scene.add(room);
- box(room,e.w+.24,.35,e.d+.24,0,-.23,0,c.outline);box(room,e.w,.07,e.d,0,-.017,0,c.tile);
- for(const b of assistantFloorPlanks(L,e))box(room,b.w,.008,e.d-.1,b.x,.023,0,b.index%4===0?c.tileAlt:b.index%7===2&&c.tileShade?c.tileShade:c.tile);
+ // The entertainment room now rests on the common square floor.
  box(room,e.w,.95,.11,0,.475,-e.d/2,c.wall);box(room,e.w,.07,.17,0,.98,-e.d/2,c.outline);
  box(room,.12,.76,e.d,e.w/2,.38,0,c.wall);box(room,.17,.065,e.d,e.w/2,.79,0,c.outline);
  box(room,e.w,.18,.10,0,.09,e.d/2,c.outline);

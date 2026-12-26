@@ -6,11 +6,11 @@ import {createOfficeWorld} from './team-office-three-world.js';
 
 const sleepBand=(v,a,b)=>Math.max(a,Math.min(b,v));
 export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,onFallback,onRedraw=()=>{}}){
- const canvas=document.createElement('canvas');canvas.className='office-three-canvas';canvas.setAttribute('aria-label','三维办公室。点击员工打开工作聊天；也可使用员工索引。');canvas.tabIndex=0;
+ const canvas=document.createElement('canvas');canvas.className='office-three-canvas';canvas.setAttribute('aria-label','三维办公室。滚轮或双指缩放，放大后单指移动；桌面右键或Shift拖动。点击员工打开工作聊天。');canvas.tabIndex=0;
  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'low-power'});
  renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
  const world=createOfficeWorld(T),camera=new T.OrthographicCamera(-1,1,1,-1,.1,180),ray=new T.Raycaster(),pointer=new T.Vector2();
- let model=null,key='',idleProject=null,width=0,height=0,disabled=false,disposed=false,roomExtension=0;
+ let model=null,key='',idleProject=null,width=0,height=0,disabled=false,disposed=false;
  const leisure=createOfficeLeisureDirector();
  const orbit=bindOfficeOrbit(canvas,onRedraw);
  const resize=()=>{
@@ -18,13 +18,16 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
   if(w<1||h<1)return false;
   if(w!==width||h!==height){width=w;height=h;renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2,Math.sqrt(3500000/(w*h))));renderer.setSize(w,h,false);}
   canvas.dataset.officeSkyAspect=String(model.sky.resize(w,h));
-  const aspect=w/h,depth=model.L.depth+roomExtension,totalWidth=model.L.w+(model.L.entertainment?.w??0),span=Math.max((totalWidth+depth)/2+1, (totalWidth+depth)*.73/aspect)*(roomExtension?1.08:1);
-  const {zoom,azimuth,elevation,panX,panZ}=orbit.read(),R=Math.hypot(16,17,19);
+  const aspect=w/h,o=model.L.outer,R=Math.hypot(16,17,19);
+  const projected=o.side*Math.SQRT2,span=Math.max(projected/aspect,projected*Math.sin(orbit.read().elevation)+3.2)*1.08;
+  orbit.setView({span,height:h,limit:o.side/2+2.5});
+  const {zoom,azimuth,elevation,panX,panZ}=orbit.read();
+  const labelFactor=Math.min(1,2.25/zoom);if(model.labelZoom!==labelFactor){model.labelZoom=labelFactor;for(const {sprite,base} of model.labelSprites)sprite.scale.copy(base).multiplyScalar(labelFactor);}
   camera.left=-span*aspect/(2*zoom);camera.right=-camera.left;camera.top=span/(2*zoom);camera.bottom=-camera.top;
   const x=R*Math.cos(elevation)*Math.sin(azimuth),z=R*Math.cos(elevation)*Math.cos(azimuth);
-  const centerZ=panZ+roomExtension/2,centerX=panX+(model.L.entertainment?.w??0)/2;camera.position.set(centerX+x,R*Math.sin(elevation),centerZ+z);camera.lookAt(centerX,.4,centerZ);camera.updateProjectionMatrix();camera.updateMatrixWorld();
+  const centerZ=panZ+o.z,centerX=panX+o.x;camera.position.set(centerX+x,R*Math.sin(elevation),centerZ+z);camera.lookAt(centerX,.4,centerZ);camera.updateProjectionMatrix();camera.updateMatrixWorld();
   model.walls.left.visible=x>-.8;model.walls.rear.visible=z>-.8;
-  canvas.dataset.officeCamera=[azimuth,elevation,panX,panZ,zoom].map(x=>x.toFixed(3)).join(',');
+  canvas.dataset.officeBounds=[o.side,o.x,o.z,span].map(v=>v.toFixed(3)).join(',');canvas.dataset.officeCamera=[azimuth,elevation,panX,panZ,zoom].map(x=>x.toFixed(3)).join(',');
   return true;
  };
  const hand=(evt)=>{
@@ -42,7 +45,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
    if(disabled)return null;
    const signature=JSON.stringify([projectKey,theme,staff.map(m=>[m.id,m.role,m.persona,m.onboarded,m.state==='unbound'||m.state==='handoff_pending'||m.state==='replacement_pending'])]);
    if(signature!==key){model?.dispose();model=world.build(staff,theme);key=signature;}
-   roomExtension=assistant?3.4:0;if(!resize())return null;
+   if(!resize())return null;
    if(idleProject!==projectKey){idleProject=projectKey;leisure.reset();}
    leisure.prune(new Set(staff.map(m=>m.id)),now);
    const around=officeMeetingPlan(pairs,model.L.meeting,new Set([...model.actors].filter(([,a])=>!a.reception).map(([id])=>id)));
@@ -71,7 +74,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
      a.arms[i].rotation.x=move.walking ? -stride*.45 : work ? -.5+stride*.20 : talk&&!fixed ? stride*.17 : gaming?-.84+stride*.08:(useCup||usePhone)&&i===1 ? -.96+stride*.15:0;
     }
     const typing=work&&!move.active&&!a.reception;
-    if(a.typing.update(typing,now,fixed,{keyY:.63-a.shell.position.y,keyReach:.67}))typingActors++;
+    if(a.typing.update(typing,now,fixed,{keyY:.63-a.shell.position.y,keyReach:.39}))typingActors++;
     for(const arm of a.arms)arm.visible=!typing;
     a.cup.visible=useCup;
     const peer=talk?model.actors.get(goal.peer):null,peerGoal=peer&&around.get(goal.peer);

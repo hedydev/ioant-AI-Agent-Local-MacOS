@@ -116,14 +116,18 @@ export function createOfficeWorld(T){
  function room(s,L,c,windowView){
   let rainWindows=0;
   const {w,depth:d}=L;
-  box(s,w+.36,.35,d+.36,0,-.23,0,c.outline);
-  box(s,w,.07,d,0,-.017,0,c.tile);
-  for(let x=-w/2+.16,i=0;x<w/2-.1;x+=.38,i++)box(s,.359,.008,d-.1,x,.023,0,i%4===0?c.tileAlt:i%7===2&&c.tileShade?c.tileShade:c.tile);
-  box(s,w,.10,.12,0,.05,-d/2+.05,c.design);box(s,.12,.10,d,-w/2+.05,.05,0,c.design);
+  // One contiguous square floor fills all former recesses around the
+  // private room and entertainment annex. The old work-area coordinates stay put.
+  const o=L.outer,S=o.side;
+  const floor=box(s,S+.36,.35,S+.36,o.x,-.23,o.z,c.outline);floor.userData.officeSquareFloor=true;
+  box(s,S,.07,S,o.x,-.017,o.z,c.tile);
+  for(let x=o.minX+.16,i=0;x<o.maxX-.1;x+=.38,i++)box(s,.359,.008,S-.1,x,.023,o.z,i%4===0?c.tileAlt:i%7===2&&c.tileShade?c.tileShade:c.tile);
+  box(s,S,.10,.12,o.x,.05,o.minZ+.05,c.design);box(s,.12,.10,S,o.minX+.05,.05,o.z,c.design);
+  box(s,S,.14,.11,o.x,.07,o.maxZ-.055,c.outline);box(s,.11,.14,S,o.maxX-.055,.07,o.z,c.outline);
   const rear=new T.Group(),left=new T.Group();s.add(rear,left);
-  box(rear,w,2.44,.15,0,1.22,-d/2,c.wall);box(left,.15,2.44,d,-w/2,1.22,0,c.wall);
-  box(rear,w,.12,.20,0,2.47,-d/2,c.outline);box(left,.20,.12,d,-w/2,2.47,0,c.outline);
-  for(let x=-w/2+1.25;x<w/2-2.55;x+=2.14){
+  box(rear,S,2.44,.15,o.x,1.22,o.minZ,c.wall);box(left,.15,2.44,S,o.minX,1.22,o.z,c.wall);
+  box(rear,S,.12,.20,o.x,2.47,o.minZ,c.outline);box(left,.20,.12,S,o.minX,2.47,o.z,c.outline);
+  for(let x=o.minX+1.25;x<o.maxX-2.55;x+=2.14){
    // Reserve unobstructed solid wall at the meeting room health board.
    if(Math.abs(x-L.meeting.x)<2.15)continue;
    box(rear,1.60,1.22,.075,x,1.52,-d/2+.086,c.design);
@@ -133,6 +137,7 @@ export function createOfficeWorld(T){
    box(rear,1.42,.043,.09,x,1.56,-d/2+.173,c.design);
    box(rear,1.73,.075,.27,x,.93,-d/2+.18,c.outline);
   }
+  plant(s,o.maxX-.62,o.minZ+.72,c,1.13);plant(s,o.minX+.72,o.maxZ-.67,c,.95);
   const mx=L.meeting.x,mz=L.meeting.z;
   box(s,3.50,.028,2.55,mx,.045,mz,c.design);
   box(s,2.40,.13,.94,mx,.82,mz,c.desk);for(const a of [-.94,.94])for(const b of [-.33,.33])box(s,.08,.73,.08,mx+a,.39,mz+b,c.outline);
@@ -218,12 +223,12 @@ export function createOfficeWorld(T){
    }));
    monitor.children[1].material=lights.screenMaterial.get(screenKey);
 
-   asset(scene,simpleKeyboard,d.x,.60,d.z+.17,1);
+   asset(scene,simpleKeyboard,d.x,.60,d.z+.25,1);
    box(scene,.14,.12,.14,d.x+.52,.67,d.z+.10,d.id?c.glow:c.outline);
-   box(scene,.58,.14,.56,d.x,.29,d.z+.87,c.seat);box(scene,.57,.40,.09,d.x,.53,d.z+1.10,c.seat);
-   box(scene,.52,.08,.52,d.x,.10,d.z+.87,c.outline);
+   box(scene,.58,.14,.56,d.x,.29,d.z+.66,c.seat);box(scene,.57,.40,.09,d.x,.53,d.z+.89,c.seat);
+   box(scene,.52,.08,.52,d.x,.10,d.z+.66,c.outline);
   }
-  const positions=[...L.desks.filter(x=>x.id).map(d=>({...d,z:d.z+.84,reception:false})),...L.reception.map(x=>({...x,reception:true}))];
+  const positions=[...L.desks.filter(x=>x.id).map(d=>({...d,z:d.z+.64,reception:false})),...L.reception.map(x=>({...x,reception:true}))];
   for(const d of positions){
    const m=staffById.get(d.id);if(!m)continue;
    const accent=officeRoleColor(m.role),obj=asset(scene,spaceRobot(accent),d.x,d.reception?0:.27,d.z,4.0);
@@ -237,7 +242,7 @@ export function createOfficeWorld(T){
     if(m.persona.hobbies.includes('music')){for(const side of [-1,1])box(shell,.085,.14,.115,.24*side,.68,0,trim);}
     if(m.persona.hobbies.includes('plants')){box(shell,.055,.105,.045,.083,.96,0,'#7bc99a');box(shell,.083,.045,.045,.105,1.00,0,'#9ee7a8');}
    }
-   const typing=buildKeyboardTypingRig(T,shell,box,{accent:'#a5b7c8',shell:accent,shoulderY:.29,shoulderX:.26,reach:.67});
+   const typing=buildKeyboardTypingRig(T,shell,box,{accent:'#a5b7c8',shell:accent,shoulderY:.29,shoulderX:.26,reach:.39});
    const label=(m.persona?Array.from(m.persona.name).slice(0,10).join('')+' · ':'')+officeRoleLabel(m.role);
    const job=roleBadge(shell,label,0,1.17,0,accent);
    if(m.persona)job.scale.x=1.55;
@@ -259,8 +264,9 @@ export function createOfficeWorld(T){
     arms:[obj.children[5],obj.children[8]],legs:[obj.children[4],obj.children[7]],seed:Math.random(),last:null});
   }
   const cat=buildOfficeCat(T,scene,L,box);
-  const assistant=buildOfficeAssistant(T,scene,L,roleBadge,{roomDecor:{colors:c,box,sign}});
-  return {assistant,entertainment,updateEntertainment:entertainment.update,stereo:decor.stereo,healthBoard:decor.healthBoard,updateHealth:decor.updateHealth,scene,L,actors,walls,cat,sky,spotlights:lights.spots,dispose(){assistant.dispose();windowView?.geometry.dispose();windowView?.material.dispose();decor.dispose();entertainment.dispose();for(const m of lights.screenMaterial.values())m.dispose();for(const x of actors.values())x.invisible.dispose();scene.traverse(o=>{if(o.isSprite)o.material.dispose();});}};
+  const assistant=buildOfficeAssistant(T,scene,L,roleBadge,{roomDecor:{colors:c,box,sign,sharedFloor:true}});
+  const labelSprites=[];scene.traverse(n=>{if(n.isSprite)labelSprites.push({sprite:n,base:n.scale.clone()});});
+  return {assistant,entertainment,labelSprites,labelZoom:null,updateEntertainment:entertainment.update,stereo:decor.stereo,healthBoard:decor.healthBoard,updateHealth:decor.updateHealth,scene,L,actors,walls,cat,sky,spotlights:lights.spots,dispose(){assistant.dispose();windowView?.geometry.dispose();windowView?.material.dispose();decor.dispose();entertainment.dispose();for(const m of lights.screenMaterial.values())m.dispose();for(const x of actors.values())x.invisible.dispose();scene.traverse(o=>{if(o.isSprite)o.material.dispose();});}};
  }
  return {build,dispose(){cube.dispose();disc.dispose();shadowMaterial.dispose();for(const m of materials.values())m.dispose();for(const t of textures)t.dispose();}};
 }

@@ -18,6 +18,31 @@ const fixture=http.createServer(async(req,res)=>{const u=new URL(req.url,'http:/
  try{for(const [width,renderer,reduced,theme] of [[1240,'three',false,'dark'],[390,'three',true,'light'],[320,'two',true,'dark'],[390,'two',false,'light']]){
   if(process.env.QA_OFFICE_RENDERER&&renderer!==process.env.QA_OFFICE_RENDERER)continue;state='working';const page=await browser.newPage({viewport:{width,height:850},deviceScaleFactor:width<700?2:1,isMobile:width<700,hasTouch:width<700,reducedMotion:reduced?'reduce':'no-preference'});page.setDefaultTimeout(12000);await page.addInitScript(t=>{localStorage.teamTheme=t;},theme);if(renderer==='two')await page.route('**/team-office-three-runtime.js',r=>r.abort());await page.clock.install();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto('http://127.0.0.1:'+fixture.address().port+'/autonomous?project='+project+'#office');await page.locator('#projectOfficeMode').waitFor();assert.equal(await page.locator('body').getAttribute('data-theme'),theme);await page.waitForFunction(r=>document.querySelector('.office-stage')?.dataset.officeRenderer===r,renderer);const c=page.locator(renderer==='three'?'.office-three-canvas':'#projectOfficeMode canvas:not([hidden])').first();await page.waitForFunction(r=>document.querySelector(r)?.dataset.officeAssistantState==='working',renderer==='three'?'.office-three-canvas':'#projectOfficeMode canvas:not([hidden])');await page.waitForFunction(r=>{const c=document.querySelector(r);return c?.dataset.officeAssistantTyping==='true'&&Number(c.dataset.officeTypingActors)===1;},renderer==='three'?'.office-three-canvas':'#projectOfficeMode canvas:not([hidden])');await c.scrollIntoViewIfNeeded();
+  if(renderer==='three'){
+   const [side,cx,cz,span]=(await c.getAttribute('data-office-bounds')).split(',').map(Number);assert.ok(side>=13);
+   // Browser pointer gestures: real pinch, then single-finger pan at high zoom.
+   await c.evaluate(el=>{const send=(name,id,x,y)=>el.dispatchEvent(new PointerEvent(name,{pointerId:id,pointerType:'touch',clientX:x,clientY:y,bubbles:true}));send('pointerdown',71,100,160);send('pointerdown',72,150,160);send('pointermove',72,390,160);send('pointerup',71,100,160);send('pointerup',72,390,160);});
+   await page.waitForFunction(()=>Number(document.querySelector('.office-three-canvas').dataset.officeCamera.split(',')[4])>=5.4);
+   const before=(await c.getAttribute('data-office-camera')).split(',').map(Number);
+   await c.evaluate(el=>{
+    const [az,ev,px,pz,zoom]=el.dataset.officeCamera.split(',').map(Number),[,cx,cz,span]=el.dataset.officeBounds.split(',').map(Number),[fx,fz]=el.dataset.officeAssistantLocation.split(',').map(Number);
+    const amount=span/el.clientHeight/zoom,dx=(-(fx-cx-px)*Math.cos(az)+(fz-cz-pz)*Math.sin(az))/amount,dy=(-(fx-cx-px)*Math.sin(az)-(fz-cz-pz)*Math.cos(az))*Math.sin(ev)/amount;
+    const send=(name,x,y)=>el.dispatchEvent(new PointerEvent(name,{pointerId:73,pointerType:'touch',clientX:x,clientY:y,bubbles:true}));
+    send('pointerdown',100,180);send('pointermove',100+dx,180+dy);send('pointerup',100+dx,180+dy);
+   });
+   await page.waitForFunction(()=>{const a=document.querySelector('.office-three-canvas').dataset.officeAssistantPoint.split(',').map(Number);return Math.abs(a[0]-.5)<.12&&Math.abs(a[1]-.5)<.2;});
+   const after=(await c.getAttribute('data-office-camera')).split(',').map(Number);assert.ok(Math.hypot(after[2]-before[2],after[3]-before[3])>2);assert.ok(Math.abs(after[0]-before[0])<.01);
+   if(process.env.QA_OFFICE_SCREENSHOTS)await page.screenshot({timeout:35000,path:process.env.QA_OFFICE_SCREENSHOTS+`/zoom-frog-${width}.png`});
+   // Pan to the far square corner, beyond the previous fixed ±5 limit.
+   await c.evaluate(el=>{
+    const [az,ev,px,pz,zoom]=el.dataset.officeCamera.split(',').map(Number),[side,,,span]=el.dataset.officeBounds.split(',').map(Number);
+    const tx=side/2-1,tz=-side/2+1,amount=span/el.clientHeight/zoom,dx=(-(tx-px)*Math.cos(az)+(tz-pz)*Math.sin(az))/amount,dy=(-(tx-px)*Math.sin(az)-(tz-pz)*Math.cos(az))*Math.sin(ev)/amount;
+    const send=(name,x,y)=>el.dispatchEvent(new PointerEvent(name,{pointerId:74,pointerType:'touch',clientX:x,clientY:y,bubbles:true}));
+    send('pointerdown',100,180);send('pointermove',100+dx,180+dy);send('pointerup',100+dx,180+dy);
+   });
+   await page.waitForFunction(()=>{const a=document.querySelector('.office-three-canvas').dataset.officeCamera.split(',').map(Number);return a[2]>5&&a[3]<-5;});
+   await page.locator('#officeZoom [data-office-center]').click();await page.waitForFunction(()=>Number(document.querySelector('.office-three-canvas').dataset.officeCamera.split(',')[4])===1);
+  }
   if(renderer==='three'&&width===1240){
    const screens=await page.evaluate(async()=>{
     const T=await import('/three.module.min.js'),{createOfficeWorld}=await import('/team-office-three-world.js');

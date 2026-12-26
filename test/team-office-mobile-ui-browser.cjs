@@ -30,7 +30,7 @@ const fixture=http.createServer(async(req,res)=>{
  const browser=await chromium.launch({executablePath:process.env.QA_CHROME_EXECUTABLE,args:['--disable-background-networking','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const urls='http://127.0.0.1:'+fixture.address().port+'/autonomous?project='+projectKey;
  try{
-  for(const width of [320,375,390,414,430,1240]){
+  for(const width of (process.env.QA_OFFICE_RENDERER==='three'?[]:[320,375,390,414,430,1240])){
    const isMobile=width<700,page=await browser.newPage({viewport:{width,height:820},deviceScaleFactor:isMobile?2:1,isMobile,hasTouch:isMobile,reducedMotion:'reduce'});
    page.setDefaultTimeout(9000);await page.route('**/team-office-three-runtime.js',r=>r.abort());
    await page.goto(urls+'#office');await page.locator('#projectOfficeMode').waitFor();
@@ -92,7 +92,7 @@ const fixture=http.createServer(async(req,res)=>{
    console.log('Verified office chat, modals and 34 view/theme states at '+width);
    await page.close();
   }
-  for(const width of [390,1240]){
+  for(const width of (process.env.QA_OFFICE_RENDERER==='two'?[]:[390,1240])){
    const page=await browser.newPage({viewport:{width,height:820},deviceScaleFactor:width<700?2:1,reducedMotion:'reduce'});
    await page.goto(urls+'#office');await page.locator('#projectOfficeMode').waitFor();
    await page.waitForFunction(()=>document.querySelector('.office-stage')?.dataset.officeRenderer==='three');
@@ -101,11 +101,11 @@ const fixture=http.createServer(async(req,res)=>{
    const point=await canvas.evaluate(async(c)=>{
     const T=await import('/three.module.min.js'),{officePlan}=await import('/team-office-voxel-kit.js');
     const L=officePlan([{id:'dev',state:'working',onboarded:true},{id:'pending',state:'unbound',onboarded:false}]);
-    const w=c.clientWidth,h=c.clientHeight,aspect=w/h,span=Math.max((L.w+L.depth)/2+1,(L.w+L.depth)*.73/aspect);
+    const w=c.clientWidth,h=c.clientHeight,aspect=w/h,[side,cx,cz,span]=c.dataset.officeBounds.split(',').map(Number);
     const [az,el,panX,panZ,zoom]=c.dataset.officeCamera.split(',').map(Number),R=Math.hypot(16,17,19);
     const camera=new T.OrthographicCamera(-span*aspect/(2*zoom),span*aspect/(2*zoom),span/(2*zoom),-span/(2*zoom),.1,180);
-    camera.position.set(panX+R*Math.cos(el)*Math.sin(az),R*Math.sin(el),panZ+R*Math.cos(el)*Math.cos(az));camera.lookAt(panX,.4,panZ);camera.updateProjectionMatrix();camera.updateMatrixWorld();
-    const d=L.desks[0],p=new T.Vector3(d.x,.44,d.z).project(camera);
+    camera.position.set(cx+panX+R*Math.cos(el)*Math.sin(az),R*Math.sin(el),cz+panZ+R*Math.cos(el)*Math.cos(az));camera.lookAt(cx+panX,.4,cz+panZ);camera.updateProjectionMatrix();camera.updateMatrixWorld();
+    const d=L.desks[0],p=new T.Vector3(d.x,.71,d.z+.64).project(camera);
     return {x:(p.x+1)/2,y:(1-p.y)/2};
    });
    await page.mouse.click(box.x+box.width*point.x,box.y+box.height*point.y);
