@@ -1,4 +1,5 @@
 import {decorateOfficeRoom,createOfficeMoodMaps,buildOfficeAssistant} from './team-office-decor.js';
+import {buildKeyboardTypingRig} from './team-office-typing.js';
 import {buildOfficeCat} from './team-office-cat.js';
 import {officeRoleLabel} from './team-office-life.js';
 import {developerDesk,terminalMonitor,simpleKeyboard,spaceRobot,officeRoleColor,officePlan} from './team-office-voxel-kit.js';
@@ -231,6 +232,7 @@ export function createOfficeWorld(T){
     if(m.persona.hobbies.includes('music')){for(const side of [-1,1])box(shell,.085,.14,.115,.24*side,.68,0,trim);}
     if(m.persona.hobbies.includes('plants')){box(shell,.055,.105,.045,.083,.96,0,'#7bc99a');box(shell,.083,.045,.045,.105,1.00,0,'#9ee7a8');}
    }
+   const typing=buildKeyboardTypingRig(T,shell,box,{accent:'#a5b7c8',shell:accent,shoulderY:.29,shoulderX:.26,reach:.67});
    const label=(m.persona?Array.from(m.persona.name).slice(0,10).join('')+' · ':'')+officeRoleLabel(m.role);
    const job=roleBadge(shell,label,0,1.17,0,accent);
    if(m.persona)job.scale.x=1.55;
@@ -247,7 +249,7 @@ export function createOfficeWorld(T){
    const mood=new T.Sprite(new T.SpriteMaterial({transparent:true,depthWrite:false,toneMapped:false}));
    mood.position.set(0,1.58,0);mood.scale.set(.40,.4,1);mood.visible=false;mood.renderOrder=6;shell.add(mood);
    const setMood=kind=>{if(kind&&mood.material.map!==moodMaps[kind]){mood.material.map=moodMaps[kind];mood.material.needsUpdate=true;}mood.visible=!!kind;};
-   actors.set(m.id,{setMood,shell,marker,invisible,member:m,home:{x:d.x,z:d.z},reception:d.reception,job,bubble,toolBadge,cup,phone,setLeisure,shadow,
+   actors.set(m.id,{setMood,shell,marker,invisible,member:m,home:{x:d.x,z:d.z},reception:d.reception,job,bubble,toolBadge,cup,phone,setLeisure,shadow,typing,
     arms:[obj.children[5],obj.children[8]],legs:[obj.children[4],obj.children[7]],seed:Math.random(),last:null});
   }
   const cat=buildOfficeCat(T,scene,L,box);

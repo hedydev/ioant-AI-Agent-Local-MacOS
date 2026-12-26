@@ -46,7 +46,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
    if(idleProject!==projectKey){idleProject=projectKey;leisure.reset();}
    leisure.prune(new Set(staff.map(m=>m.id)),now);
    const around=officeMeetingPlan(pairs,model.L.meeting,new Set([...model.actors].filter(([,a])=>!a.reception).map(([id])=>id)));
-   let keep=false,meetingActors=0,walkingActors=0;
+   let keep=false,meetingActors=0,walkingActors=0,typingActors=0;
    for(const m of staff){
     const a=model.actors.get(m.id);if(!a)continue;
     const idle=m.state==='idle'&&!a.reception&&!around.has(m.id)&&!fixed;
@@ -56,7 +56,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
     const move=a.last=advanceOfficeWalk(a.last,a.shell.position,goal,now,model.L,{fixed,heading:a.shell.rotation.y});
     a.shell.position.x=move.x;a.shell.position.z=move.z;a.shadow.position.x=move.x;a.shadow.position.z=move.z;
     a.shell.rotation.y=move.heading+(idle&&!fixed&&!move.active ? .14*Math.sin(now/1400+a.seed):0);
-    const talk=goal.c==='meet',work=m.state==='working'&&goal.c==='desk',rest=goal.behavior==='rest';
+    const talk=goal.c==='meet',work=m.state==='working'&&goal.c==='desk'&&!m.inConversation,rest=goal.behavior==='rest';
     const useCup=!move.active&&!fixed&&['drink','snack'].includes(goal.behavior);
     const usePhone=!move.active&&!fixed&&goal.behavior==='phone';
     a.shell.rotation.x=!move.active&&goal.behavior==='sleep'?-.17:0;
@@ -69,6 +69,9 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
      a.legs[i].rotation.x=move.walking?stride*.49:0;
      a.arms[i].rotation.x=move.walking ? -stride*.45 : work ? -.5+stride*.20 : talk&&!fixed ? stride*.17 : (useCup||usePhone)&&i===1 ? -.96+stride*.15:0;
     }
+    const typing=work&&!move.active&&!a.reception;
+    if(a.typing.update(typing,now,fixed,{keyY:.63-a.shell.position.y,keyReach:.67}))typingActors++;
+    for(const arm of a.arms)arm.visible=!typing;
     a.cup.visible=useCup;
     const peer=talk?model.actors.get(goal.peer):null,peerGoal=peer&&around.get(goal.peer);
     const peerReady=peerGoal&&Math.hypot(peer.shell.position.x-peerGoal.x,peer.shell.position.z-peerGoal.z)<.09;
@@ -88,7 +91,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
    canvas.dataset.officeDeskSlots=String(model.L.desks.length);
    canvas.dataset.officeReceptionActors=String(model.L.reception.length);
    canvas.dataset.officeMeetingActors=String(meetingActors);
-   canvas.dataset.officeWalkingActors=String(walkingActors);
+   canvas.dataset.officeWalkingActors=String(walkingActors);canvas.dataset.officeTypingActors=String(typingActors);
    const catGuests=[];
    if(!fixed)for(const m of staff){
     const actor=model.actors.get(m.id);
@@ -106,7 +109,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
    canvas.dataset.officeSkyRain=String(model.sky.paintWeather(rain));
    canvas.dataset.officeRainWindows=String(model.walls.rainWindows);
    model.updateHealth(health,now,fixed);
-   model.assistant.root.visible=model.assistant.room.visible=model.assistant.desk.visible=Boolean(assistant);if(assistant){const pose=model.assistant.update(assistant.sceneState??assistant.state,now,fixed,orbit.read().azimuth,[...model.actors.values()].map(a=>({x:a.shell.position.x,z:a.shell.position.z})));keep ||= pose.animated;canvas.dataset.officeAssistantBehavior=pose.behavior;canvas.dataset.officeAssistantLocation=[pose.x,pose.z].map(v=>v.toFixed(2)).join(',');const p=model.assistant.marker.getWorldPosition(new T.Vector3()).project(camera);canvas.dataset.officeAssistantState=assistant.state;canvas.dataset.officeAssistantPoint=[(1+p.x)/2,(1-p.y)/2].map(x=>x.toFixed(4)).join(',');const d=model.assistant.deskMarker.getWorldPosition(new T.Vector3()).project(camera);canvas.dataset.officeAssistantDeskPoint=[(1+d.x)/2,(1-d.y)/2].map(x=>x.toFixed(4)).join(',');}else{delete canvas.dataset.officeAssistantPoint;delete canvas.dataset.officeAssistantDeskPoint;}
+   model.assistant.root.visible=model.assistant.room.visible=model.assistant.desk.visible=Boolean(assistant);if(assistant){const pose=model.assistant.update(assistant.sceneState??assistant.state,now,fixed,orbit.read().azimuth,[...model.actors.values()].map(a=>({x:a.shell.position.x,z:a.shell.position.z})));keep ||= pose.animated;canvas.dataset.officeAssistantBehavior=pose.behavior;canvas.dataset.officeAssistantTyping=String(pose.typing);canvas.dataset.officeAssistantLocation=[pose.x,pose.z].map(v=>v.toFixed(2)).join(',');const p=model.assistant.marker.getWorldPosition(new T.Vector3()).project(camera);canvas.dataset.officeAssistantState=assistant.state;canvas.dataset.officeAssistantPoint=[(1+p.x)/2,(1-p.y)/2].map(x=>x.toFixed(4)).join(',');const d=model.assistant.deskMarker.getWorldPosition(new T.Vector3()).project(camera);canvas.dataset.officeAssistantDeskPoint=[(1+d.x)/2,(1-d.y)/2].map(x=>x.toFixed(4)).join(',');}else{delete canvas.dataset.officeAssistantPoint;delete canvas.dataset.officeAssistantDeskPoint;}
    if(model.walls.rear.visible){
     const worldPoint=model.healthBoard.getWorldPosition(new T.Vector3()).project(camera);
     canvas.dataset.officeHealthPoint=[(1+worldPoint.x)/2,(1-worldPoint.y)/2].map(x=>x.toFixed(4)).join(',');

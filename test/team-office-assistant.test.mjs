@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {officeAssistantStatus,UNKNOWN_ASSISTANT} from '../console/web/team-ceo-workbench-ui.js';
 import {assistantMotion,officeAssistantHit,assistantDeskHit,assistantCoffeeSip,assistantFloorPlanks,buildOfficeAssistant} from '../console/web/team-office-decor.js';
+import {buildKeyboardTypingRig,keyboardTap} from '../console/web/team-office-typing.js';
 import {officeLayout} from '../console/web/team-office-scene.js';
 import {createAssistantWander,assistantOfficeSpots2D,assistantOfficeSpots3D} from '../console/web/team-office-leisure.js';
 import {officePlan} from '../console/web/team-office-voxel-kit.js';
@@ -66,7 +67,7 @@ test('dedicated desk is outside the employee slot list and the safe walking aisl
  for(const width of [160,320,390,1240]){
   const old=officeLayout(width,12,4,{extra:260}),l=officeLayout(width,12,4,{extra:350}),d=assistantDeskHit(l),h=officeAssistantHit(l);
   assert.equal(l.height-old.height,90);assert.ok(d.x>=l.pad&&d.x+d.w<=l.w-l.pad);
-  assert.ok(d.y>=l.height-350&&d.y+d.h<l.height-84);assert.ok(d.y<h.y);
+  assert.ok(d.y>=l.height-350&&d.y+d.h<l.height-84);assert.ok(d.x+d.w/2>h.x+h.w/2);
  }
 });
 test('coffee is a low-frequency stationary leisure visit, cancelled by real work and reduced motion',()=>{
@@ -119,4 +120,19 @@ test('unknown, waiting and terminal evidence never initiates cosmetic leisure; o
  const report={state:'waiting',task_id:'BR-16',at:1000,note:'等待'};
  assert.equal(officeAssistantStatus({observedAt:1001,reportedActivity:report}).sceneState,'waiting');
  assert.equal(officeAssistantStatus({observedAt:301001,reportedActivity:report}).sceneState,'unknown');
+});
+
+test('working keyboard rig has two hands with two fingers each and remains hidden at leisure',()=>{
+ const root=new T.Group(),geo=new T.BoxGeometry(),mat=new T.MeshBasicMaterial();
+ const box=(parent,w,h,d,x,y,z)=>{const m=new T.Mesh(geo,mat);m.scale.set(w,h,d);m.position.set(x,y,z);parent.add(m);return m;};
+ const rig=buildKeyboardTypingRig(T,root,box);
+ assert.equal(rig.hands.length,2);assert.ok(rig.hands.every(h=>h.fingers.length===2));
+ assert.equal(rig.update(false,0),false);assert.equal(rig.root.visible,false);
+ assert.equal(rig.update(true,0,false,{keyY:.4,keyReach:.67}),true);
+ const a=rig.hands.map(h=>h.palm.position.y);assert.notEqual(a[0],a[1]);
+ rig.update(true,420,false,{keyY:.4,keyReach:.67});assert.notDeepEqual(rig.hands.map(h=>h.palm.position.y),a);
+ rig.update(true,100,true);const b=rig.hands.map(h=>h.palm.position.y);rig.update(true,5000,true);assert.deepEqual(rig.hands.map(h=>h.palm.position.y),b);
+ assert.equal(keyboardTap(100,0,true),keyboardTap(5000,1,true));rig.update(false,5100);assert.equal(rig.root.visible,false);
+ const frog=buildOfficeAssistant(T,new T.Scene(),officePlan([]),p=>{const g=new T.Group();p.add(g);return g;});
+ assert.equal(frog.update('working',0,true,0).typing,true);assert.equal(frog.update('waiting',100,true,0).typing,false);frog.dispose();geo.dispose();mat.dispose();
 });

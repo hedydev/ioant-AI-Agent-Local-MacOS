@@ -98,8 +98,8 @@ export function assistantOfficeSpots3D(L){
 export function assistantOfficeSpots2D(l){
  const y=l.height-218,left=l.pad+34,right=l.w-l.pad-34;
  const room={x:l.pad,y:l.height-330,w:l.w-2*l.pad,h:238};
- const home={id:'home',x:l.w/2,z:y,behavior:'rest'};
- return {room,home,desk:{x:home.x,z:y-52},visits:[
+ const home={id:'home',x:l.w/2-22,z:y,behavior:'rest'};
+ return {room,home,desk:{x:home.x+43,z:y-8},visits:[
   {id:'observe',x:left,z:y+49,behavior:'observe'},
   {id:'lounge',x:right,z:y+49,behavior:'rest'},
   {id:'stretch',x:left,z:y+17,behavior:'stretch'},

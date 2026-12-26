@@ -1,4 +1,5 @@
 import {paintOfficeAssistant,paintOfficeAssistantDesk,paintOfficeAssistantRoom} from './team-office-decor.js';
+import {keyboardTap} from './team-office-typing.js';
 import {paintOfficeHealthBoard} from './team-office-health.js';
 import {idleOfficePose} from './team-office-idle.js';
 const officeTheme=new WeakMap(),daylight={"#18263d":"#e8eee6","#223653":"#e1e8dd","#243954":"#dbe5db","#1a2c46":"#cbd8cc","#273149":"#d2dfdc","#5b6c87":"#95aaa7","#111d33":"#9eb5ba","#365779":"#b6d4df","#5589a2":"#cde6ee","#192a45":"#b7cbc6","#2a405f":"#f5f7ef","#426181":"#bfd4c8","#203451":"#d0dfd6","#3c5471":"#afbfc0","#233753":"#b6c9bf","#2d4664":"#f2f4ee","#243854":"#e0e9df","#e8f0ff":"#193328","#c9d7ef":"#344c46","#bfcee2":"#4a6258","#becee3":"#3f564d","#a4f5cd":"#1d624b","#bdcee3":"#324f43"};
@@ -31,8 +32,12 @@ function person(c,x,y,m,{face=0,dim=false,work=false,talk=false,walk=false,mood=
  paint(c,x-6,y+13,12,7,accent);
  paint(c,x-11,y+14+(walk?stride:0),3,6,'#c3d6f2');
  if(work){
-  const tap=step%2?3:0;
-  paint(c,x+7,y+14,7,3,'#c3d6f2');paint(c,x+13,y+14+tap,5,3,'#cedcf4');
+  // Both articulated arms reach the adjacent visible keyboard.
+  for(const [i,yy] of [13,19].entries()){
+   const tap=Math.round(keyboardTap(step*140,i)*2);
+   paint(c,x+7,y+yy,13,3,'#a5b7c8');paint(c,x+20,y+yy-1,6,4,'#cedcf4');
+   paint(c,x+25,y+yy+tap-1,4,2,'#e8eff9');paint(c,x+25,y+yy+tap+2,4,2,'#e8eff9');
+  }
  }else if(mood==='play'&&!walk){
   paint(c,x+8,y+9+(step%3),5,4,'#e3f5fe');paint(c,x+12,y+2-(step%4)*2,5,5,'#ffc872');
  }else if(mood==='stretch'&&!walk){
