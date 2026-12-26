@@ -212,16 +212,15 @@ export function createOfficeWorld(T){
    pool.scale.set(width,.006,length);pool.position.set(x,.040,z);pool.rotation.y=angle;scene.add(pool);};
   if(day){for(let x=-L.w/2+2.1;x<L.w/2-1.1;x+=1.9)drawPool(x,-L.depth/2+1.13,.82,1.82,-.34);}
   else {for(const desk of L.desks)if(desk.id)drawPool(desk.x,desk.z+.48,1.4,1.32,0);}
-  const actors=new Map(),staffById=new Map(staff.map(m=>[m.id,m]));
+  const actors=new Map(),staffById=new Map(staff.map(m=>[m.id,m])),deskScreens=new Map();
+  const occupiedScreen=new T.MeshStandardMaterial({color:'#406c7d',emissive:'#5dbed6',emissiveIntensity:day?.24:.46,roughness:.84});
+  const offScreen=new T.MeshStandardMaterial({color:'#10151e',emissive:'#000000',emissiveIntensity:0,roughness:.84});
+  lights.screenMaterial.set('occupied',occupiedScreen);lights.screenMaterial.set('off',offScreen);
   for(const d of L.desks){
    box(scene,1.74,.024,1.33,d.x,.045,d.z+.16,c.lounge);
    asset(scene,developerDesk,d.x,0,d.z,1,c.desk);
-   const monitor=asset(scene,terminalMonitor,d.x,.60,d.z-.17,.97),screenKey=(day?'day':'night')+(d.id?'-active':'-idle');
-   if(!lights.screenMaterial.has(screenKey))lights.screenMaterial.set(screenKey,new T.MeshStandardMaterial({
-    color:d.id?'#406c7d':'#223743',emissive:d.id?'#5dbed6':'#325b6b',
-    emissiveIntensity:d.id?(day?.24:.46):(day?.05:.12),roughness:.84
-   }));
-   monitor.children[1].material=lights.screenMaterial.get(screenKey);
+   const monitor=asset(scene,terminalMonitor,d.x,.60,d.z-.17,.97),screen=monitor.children[1];
+   screen.material=offScreen;if(d.id)deskScreens.set(d.id,screen);
 
    asset(scene,simpleKeyboard,d.x,.60,d.z+.25,1);
    box(scene,.14,.12,.14,d.x+.52,.67,d.z+.10,d.id?c.glow:c.outline);
@@ -266,7 +265,7 @@ export function createOfficeWorld(T){
   const cat=buildOfficeCat(T,scene,L,box);
   const assistant=buildOfficeAssistant(T,scene,L,roleBadge,{roomDecor:{colors:c,box,sign,sharedFloor:true}});
   const labelSprites=[];scene.traverse(n=>{if(n.isSprite)labelSprites.push({sprite:n,base:n.scale.clone()});});
-  return {assistant,entertainment,labelSprites,labelZoom:null,updateEntertainment:entertainment.update,stereo:decor.stereo,healthBoard:decor.healthBoard,updateHealth:decor.updateHealth,scene,L,actors,walls,cat,sky,spotlights:lights.spots,dispose(){assistant.dispose();windowView?.geometry.dispose();windowView?.material.dispose();decor.dispose();entertainment.dispose();for(const m of lights.screenMaterial.values())m.dispose();for(const x of actors.values())x.invisible.dispose();scene.traverse(o=>{if(o.isSprite)o.material.dispose();});}};
+  return {assistant,deskScreens,updateDeskScreen(id,seated){const screen=deskScreens.get(id);if(screen)screen.material=seated?occupiedScreen:offScreen;return Boolean(screen&&seated);},entertainment,labelSprites,labelZoom:null,updateEntertainment:entertainment.update,stereo:decor.stereo,healthBoard:decor.healthBoard,updateHealth:decor.updateHealth,scene,L,actors,walls,cat,sky,spotlights:lights.spots,dispose(){assistant.dispose();windowView?.geometry.dispose();windowView?.material.dispose();decor.dispose();entertainment.dispose();for(const m of lights.screenMaterial.values())m.dispose();for(const x of actors.values())x.invisible.dispose();scene.traverse(o=>{if(o.isSprite)o.material.dispose();});}};
  }
  return {build,dispose(){cube.dispose();disc.dispose();shadowMaterial.dispose();for(const m of materials.values())m.dispose();for(const t of textures)t.dispose();}};
 }

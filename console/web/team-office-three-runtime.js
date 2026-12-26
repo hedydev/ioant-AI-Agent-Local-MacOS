@@ -49,7 +49,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
    if(idleProject!==projectKey){idleProject=projectKey;leisure.reset();}
    leisure.prune(new Set(staff.map(m=>m.id)),now);
    const around=officeMeetingPlan(pairs,model.L.meeting,new Set([...model.actors].filter(([,a])=>!a.reception).map(([id])=>id)));
-   let keep=false,meetingActors=0,walkingActors=0,typingActors=0,movieGuests=0,gameGuests=0;
+   let keep=false,meetingActors=0,walkingActors=0,typingActors=0,litDeskScreens=0,movieGuests=0,gameGuests=0;
    for(const m of staff){
     const a=model.actors.get(m.id);if(!a)continue;
     const idle=m.state==='idle'&&!a.reception&&!around.has(m.id)&&!fixed;
@@ -73,7 +73,9 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
      a.legs[i].rotation.x=move.walking?stride*.49:0;
      a.arms[i].rotation.x=move.walking ? -stride*.45 : work ? -.5+stride*.20 : talk&&!fixed ? stride*.17 : gaming?-.84+stride*.08:(useCup||usePhone)&&i===1 ? -.96+stride*.15:0;
     }
-    const typing=work&&!move.active&&!a.reception;
+    const seated=goal.c==='desk'&&!move.active&&!a.reception;
+    if(model.updateDeskScreen(m.id,seated))litDeskScreens++;
+    const typing=work&&seated;
     if(a.typing.update(typing,now,fixed,{keyY:.63-a.shell.position.y,keyReach:.39}))typingActors++;
     for(const arm of a.arms)arm.visible=!typing;
     a.cup.visible=useCup;
@@ -92,6 +94,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
     keep ||= a.toolBadge.visible;
     keep ||= !fixed&&(idle||work||talk||move.active);
    }
+   canvas.dataset.officeLitDeskScreens=String(litDeskScreens);
    canvas.dataset.officeDeskSlots=String(model.L.desks.length);
    canvas.dataset.officeReceptionActors=String(model.L.reception.length);
    canvas.dataset.officeMeetingActors=String(meetingActors);
@@ -114,7 +117,7 @@ export function createThreeOffice({stage,onMember,onStereo,onHealth,onAssistant,
    canvas.dataset.officeSkyRain=String(model.sky.paintWeather(rain));
    canvas.dataset.officeRainWindows=String(model.walls.rainWindows);
    model.updateHealth(health,now,fixed);
-   model.assistant.root.visible=model.assistant.room.visible=model.assistant.desk.visible=Boolean(assistant);if(assistant){const pose=model.assistant.update(assistant.sceneState??assistant.state,now,fixed,orbit.read().azimuth,[...model.actors.values()].map(a=>({x:a.shell.position.x,z:a.shell.position.z})));keep ||= pose.animated;canvas.dataset.officeAssistantBehavior=pose.behavior;canvas.dataset.officeAssistantTyping=String(pose.typing);canvas.dataset.officeAssistantLocation=[pose.x,pose.z].map(v=>v.toFixed(2)).join(',');const p=model.assistant.marker.getWorldPosition(new T.Vector3()).project(camera);canvas.dataset.officeAssistantState=assistant.state;canvas.dataset.officeAssistantPoint=[(1+p.x)/2,(1-p.y)/2].map(x=>x.toFixed(4)).join(',');const d=model.assistant.deskMarker.getWorldPosition(new T.Vector3()).project(camera);canvas.dataset.officeAssistantDeskPoint=[(1+d.x)/2,(1-d.y)/2].map(x=>x.toFixed(4)).join(',');}else{delete canvas.dataset.officeAssistantPoint;delete canvas.dataset.officeAssistantDeskPoint;}
+   model.assistant.root.visible=model.assistant.room.visible=model.assistant.desk.visible=Boolean(assistant);if(assistant){const pose=model.assistant.update(assistant.sceneState??assistant.state,now,fixed,orbit.read().azimuth,[...model.actors.values()].map(a=>({x:a.shell.position.x,z:a.shell.position.z})));keep ||= pose.animated;canvas.dataset.officeAssistantBehavior=pose.behavior;canvas.dataset.officeAssistantTyping=String(pose.typing);canvas.dataset.officeAssistantScreen=String(pose.seated);canvas.dataset.officeAssistantLocation=[pose.x,pose.z].map(v=>v.toFixed(2)).join(',');const p=model.assistant.marker.getWorldPosition(new T.Vector3()).project(camera);canvas.dataset.officeAssistantState=assistant.state;canvas.dataset.officeAssistantPoint=[(1+p.x)/2,(1-p.y)/2].map(x=>x.toFixed(4)).join(',');const d=model.assistant.deskMarker.getWorldPosition(new T.Vector3()).project(camera);canvas.dataset.officeAssistantDeskPoint=[(1+d.x)/2,(1-d.y)/2].map(x=>x.toFixed(4)).join(',');}else{delete canvas.dataset.officeAssistantPoint;delete canvas.dataset.officeAssistantDeskPoint;delete canvas.dataset.officeAssistantScreen;}
    if(model.walls.rear.visible){
     const worldPoint=model.healthBoard.getWorldPosition(new T.Vector3()).project(camera);
     canvas.dataset.officeHealthPoint=[(1+worldPoint.x)/2,(1-worldPoint.y)/2].map(x=>x.toFixed(4)).join(',');
