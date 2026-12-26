@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {officeAssistantStatus,UNKNOWN_ASSISTANT} from '../console/web/team-ceo-workbench-ui.js';
 import {assistantMotion,officeAssistantHit,assistantDeskHit,assistantCoffeeSip,assistantFloorPlanks,buildOfficeAssistant} from '../console/web/team-office-decor.js';
-import {buildKeyboardTypingRig,keyboardTap} from '../console/web/team-office-typing.js';
+import {buildKeyboardTypingRig,keyboardTap} from '../console/web/team-office-voxel-kit.js';
 import {officeLayout} from '../console/web/team-office-scene.js';
 import {createAssistantWander,assistantOfficeSpots2D,assistantOfficeSpots3D} from '../console/web/team-office-leisure.js';
 import {officePlan} from '../console/web/team-office-voxel-kit.js';

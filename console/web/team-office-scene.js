@@ -1,5 +1,5 @@
 import {paintOfficeAssistant,paintOfficeAssistantDesk,paintOfficeAssistantRoom} from './team-office-decor.js';
-import {keyboardTap} from './team-office-typing.js';
+import {keyboardTap} from './team-office-voxel-kit.js';
 import {paintOfficeHealthBoard} from './team-office-health.js';
 import {idleOfficePose} from './team-office-idle.js';
 const officeTheme=new WeakMap(),daylight={"#18263d":"#e8eee6","#223653":"#e1e8dd","#243954":"#dbe5db","#1a2c46":"#cbd8cc","#273149":"#d2dfdc","#5b6c87":"#95aaa7","#111d33":"#9eb5ba","#365779":"#b6d4df","#5589a2":"#cde6ee","#192a45":"#b7cbc6","#2a405f":"#f5f7ef","#426181":"#bfd4c8","#203451":"#d0dfd6","#3c5471":"#afbfc0","#233753":"#b6c9bf","#2d4664":"#f2f4ee","#243854":"#e0e9df","#e8f0ff":"#193328","#c9d7ef":"#344c46","#bfcee2":"#4a6258","#becee3":"#3f564d","#a4f5cd":"#1d624b","#bdcee3":"#324f43"};

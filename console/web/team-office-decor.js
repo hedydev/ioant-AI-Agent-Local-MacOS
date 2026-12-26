@@ -1,5 +1,5 @@
 import {assistantOfficeSpots2D,assistantOfficeSpots3D,createAssistantWander} from './team-office-leisure.js';
-import {buildKeyboardTypingRig,keyboardTap} from './team-office-typing.js';
+import {buildKeyboardTypingRig,keyboardTap} from './team-office-voxel-kit.js';
 import {paintOfficeHealthBoard} from './team-office-health.js';
 // Small original office graphics; no image network requests.
 function poster(T,kind,textures){

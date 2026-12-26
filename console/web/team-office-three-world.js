@@ -1,5 +1,5 @@
 import {decorateOfficeRoom,createOfficeMoodMaps,buildOfficeAssistant} from './team-office-decor.js';
-import {buildKeyboardTypingRig} from './team-office-typing.js';
+import {buildKeyboardTypingRig} from './team-office-voxel-kit.js';
 import {buildOfficeCat} from './team-office-cat.js';
 import {officeRoleLabel} from './team-office-life.js';
 import {developerDesk,terminalMonitor,simpleKeyboard,spaceRobot,officeRoleColor,officePlan} from './team-office-voxel-kit.js';
