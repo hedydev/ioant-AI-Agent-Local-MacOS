@@ -85,23 +85,26 @@ export function createOfficeLeisureDirector({random=Math.random,departureSpacing
 // never a claim of work or a reservation of an employee seat.
 export function assistantOfficeSpots3D(L){
  const x=L.meeting.x-2.51,front=L.depth/2;
- const home={id:'home',x,z:front-.92,behavior:'rest'};
- return {home,desk:{x:home.x-.77,z:home.z,face:Math.PI/2},visits:[
+ // Separate room extension, attached to the original entrance aisle.
+ const room={x,z:front+1.70,w:3.48,d:3.40,doorZ:front};
+ const home={id:'home',x,z:front+1.75,behavior:'rest'};
+ return {room,home,desk:{x:home.x-.77,z:home.z,face:Math.PI/2},visits:[
   {id:'observe',x,z:-front+3.55,behavior:'observe'},
   {id:'lounge',x,z:front-1.78,behavior:'rest'},
   {id:'stretch',x,z:front-3.15,behavior:'stretch'},
   {id:'walk',x,z:0,behavior:'look'},
-  {id:'coffee',x,z:front-2.52,behavior:'coffee'}]};
+  {id:'coffee',x,z:front+.65,behavior:'coffee'}]};
 }
 export function assistantOfficeSpots2D(l){
- const y=l.height-173,left=l.pad+34,right=l.w-l.pad-34;
+ const y=l.height-218,left=l.pad+34,right=l.w-l.pad-34;
+ const room={x:l.pad,y:l.height-330,w:l.w-2*l.pad,h:238};
  const home={id:'home',x:l.w/2,z:y,behavior:'rest'};
- return {home,desk:{x:home.x,z:y-52},visits:[
-  {id:'observe',x:left,z:y-22,behavior:'observe'},
-  {id:'lounge',x:right,z:y+20,behavior:'rest'},
-  {id:'stretch',x:left,z:y+10,behavior:'stretch'},
-  {id:'walk',x:right,z:y-20,behavior:'look'},
-  {id:'coffee',x:(home.x+right)/2,z:y+24,behavior:'coffee'}]};
+ return {room,home,desk:{x:home.x,z:y-52},visits:[
+  {id:'observe',x:left,z:y+49,behavior:'observe'},
+  {id:'lounge',x:right,z:y+49,behavior:'rest'},
+  {id:'stretch',x:left,z:y+17,behavior:'stretch'},
+  {id:'walk',x:right,z:y+18,behavior:'look'},
+  {id:'coffee',x:(home.x+right)/2,z:y+53,behavior:'coffee'}]};
 }
 export function createAssistantWander({random=Math.random,speed=.85,clearance=.62}={}){
  let position=null,target=null,lastAt=0,due=0,lastVisit=null,layout='',phase=0,previousState='',coffeeAt=0;

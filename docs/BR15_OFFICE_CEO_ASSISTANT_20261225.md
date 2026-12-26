@@ -46,3 +46,8 @@ CEO 实看第三版反馈“还是不好看，怪怪的，机器人就很好”�
 - 隔离回归：620 项通过、2 个既有跳过、0 失败；首次全量运行缺少既有截图测试的桥接环境变量，使用已存在的隔离测试模块后完整通过。真实独立无外网 Chrome：桌面1240px、手机390px 3D可点独立桌（员工槽位不变）；390px 2D 实看桌及杯、独立命中区；3D持杯近景及工作/减弱动效回归。所有测试零生产写入。实际检查截图并调整桌沿标签避免与角色名牌重叠。无后台、API、身份、工作分配、消息或权限变更。
 
 - 正式发布：静态源码 `e1648f030990f95405e828218d963216cbb71341` 候选与 release/ai-team-desktop 同提交已从远端实读；原本机正式独立工作树切换至该SHA，18542 原监听PID保持，localhost和Tailnet五个静态资源各5/5精确哈希一致。无后台重启，刷新现有游戏办公室即可看到。
+
+### Separate CEO assistant office extension (2026-12-26)
+- Owner requested a private work space and chair, not a hallway workstation. Expand the 3D room by a 3.48 × 3.40 floor annex connected through the former front aisle; leave existing employee/meeting/lounge furniture unchanged. Cutaway side walls and a doorway, shelf, plant, desk, chair and room sign. 2D fallback reserves an additional 90px, with a dedicated room, doorway, furniture and chair, instead of an open strip. Adjust camera framing with assistant present.
+- At home and stationary the frog sits at its reserved chair; visits and actual work-return cross the shared aisle/doorway without changing employee assignments, status or permissions. Coffee remains a cosmetic idle activity. The desk and actor both reuse the existing status dialog. All original owner-only read actions retained.
+- Verification: 620 Team/CEO tests passed, 2 pre-existing skips; isolated Chrome desktop 1240, mobile 390 3D, 320/390 2D verified scene and desk clicks, current activity, unknown state, reduced motion, wandering, workbench route and read-only API calls. Visually inspected desktop/mobile 3D and mobile fallback; no external network or business sends.

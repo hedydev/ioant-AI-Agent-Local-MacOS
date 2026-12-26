@@ -80,6 +80,23 @@ export function assistantDeskHit(l){
  const spot=assistantOfficeSpots2D(l).desk,w=Math.min(116,l.w-2*l.pad);
  return {x:spot.x-w/2,y:spot.z-15,w,h:42,assistant:true,assistantDesk:true};
 }
+export function paintOfficeAssistantRoom(c,l,theme='dark'){
+ const {room:r,home}=assistantOfficeSpots2D(l),day=theme==='light';
+ const rect=(x,y,w,h,color)=>{c.fillStyle=color;c.fillRect(Math.round(x),Math.round(y),w,h);};
+ const wall=day?'#789284':'#59756e',floor=day?'#dbe9d5':'#30453e';
+ c.save();rect(r.x,r.y,r.w,r.h,floor);
+ for(let x=r.x+5;x<r.x+r.w-5;x+=24)rect(x,r.y+6,1,r.h-12,day?'#c4d5bd':'#3a5149');
+ // Cutaway wall with a doorway facing the adjacent office; no floating overlay.
+ rect(r.x,r.y,(r.w-48)/2,5,wall);rect(home.x+24,r.y,(r.w-48)/2,5,wall);
+ rect(r.x,r.y,5,r.h,wall);rect(r.x+r.w-5,r.y,5,r.h,wall);rect(r.x,r.y+r.h-5,r.w,5,wall);
+ c.textAlign='center';c.textBaseline='top';c.font='600 11px system-ui';c.fillStyle=day?'#314d3b':'#d7edcb';c.fillText('小跳蛙 · 独立办公室',home.x,r.y+10, r.w-12);
+ // Low shelf and plant clarify this is a room, not an empty corridor.
+ if(r.w>=210){rect(r.x+12,r.y+112,26,35,'#806d51');rect(r.x+14,r.y+113,22,3,'#bd9c71');for(let i=0;i<3;i++)rect(r.x+16+i*6,r.y+121,4,13,i%2?'#a8c493':'#d3c4a5');rect(r.x+r.w-29,r.y+117,15,12,'#99745c');rect(r.x+r.w-24,r.y+102,5,17,'#587951');rect(r.x+r.w-30,r.y+103,16,8,'#9aca78');}
+ // Seat and backrest are centred behind the desk, on their own floor tile.
+ rect(home.x-18,home.z-4,36,30,day?'#778d75':'#26372e');rect(home.x-15,home.z-2,30,23,'#85ac74');
+ rect(home.x-18,home.z+21,36,7,wall);rect(home.x-12,home.z+28,4,5,wall);rect(home.x+8,home.z+28,4,5,wall);
+ c.restore();
+}
 export function paintOfficeAssistantDesk(c,l,theme='dark',state='unknown'){
  const h=assistantDeskHit(l),x=Math.round(h.x),y=Math.round(h.y),w=Math.round(h.w),cx=Math.round(x+w/2),day=theme==='light';
  const rect=(a,b,ww,hh,color)=>{c.fillStyle=color;c.fillRect(Math.round(a),Math.round(b),ww,hh);};
@@ -91,14 +108,13 @@ export function paintOfficeAssistantDesk(c,l,theme='dark',state='unknown'){
  rect(cx-15,y+7,30,12,dark);rect(cx-13,y+9,26,8,state==='working'?'#90d9a5':'#405c57');
  rect(cx-5,y+19,10,2,trimGreen);rect(cx-11,y+24,22,4,dark);
  rect(cx-32,y+25,64,2,lime);
- // Physical desk plaque; no additional floating UI or employee entry.
- c.font='600 10px system-ui';c.textAlign='center';c.textBaseline='top';c.fillStyle=day?'#223c2c':'#d9f3c9';c.fillText('小跳蛙 · 专属工位',cx,y+30);
+ // The room sign identifies the dedicated workstation without overlapping the actor.
  c.restore();return h;
 }
-export function officeAssistantHit(l,pose=null){const x=pose?.x??l.w/2,z=pose?.z??l.height-173;return {x:x-32,y:z-30,w:64,h:60,assistant:true};}
+export function officeAssistantHit(l,pose=null){const x=pose?.x??l.w/2,z=pose?.z??assistantOfficeSpots2D(l).home.z;return {x:x-32,y:z-30,w:64,h:60,assistant:true};}
 export function paintOfficeAssistant(c,l,state,now=0,fixed=false,pose=null){
  const h=officeAssistantHit(l,pose),x=h.x+h.w/2,y=h.y+22,m=assistantMotion(state,now,fixed),walking=Boolean(pose?.moving&&!fixed);
- const stride=walking?(Math.sin(pose.phase)>0?2:-2):0,hop=walking?Math.abs(Math.sin(pose.phase))*2:m.hop*11,sip=assistantCoffeeSip(pose,now,fixed);
+ const seated=Boolean(pose?.atHome&&!pose?.moving),stride=walking?(Math.sin(pose.phase)>0?2:-2):0,hop=seated?-4:walking?Math.abs(Math.sin(pose.phase))*2:m.hop*11,sip=assistantCoffeeSip(pose,now,fixed);
  c.save();c.fillStyle='#263e3e';c.fillRect(x-12,y+24,24,4);c.translate(Math.round(x),Math.round(y-hop));
  // Match the native 2D employee's pixel geometry and silhouette; frog motif is the armor, not animal anatomy.
  const rect=(a,b,w,h,color)=>{c.fillStyle=color;c.fillRect(Math.round(a),Math.round(b),w,h);};
@@ -123,7 +139,8 @@ export function buildOfficeAssistant(T,scene,L,roleBadge,{random=Math.random}={}
  const materials=[mat(lime),mat(shellGreen),mat(dark),mat(trimGreen),mat('#a5b7c8'),mat('#d5edb6'),new T.MeshBasicMaterial({color:white}),new T.MeshBasicMaterial({color:lime}),new T.MeshBasicMaterial({color:tones.unknown}),new T.MeshBasicMaterial({visible:false}),new T.MeshBasicMaterial({color:'#19352c',opacity:.23,transparent:true,depthWrite:false})];
  const [accent,armor,black,trim,metal,panel,eyes,led,indicator,invisible,shadowMat]=materials;
  const woodMat=mat('#aa825b'),screenMat=mat('#3b6558'),coffeeMat=mat('#633a25'),iceMat=mat('#d0eff5'),cupMat=mat('#bdd9dc'),glassMat=new T.MeshStandardMaterial({color:'#b8dce8',roughness:.25,transparent:true,opacity:.32,depthWrite:false});
- materials.push(woodMat,screenMat,coffeeMat,iceMat,cupMat,glassMat);
+ const roomFloor=mat('#536b5b'),roomWall=mat('#829a88'),roomBase=mat('#334940'),rugMat=mat('#6b8974');
+ materials.push(woodMat,screenMat,coffeeMat,iceMat,cupMat,glassMat,roomFloor,roomWall,roomBase,rugMat);
  function block(parent,w,h,d,x,y,z,material){const q=new T.Mesh(cube,material);q.position.set(x,y,z);q.scale.set(w,h,d);parent.add(q);return q;}
  const shadow=new T.Mesh(shadowGeo,shadowMat);shadow.rotation.x=-Math.PI/2;shadow.scale.set(1.22,.75,1);shadow.position.set(spots.home.x,.074,spots.home.z);scene.add(shadow);
  block(body,.38,.26,.26,0,.32,0,accent);
@@ -147,9 +164,37 @@ export function buildOfficeAssistant(T,scene,L,roleBadge,{random=Math.random}={}
  // Three tiny LED pixels form a friendly expression within the visor.
  block(body,.035,.016,.012,0,.594,.211,led);
  for(const side of [-1,1])block(body,.012,.024,.012,side*.024,.608,.211,led);
- // Desk is a separate scene object, not an employee slot. Leave the
- // central walking corridor unobstructed; the robot faces the desk at work.
+ // Extend the main floor beyond its former front boundary. Low cutaway
+ // walls preserve the isometric view; the middle doorway opens to the aisle.
+ const room=new T.Group(),r=spots.room;room.position.set(r.x,0,r.z);scene.add(room);
+ block(room,r.w+.18,.35,r.d+.18,0,-.23,0,roomBase);
+ block(room,r.w,.07,r.d,0,-.017,0,roomFloor);
+ block(room,2.65,.025,2.22,0,.038,.18,rugMat);
+ for(const side of [-1,1]){
+  block(room,.10,.93,r.d,side*r.w/2,.465,0,roomWall);
+  block(room,.16,.06,r.d,side*r.w/2,.955,0,trim);
+  block(room,1.13,.93,.10,side*1.16,.465,-r.d/2,roomWall);
+  block(room,1.15,.06,.16,side*1.16,.955,-r.d/2,trim);
+ }
+ block(room,r.w,.22,.10,0,.11,r.d/2,roomWall);
+ block(room,r.w,.06,.16,0,.26,r.d/2,trim);
+ // Shelving and a small plant sit behind the work zone, clear of the doorway.
+ block(room,.36,.68,.70,1.30,.34,1.04,woodMat);
+ block(room,.32,.035,.65,1.30,.71,1.04,trim);
+ for(let i=0;i<4;i++)block(room,.16,.22,.10,1.30,.52,.80+i*.14,i%2?panel:accent);
+ block(room,.23,.18,.23,-1.30,.14,1.16,woodMat);
+ block(room,.045,.30,.045,-1.30,.37,1.16,trim);
+ block(room,.28,.10,.21,-1.30,.52,1.16,accent);
+ const roomLabel=roleBadge(room,'小跳蛙办公室',-1.13,1.20,-1.05,'#b8eb56');roomLabel.scale.set(1.51,.26,1);
+ // Desk and chair are separate scene objects, never employee slots.
  const desk=new T.Group();desk.position.set(spots.desk.x,.04,spots.desk.z);desk.rotation.y=spots.desk.face;scene.add(desk);
+ const chair=new T.Group();chair.position.set(spots.home.x,.04,spots.home.z);chair.rotation.y=-Math.PI/2;room.add(chair);chair.position.set(spots.home.x-r.x,.04,spots.home.z-r.z);
+ block(chair,.39,.09,.39,0,.22,0,armor);
+ block(chair,.40,.35,.075,0,.43,-.18,trim);
+ block(chair,.34,.25,.025,0,.43,-.13,armor);
+ block(chair,.065,.16,.065,0,.10,0,black);
+ block(chair,.46,.045,.07,0,.035,0,black);block(chair,.07,.045,.46,0,.035,0,black);
+ for(const side of [-1,1])block(chair,.055,.061,.08,side*.20,.025,0,black);
  block(desk,1.10,.065,.54,0,.56,0,woodMat);
  for(const a of [-1,1])for(const b of [-1,1])block(desk,.052,.52,.052,a*.49,.265,b*.22,black);
  block(desk,1.02,.028,.026,0,.52,.26,accent);
@@ -163,7 +208,6 @@ export function buildOfficeAssistant(T,scene,L,roleBadge,{random=Math.random}={}
  block(desk,.12,.035,.13,.40,.60,-.12,trim);
  block(desk,.04,.23,.04,.40,.72,-.12,armor);
  block(desk,.12,.045,.14,.40,.84,-.09,accent);
- const deskLabel=roleBadge(desk,'专属工位',0,.48,.29,'#b8eb56');deskLabel.scale.set(.79,.16,1);
  const deskMarker=block(desk,1.15,.72,.59,0,.39,0,invisible);deskMarker.userData.officeAssistant=true;deskMarker.userData.assistantDesk=true;
  const cup=new T.Group();cup.visible=false;body.add(cup);
  // A clear-cup style pixel tumbler: dark coffee, pale ice, lid and straw.
@@ -180,5 +224,5 @@ export function buildOfficeAssistant(T,scene,L,roleBadge,{random=Math.random}={}
  const light=block(root,.06,.06,.06,.29,.89,0,indicator);
  const label=roleBadge(root,'小跳蛙 · CEO 助理',0,1.12,0,'#b8eb56');label.scale.set(1.30,.28,1);
  const marker=new T.Mesh(markerGeo,invisible);marker.position.y=.54;marker.userData.officeAssistant=true;root.add(marker);
- return {marker,root,desk,deskMarker,update(state,now,fixed,heading,neighbors=[]){const pose=director.sample({state,now,spots,fixed,neighbors}),m=assistantMotion(state,now,fixed),stride=pose.moving?Math.sin(pose.phase):0,hop=pose.moving?Math.abs(Math.sin(pose.phase))*.055:m.hop*.35;root.position.x=shadow.position.x=pose.x;root.position.z=shadow.position.z=pose.z;root.rotation.y=pose.moving?pose.heading:pose.atHome?-Math.PI/2:pose.behavior==='observe'?-Math.PI/2:heading;const rest=pose.behavior==='rest'&&!fixed,sip=assistantCoffeeSip(pose,now,fixed);body.scale.set(1+(m.scaleX-1)*.35,1+(m.scaleY-1)*.35-(rest?.025:0),1+(m.scaleX-1)*.35);body.position.y=hop;tablet.visible=pose.behavior==='work'&&pose.atHome;cup.visible=sip.visible;for(let i=0;i<2;i++){legs[i].rotation.x=(i?1:-1)*stride*.40;arms[i].rotation.x=pose.moving?(i?-1:1)*stride*.44:pose.behavior==='work'&&!fixed?-.42+Math.sin(now/220+i)*.12:pose.behavior==='stretch'&&!fixed?-.95:rest?-.16:0;}if(sip.visible){const angle=-.55-1.60*sip.lift;arms[1].rotation.x=angle;cup.position.set(arms[1].position.x,arms[1].position.y-.176*Math.cos(angle)+.035,-.176*Math.sin(angle)+.085);}indicator.color.set(m.tone);return {animated:!fixed&&state!=='paused',...pose,coffee:sip.visible};},dispose(){for(const g of [cube,shadowGeo,markerGeo,tabletGeo])g.dispose();for(const m of materials)m.dispose();}};
+ return {marker,root,room,chair,desk,deskMarker,update(state,now,fixed,heading,neighbors=[]){const pose=director.sample({state,now,spots,fixed,neighbors}),m=assistantMotion(state,now,fixed),stride=pose.moving?Math.sin(pose.phase):0,hop=pose.moving?Math.abs(Math.sin(pose.phase))*.055:m.hop*.35;root.position.x=shadow.position.x=pose.x;root.position.z=shadow.position.z=pose.z;root.rotation.y=pose.moving?pose.heading:pose.atHome?-Math.PI/2:pose.behavior==='observe'?-Math.PI/2:heading;const rest=pose.behavior==='rest'&&!fixed,sip=assistantCoffeeSip(pose,now,fixed);body.scale.set(1+(m.scaleX-1)*.35,1+(m.scaleY-1)*.35-(rest?.025:0),1+(m.scaleX-1)*.35);const seated=pose.atHome&&!pose.moving;body.position.y=seated?.055:hop;tablet.visible=pose.behavior==='work'&&pose.atHome;cup.visible=sip.visible;for(let i=0;i<2;i++){legs[i].rotation.x=seated?-1.32:(i?1:-1)*stride*.40;arms[i].rotation.x=pose.moving?(i?-1:1)*stride*.44:pose.behavior==='work'&&!fixed?-.42+Math.sin(now/220+i)*.12:pose.behavior==='stretch'&&!fixed?-.95:rest?-.16:0;}if(sip.visible){const angle=-.55-1.60*sip.lift;arms[1].rotation.x=angle;cup.position.set(arms[1].position.x,arms[1].position.y-.176*Math.cos(angle)+.035,-.176*Math.sin(angle)+.085);}indicator.color.set(m.tone);return {animated:!fixed&&state!=='paused',...pose,coffee:sip.visible,seated};},dispose(){for(const g of [cube,shadowGeo,markerGeo,tabletGeo])g.dispose();for(const m of materials)m.dispose();}};
 }

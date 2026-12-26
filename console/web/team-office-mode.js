@@ -56,7 +56,7 @@ export function bindOfficeMode({root,getState,openMember,onStereo,onHealth,getHe
   }
   canvas.hidden=false;zoom.hidden=true;
   if(!canvas.clientWidth){notice.textContent='正在等待场景显示区域。';notice.hidden=false;return;}
-  const l=officeLayout(canvas.clientWidth,staff.length,pairs.length,{minHeight:canvas.parentElement.clientHeight,extra:assistant?260:100}),ratio=Math.min(2,Math.max(1,devicePixelRatio||1));
+  const l=officeLayout(canvas.clientWidth,staff.length,pairs.length,{minHeight:canvas.parentElement.clientHeight,extra:assistant?350:100}),ratio=Math.min(2,Math.max(1,devicePixelRatio||1));
   const pixelsWide=Math.round(l.w*ratio),pixelsHigh=Math.round(l.height*ratio);
   if(canvas.width!==pixelsWide)canvas.width=pixelsWide;
   if(canvas.height!==pixelsHigh)canvas.height=pixelsHigh;
