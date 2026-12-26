@@ -160,3 +160,16 @@ test('arbitrary text after a provider envelope cannot trigger recruitment',async
  const f=setup(t,{malformedEnvelope:true});await f.start();await f.poll(6);
  assert.equal(f.status().state,'lead_hold');assert.equal(f.creates.length,0);assert.equal(f.posts.length,1);
 });
+
+test('owner-approved assistant succession never sends Lead an HR review or hires before exact assistant review',async t=>{
+ const f=setup(t);
+ await f.api.start(f.p,f.args,{reviewByAssistant:true});assert.equal(f.status().state,'assistant_review');
+ await f.poll(4);assert.equal(f.posts.length,0);assert.equal(f.roster().length,2);
+ const r=f.api.assistantReviews(f.p)[0];assert.equal(r.reviewer,'assistant');
+ const input={memberId:r.memberId,expectedGeneration:r.generation,successorId:r.successorId,expectedDigest:r.reviewDigest,decision:'prepare',note:'核对原任务，接替只移交摘要',confirm:true};
+ await assert.rejects(f.api.reviewAssistant(f.p,{...input,expectedDigest:'0'.repeat(64)}),/stale/);
+ f.restart();await f.api.reviewAssistant(f.p,input);await f.poll(8);
+ assert.equal(f.status().state,'received');assert.equal(f.creates.length,1);
+ assert.equal(f.posts.length,2);assert.ok(f.posts.some(p=>p.text.includes('ACK-HANDOFF')));assert.ok(f.posts.some(p=>p.text.includes('接替员工已签收')));
+ await assert.rejects(f.api.reviewAssistant(f.p,input),/stale/);
+});

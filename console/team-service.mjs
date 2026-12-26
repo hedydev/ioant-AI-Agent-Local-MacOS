@@ -1,3 +1,4 @@
+import {buildAssistantHrQueue,approvedAssistantEnrollment} from './team-assistant-hr.mjs';
 import {createTeamOrdinaryChromeCreation} from './team-ordinary-chrome-creation.mjs';
 import {createOrdinaryProviderHealth} from './team-ordinary-provider-health.mjs';
 import {createIncidentNodeObserver} from './team-incident-node-observer.mjs';
@@ -640,7 +641,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    const lanes=current.map(m=>execution.active(projectKey,m.id)).filter(Boolean);
    let changed=0;
    for(const member of current){
-    const view=projectMemberEnrollment({member,providerId,chats,creations,onboarding,lanes,leadOwnerId:lead?.id});
+    const view=projectMemberEnrollment({member,providerId,chats,creations,onboarding,lanes,leadOwnerId:secretary?.isEnabled(projectKey)===true?'ceo-assistant':lead?.id});
     const generation=member.session_key?member.generation:member.generation+1;
     if(generation<1)continue;
     const record=enrollmentIncidents.observe(projectKey,member.id,generation,view.enrollmentStatus);
@@ -812,14 +813,18 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    store:open(openLeadSuccessions,'lead-successions'),members,visibleTasks,execution,chat:ownerWorkChat,
    creations:chatCreations,registered:chatRegistryScope,inspectCheckpoint,closed:()=>closed,
    ready:(p,m)=>onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
-   allowed:async p=>projectTypes.typeOf(p)==='development'&&successionEnabled(await adapters.policy(p)),
+   allowed:async (p,r)=>{if(projectTypes.typeOf(p)!=='development'||!successionEnabled(await adapters.policy(p)))return false;
+    if(r?.brief){let data;try{data=JSON.parse(r.brief);}catch{return false;}if(data?.hrReview==='assistant')return secretary?.isEnabled(p)===true&&(await secretary.ownerSettings(p)).teamEnabled===true;}
+    return true;},
    recruit:(p,{role,...input})=>service.recruitTalent(p,{...input,template:{role,builtin:true}}),
    unsettled:(p,id)=>dispatches.unsettled(p).some(d=>d.member_id===id),
    createChat:(p,input)=>service.createEmployeeChat(p,input)
   });
   const service={
    stores,authorizeCapability,
-   async startLeadSuccession(p,input){ensure();return succession.start(p,input);},
+   async startLeadSuccession(p,input){ensure();if(secretary?.isEnabled(p))throw Error('assistant_hr_owns_succession');return succession.start(p,input);},
+   async startAssistantSuccession(p,input){ensure();const settings=await requireSecretary(p).ownerSettings(p);ensure();if(settings.teamEnabled!==true)throw Error('assistant_hr_disabled');return succession.start(p,input,{reviewByAssistant:true});},
+   async reviewAssistantSuccession(p,input){ensure();const settings=await requireSecretary(p).ownerSettings(p);ensure();if(settings.teamEnabled!==true)throw Error('assistant_hr_disabled');return succession.reviewAssistant(p,input);},
    async projectSetupOptions(){
     ensure();if(!adapters.projectSetup)throw Error('project_setup_unavailable');
     const [result,automaticChatProject]=await Promise.all([adapters.projectSetup.options(),adapters.projectSetup.alProjects?.ready()??false]);ensure();
@@ -1210,7 +1215,17 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     if(incidents)incidents.chatDiagnostics=incidents.chatDiagnostics.flatMap(({binding,...row})=>{
      try{const current=chatRegistryScope(p,row.member,row.generation);return current&&chatBindingDigest(current)===binding?[row]:[];}catch{return [];}
     });
-    return {rows,settings,incidents};
+    const hr=buildAssistantHrQueue({projectKey:p,settings,staffing,members:members.list(p),
+     creations:chatCreations.list(p).map(creationSummary),
+     readiness:members.list(p).map(m=>({memberId:m.id,generation:m.generation,ready:onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0)})),
+     incidents:enrollmentIncidents.listOpen(p),successions:succession.list(p)});
+    hr.successionReviews=settings.teamEnabled===true?succession.assistantReviews(p):[];
+    return {rows,settings,incidents,hr};
+   },
+   async advanceApprovedAssistantEnrollment(p,input){
+    const settings=await requireSecretary(p).ownerSettings(p);ensure();
+    const plan=approvedAssistantEnrollment({projectKey:p,settings,staffing,members,creations:chatCreations,input});
+    return service.createEmployeeChat(p,plan);
    },
    async secretarySettings(p){return requireSecretary(p).ownerSettings(p);},
    async updateSecretarySettings(p,input){return requireSecretary(p).ownerUpdateSettings(p,input);},
@@ -1588,7 +1603,9 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     const creationRows=chatCreations.list(projectKey);
     const creationByMember=new Map(creationRows.map(r=>[r.member_id+':'+r.generation,r]));
     const boundModels=Object.fromEntries(currentMembers.filter(m=>m.session_key&&m.state!=='retired').map(m=>[m.id,boundEmployeeModelEvidence(projectKey,m,creationByMember.get(m.id+':'+m.generation))]));
-    return {boundModels,leadSuccessionAvailable:projectTypes.typeOf(projectKey)==='development'&&successionEnabled(policy),
+    const assistantSuccessionConfigured=secretary?.isEnabled(projectKey)===true;
+    const assistantSuccessionAvailable=assistantSuccessionConfigured&&successionEnabled(policy)&&(await requireSecretary(projectKey).ownerSettings(projectKey)).teamEnabled===true;
+    return {boundModels,assistantSuccessionConfigured,assistantSuccessionAvailable,leadSuccessionAvailable:projectTypes.typeOf(projectKey)==='development'&&successionEnabled(policy),
      successions:succession.list(projectKey),signedChatSwitches:currentMembers.flatMap(m=>{
       const row=m.state==='replacement_pending'?members.signedStage(projectKey,m.id,m.generation-1):
        m.state==='idle'?members.signedStage(projectKey,m.id,m.generation-2):null;

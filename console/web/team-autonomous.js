@@ -1370,9 +1370,9 @@ function renderEmployeeDetail(b,id){
  const current=()=>dialog.open&&dialog.dataset.memberId===id&&boardProject===project&&$('#project').value===project&&body.contains(work);
  const reload=async()=>{await refresh();if(current())renderEmployeeDetail(board,id);};
  renderSuccession({node,body,b,m,confirm:confirmTeamAction,current,refresh:()=>run(reload),
-  submit:(input,status)=>run(async()=>{
+  submit:(input,status,action='startLeadSuccession')=>run(async()=>{
    if(!current())return;
-   try{await api('startLeadSuccession',input);await reload();}
+   try{await api(action,input);await reload();}
    catch(e){status.textContent='交接未确认，请刷新检查员工、任务版本和权限。';throw e;}
   })});
  const persona=node('details',undefined,'employee-detail-extra');showEmployeePersona({body:persona,member:m,board:b,node});
@@ -1869,6 +1869,8 @@ setInterval(()=>{
 function renderLeadEnrollmentInbox(b){
  const root=$('#leadEnrollmentInbox'),refreshButton=$('#refreshEnrollmentIncidents');
  if(!root||!refreshButton)return;
+ const panel=root.closest('section');if(panel)panel.hidden=b.assistantSuccessionConfigured===true;
+ if(b.assistantSuccessionConfigured===true){root.replaceChildren();return;}
  refreshButton.disabled=busy||!b.enrollmentIncidentTracking;
  refreshButton.onclick=async()=>{
   const status=$('#enrollmentIncidentSyncStatus');refreshButton.disabled=true;

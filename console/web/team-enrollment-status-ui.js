@@ -41,13 +41,13 @@ export function enrollmentInitialFeedback(board,member){
  if(member.state==='replacement_pending')return {state:'replacement_prepared'};
  return null;
 }
-const actors={lead:'Lead 负责跟进；需要授权时再提交给产品负责人。',system:'系统等待回执；Lead 负责异常跟进。',none:'无需处理'};
+const actors={assistant:'CEO 助理负责跟进；需要授权时再提交给CEO。',assistant_system:'系统核对原回执，CEO 助理负责异常。',lead:'Lead 负责跟进；需要授权时再提交给产品负责人。',system:'系统等待回执；Lead 负责异常跟进。',none:'无需处理'};
 const prerequisites={verified:'已核验',member:'员工已登记',reserved:'原操作已登记',provider_receipt:'已收到会话创建回执',
  candidate:'已有候选会话',scope_verified:'项目归属已核验',bound:'已验证绑定'};
 export function renderEnrollmentStatus({m,container,node,leadName,expanded=false}){
  const state=m.enrollmentStatus;
  if(!state?.open)return;
- const owner=leadName(state.leadOwnerId)||'项目负责人（尚无 Lead）';
+ const owner=state.leadOwnerId==='ceo-assistant'?'CEO 助理':leadName(state.leadOwnerId)||'项目负责人（尚无 Lead）';
  const block=node('div',undefined,'employee-enrollment-status');
  block.append(node('strong',state.label,'pill'),node('small','跟进负责人：'+owner),node('p',state.reason));
  if(expanded){

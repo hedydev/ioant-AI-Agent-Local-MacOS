@@ -11,6 +11,7 @@ export function bindSecretaryInbox({request,confirm}){
  const modes={
   settings:['项目助理','按项目查看助理和 MCP 委派能力，配置后才启用。'],
   inbox:['项目助理任务收件箱','复杂任务需要审核；固定查询仍由 MCP 执行。执行回执不等于独立验收。'],
+  hr:['招聘与入职','CEO 助理负责人员流程；Leader 提出项目人员需求，原批准和入职回执仍须核验。'],
   incidents:['员工异常巡检','只显示已授权项目的故障证据与会话诊断，不自动重发不确定的任务。']
  };
  function selectMode(next){
@@ -31,6 +32,7 @@ export function bindSecretaryInbox({request,confirm}){
   const count=(key,value,unknown)=>document.querySelector('[data-secretary-count="'+key+'"]').textContent=unknown?'数据不全':String(value);
   count('settings',projects.filter(p=>p.settings?.teamEnabled===true||p.settings?.mcpEnabled===true).length+' 启用',projects.some(p=>p.unavailable||!p.settings));
   count('inbox',projects.reduce((n,p)=>n+(p.rows??[]).filter(r=>r.state==='awaiting_review').length,0)+' 待审',projects.some(p=>p.unavailable));
+  count('hr',projects.reduce((n,p)=>n+(p.hr?.requests??[]).length+(p.hr?.onboarding??[]).length,0)+' 待跟进',projects.some(p=>p.unavailable||!p.hr));
   count('incidents',projects.reduce((n,p)=>n+(p.incidents?.rows??[]).filter(r=>!['attachment_read_verified','node_recovered','receipt_verified','not_submitted_verified'].includes(r.state)).length+(p.incidents?.chatDiagnostics??[]).filter(r=>r.state!=='verified').length,0)+' 待核对',projects.some(p=>p.unavailable||!p.incidents));
  }
  const projectRoot=document.querySelector('#projectSecretaryCard');
@@ -109,7 +111,28 @@ export function bindSecretaryInbox({request,confirm}){
    for(const p of projects){
     const group=key=>{const section=el('section',undefined,'secretary-detail-section');section.append(el('h3',p.label??p.projectKey));panes[key].append(section);return section;};
     const settings=group('settings');if(p.settings)settings.append(settingsCard(p,p.settings,refresh,{editable:true}));else settings.append(el('p','助理设置暂不可用。','muted'));
-    const incidents=group('incidents');const section=group('inbox');
+    const incidents=group('incidents');const section=group('inbox');const hrSection=group('hr');
+    if(p.hr){const hr=el('div',undefined,'secretary-incidents');hr.append(el('h4','招聘与入职 · CEO 助理'),el('p',p.hr.enabled?'人员申请、核验、入职与交接由助理协调；Leader 提报项目人员缺口。':'本项目助理未启用，不自动办理人员事务。','muted'));
+     const submitHr=async(action,input,button,label)=>{if(busy||!await confirm(label,{title:'CEO 助理人员流程',approveLabel:'确认'}))return;if(busy)return;busy=true;button.disabled=true;
+      try{await request({action,projectKey:p.projectKey,...input});status.textContent='已登记，等待真实入职回执。';}
+      catch{status.textContent='未确认操作，请核对原回执，勿重试。';}
+      finally{busy=false;button.disabled=false;await refresh();}};
+     for(const r of p.hr.requests??[]){
+      const card=el('div',undefined,'secretary-incident');card.append(el('p',r.role+' × '+r.count+' · '+(r.approved?'已有批准，待核对办理':'待负责人批准')));
+      for(const slot of r.slots??[])if(slot.action==='prepare_enrollment'&&p.hr.enabled){const button=el('button','办理入职');button.type='button';button.onclick=()=>submitHr('advanceApprovedAssistantEnrollment',{requestId:r.id,slot:slot.slot,memberId:slot.memberId,expectedGeneration:slot.generation,confirm:true},button,'办理已批准槽位 '+r.role+' 的入职，只创建当前代会话一次？');card.append(button);}
+      hr.append(card);
+     }
+     for(const r of p.hr.successionReviews??[]){
+      const card=el('div',undefined,'secretary-incident');card.append(el('p','同岗位接替 · 等待 CEO 助理核对 '+r.memberId,'muted'));
+      const material=el('details');material.append(el('summary','只读交接证据'),el('pre',JSON.stringify(r.brief,null,2)));card.append(material);
+      const note=el('textarea');note.maxLength=500;note.placeholder='助理核对结论（原工作锁不随人员转移）';card.append(note);
+      const review=(decision,label)=>{const button=el('button',label);button.type='button';button.onclick=()=>{if(!note.value.trim()){note.focus();return;}return submitHr('reviewAssistantSuccession',{memberId:r.memberId,expectedGeneration:r.generation,successorId:r.successorId,expectedDigest:r.reviewDigest,decision,note:note.value.trim(),confirm:true},button,label+'：已核对当前员工与交接证据，仍保留原工作锁。');};card.append(button);};
+      if(p.hr.enabled){review('prepare','助理核对通过');review('hold','暂缓接替');}hr.append(card);
+     }
+     for(const r of p.hr.incidents??[])hr.append(el('small',(r.label??r.state??'入职待核对')+' · '+(r.nextAction??'核对原回执'),'muted'));
+     for(const r of p.hr.onboarding??[])hr.append(el('small',r.name+' · '+(r.operationId?'核对原入职操作':'待核验入职')+' · '+r.state,'muted'));
+     if(!p.hr.requests?.length&&!p.hr.onboarding?.length)hr.append(el('p','暂无待处理人员事项。','muted'));hrSection.append(hr);
+    }else hrSection.append(el('p','人员流程暂不可用。','muted'));
     if(p.incidents){
      const block=el('div',undefined,'secretary-incidents');block.append(el('h4','员工异常巡检'));
      const scan=p.incidents.scan;

@@ -5,8 +5,8 @@ const reference=Object.freeze({
 });
 const guides={
  lead:{
-  start:'Verify identity, goal and limits. Wait for owner confirmation of the exact proposal before staffing or assignment.',
-  operations:['Check roster, capacity and gaps. Request staffing approval.','Define interfaces, dependencies, ownership and one check per slice. Parallelize independent work only.'],
+  start:'Verify identity, goal and limits. Require owner confirmation before assignment.',
+  operations:['Report roster gaps to CEO assistant; no hiring or onboarding.','Define interfaces, dependencies, ownership and one check per slice. Parallelize independent work only.'],
   deliverables:['Scope, architecture and rationale, assignments and blockers','Acceptance evidence, open risks and owner decisions'],
   boundary:'Never invent staff, self-approve, bypass QA or release without approval.'
  },
