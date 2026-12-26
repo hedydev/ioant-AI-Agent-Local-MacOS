@@ -44,3 +44,16 @@ test('working and conversation modify rendered Canvas but idle stays stationary'
  assert.notDeepEqual(render(work,[],0),render(work,[],1));
  assert.notDeepEqual(render(meeting,pairs,0),render(meeting,pairs,5));
 });
+
+test('desk monitor pixels follow actual occupancy, not whether the employee is working',()=>{
+ const motion=createOfficeMotion();
+ const screens=(staff,pairs,poses)=>{
+  const fills=[];const ctx={save(){},restore(){},translate(){},scale(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},arc(){},fill(){},fillRect(x,y,w,h){if(w===17&&h===8)fills.push(this.fillStyle);},fillText(){},measureText(s){return {width:s.length*6}}};
+  renderOfficeScene(ctx,l,staff,pairs,{poses});return fills.filter(c=>c==='#73d0dc'||c==='#10151e');
+ };
+ assert.deepEqual(screens(work,[],motion.sample(desks,0)),['#73d0dc','#73d0dc']);
+ assert.deepEqual(screens(meeting,pairs,motion.sample(seats,100)),['#10151e','#10151e']);
+ assert.deepEqual(screens(meeting,pairs,motion.sample(seats,2000)),['#10151e','#10151e']);
+ assert.deepEqual(screens(work,[],motion.sample(desks,2100)),['#10151e','#10151e']);
+ assert.deepEqual(screens(work,[],motion.sample(desks,4000)),['#73d0dc','#73d0dc']);
+});

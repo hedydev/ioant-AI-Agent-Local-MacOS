@@ -85,14 +85,14 @@ function decor(c,x,y){
  paint(c,x-2,y+21,20,5,'#101e35');paint(c,x,y+13,14,10,'#805d65');
  paint(c,x+5,y+3,4,12,'#66bb8f');paint(c,x+1,y+6,5,5,'#488b75');paint(c,x+9,y+1,5,7,'#78c6a3');
 }
-function desk(c,x,y,w,m,step){
+function desk(c,x,y,w,m,step,seated=false){
  paint(c,x,y,w,86,'#192a45');paint(c,x+1,y+1,w-2,84,'#2a405f');
  paint(c,x+1,y+1,w-2,1,'#426181');
  const cx=x+w/2,active=m.state==='working'&&!m.inConversation;
  paint(c,cx-28,y+37,16,11,'#203451');paint(c,cx-25,y+39,10,6,'#3c5471');
  paint(c,cx-10,y+39,38,16,'#5c4d63');paint(c,cx-11,y+36,40,6,'#b4928b');paint(c,cx-9,y+53,3,8,'#7e6677');paint(c,cx+25,y+53,3,8,'#7e6677');
- paint(c,cx+1,y+24,21,13,'#101b2f');paint(c,cx+3,y+26,17,8,active?'#73d0dc':'#455b7b');
- if(active){
+ paint(c,cx+1,y+24,21,13,'#101b2f');paint(c,cx+3,y+26,17,8,seated?'#73d0dc':'#10151e');
+ if(active&&seated){
   paint(c,cx+5,y+28,7,1,'#e7f5e9');paint(c,cx+5,y+31,5+(step%4)*2,1,'#c4faf3');
   paint(c,cx-5+(step%2)*2,y+39,2,1,'#a8edc2');
  }
@@ -193,7 +193,7 @@ export function renderOfficeScene(c,l,staff,pairs,{poses=officeDestinations(l,st
  });
  text(c,'项目工位',pad,deskY-28,{size:14,weight:720});
  for(const {member,x,y,w} of desks){
-  desk(c,x,y,w,member,step);hits.push({x,y,w,h:86,id:member.id});
+  const pose=actors.get(member.id);desk(c,x,y,w,member,step,Boolean(pose&&!pose.walking&&pose.kind==='desk'));hits.push({x,y,w,h:86,id:member.id});
  }
  if(!staff.length)text(c,'项目还没有员工工位',w/2,deskY+1,{align:'center',ink:'#bfcee2',size:12});
  // Walkers render last, and are tappable at their current positions.
@@ -206,7 +206,7 @@ export function renderOfficeScene(c,l,staff,pairs,{poses=officeDestinations(l,st
  }
  const bx=w-pad-149;paintOfficeHealthBoard(c,bx,72,148,76,health,now,fixed);
  hits.unshift({x:bx,y:72,w:148,h:76,health:true});
- if(assistant){paintOfficeAssistantRoom(c,l,theme);hits.unshift(paintOfficeAssistantDesk(c,l,theme,assistant.state));hits.unshift(paintOfficeAssistant(c,l,assistant.state,now,fixed,assistantPose));}
+ if(assistant){paintOfficeAssistantRoom(c,l,theme);hits.unshift(paintOfficeAssistantDesk(c,l,theme,Boolean(assistantPose?.atHome&&!assistantPose?.moving)));hits.unshift(paintOfficeAssistant(c,l,assistant.state,now,fixed,assistantPose));}
  return hits;
 }
 
