@@ -22,3 +22,51 @@
 .secretary-task-row{background:transparent;border:0;border-radius:0;box-shadow:none;padding:10px 0;border-top:1px solid var(--line,var(--border))}
 .secretary-task-row pre{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:600px){.ceo-shortcuts{display:grid;grid-template-columns:1fr 1fr;gap:6px}.ceo-shortcuts button{font-size:.78rem;gap:5px}.ceo-shortcuts small{margin:0;align-self:center;justify-self:end}}
+
+/* BR23: work first, history on demand, no nested card chrome. */
+.ceo-filter-bar{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 8px;align-items:center}
+.ceo-filter-bar button{display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;font-size:.82rem;min-height:36px;padding:7px 10px}
+.ceo-filter-bar button span{font-size:.74rem;font-variant-numeric:tabular-nums;opacity:.85}
+.ceo-filter-bar button[aria-pressed=true]{background:var(--accent,#6254c9);color:white;border-color:var(--accent,#6254c9)}
+.ceo-task-filters{margin:8px 0 12px}.ceo-task-filters select{min-width:0;max-width:210px}
+.ceo-state{display:inline-flex;align-items:center;gap:5px;font-size:.79rem;color:var(--text,var(--ink,inherit))}
+.ceo-state::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted,#858b98);flex:none}
+.ceo-state[data-state="执行中"]::before,.ceo-state[data-state="进行中"]::before{background:#3888e8}
+.ceo-state[data-state="待验收"]::before{background:#9064d4}
+.ceo-state[data-state="阻塞"]::before{background:#e05c65}
+.ceo-state[data-state="等待回执"]::before,.ceo-state[data-state="协同"]::before{background:#d99526}
+.ceo-state[data-state="已完成"]::before,.ceo-state[data-state="研究完成"]::before{background:#22a06b}
+.ceo-state[data-state="已暂停"]::before{background:#636975}
+.ceo-state[data-state]{color:inherit}
+.ceo-priority[data-priority="P0"]{font-weight:650;color:#d94c59}
+.ceo-priority[data-priority="P1"]{font-weight:600;color:#b47c19}
+.ceo-next{font-size:.79rem;line-height:1.45;overflow-wrap:anywhere}
+.ceo-table tr[data-live=true]{background:color-mix(in srgb,#3888e8 8%,transparent)}
+.ceo-table td:nth-child(6){min-width:95px;max-width:200px}
+@media(max-width:600px){
+ .ceo-filter-bar{gap:5px}.ceo-filter-bar button{min-height:36px;padding:6px 8px;flex:1 0 auto}
+ .ceo-task-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .ceo-task-filters input{grid-column:1/-1;min-width:0;width:100%}
+ .ceo-task-filters select{width:100%;max-width:none}.ceo-task-filters button{min-width:0}
+ .ceo-table td:nth-child(6){grid-column:1/-1;min-width:0;max-width:none}
+ .ceo-table td:nth-child(8){align-self:end;justify-self:end}
+ .ceo-table td:nth-child(8)::before{display:none}
+}
+@media(max-width:600px){
+ .ceo-table tr{gap:5px 10px;padding:10px 0;align-items:center}
+ .ceo-table td:nth-child(1){font-weight:650}
+ .ceo-table td:nth-child(1)::before,.ceo-table td:nth-child(2)::before,.ceo-table td:nth-child(3)::before,.ceo-table td:nth-child(7)::before{display:none}
+ .ceo-table td:nth-child(2){text-align:right;color:var(--muted,#8b93a5);font-size:.76rem}
+ .ceo-table td:nth-child(3){font-size:.86rem;line-height:1.45}
+ .ceo-table td:nth-child(4)::before,.ceo-table td:nth-child(6)::before{display:inline;margin-right:6px}
+ .ceo-table td:nth-child(5)::before{display:none}
+ .ceo-table td:nth-child(7){font-size:.75rem;color:var(--muted,#8b93a5)}
+ .ceo-table td:nth-child(8) button{min-height:36px}
+}
+@media(max-width:600px){
+ .ceo-filter-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:8px 0 6px;gap:4px}
+ .ceo-filter-bar button{flex:1 0 auto;gap:3px;font-size:.74rem;min-height:34px;padding:6px}
+ .ceo-task-filters{gap:6px;margin:6px 0 8px}
+ .ceo-task-filters input,.ceo-task-filters select,.ceo-task-filters button{min-height:36px;padding:7px 9px}
+ #ceoActivity,#ceoRunnerActivity{margin:6px 0;font-size:.8rem}
+}

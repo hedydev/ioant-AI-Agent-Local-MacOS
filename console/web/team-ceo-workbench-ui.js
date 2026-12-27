@@ -1,13 +1,44 @@
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
-const time=n=>Number.isFinite(n)?new Date(n).toLocaleString():'—';
+const time=n=>Number.isFinite(n)?new Date(n).toLocaleString('zh-CN',{hour12:false}):'—';
+const compactTime=n=>Number.isFinite(n)?new Date(n).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'—';
 const allowedStatus=['待开发','进行中','等待回执','待验收','阻塞','已完成','已暂停','协同','研究完成'];
 const allowedPriority=['P0','P1','P2','P3','未排序'];
+// Preserve stored state and revision history. A fresh runner receipt is the only
+// source for the live "执行中" badge; a planned task can still be "进行中".
+const statusLabels={'待开发':'待开始','进行中':'进行中','等待回执':'等待回执','待验收':'待验收','阻塞':'阻塞','已完成':'已完成','已暂停':'已暂停','协同':'协同中','研究完成':'研究完成'};
+const completed=r=>['已完成','研究完成'].includes(r.status);
+const pending=r=>!completed(r)&&r.status!=='已暂停';
+const rank=(values,value)=>{const i=values.indexOf(value);return i<0?values.length:i;};
+const statusOrder=['待开发','等待回执','待验收','阻塞','协同','已暂停','已完成','研究完成'];
+export function workbenchLiveId(runner,age){return runner?.state==='working'&&Number.isFinite(age)&&age>=0&&age<15000?runner.taskId:null;}
+export function workbenchVisibleRows(rows,{filter='pending',project='',search='',liveId=null}={}){
+ const query=search.trim().toLowerCase();
+ const active=r=>pending(r)&&(r.id===liveId||r.status==='进行中');
+ const matches=r=>filter==='pending'?pending(r):filter==='active'?active(r):filter==='done'?completed(r):!filter||r.status===filter;
+ const order=r=>r.id===liveId&&pending(r)?0:active(r)?1:pending(r)?2:r.status==='已暂停'?3:4;
+ return rows.filter(r=>matches(r)&&(!project||r.project===project)&&(!query||[r.id,r.project,r.title].some(v=>String(v).toLowerCase().includes(query))))
+  .sort((a,b)=>order(a)-order(b)||rank(allowedPriority,a.priority)-rank(allowedPriority,b.priority)||rank(statusOrder,a.status)-rank(statusOrder,b.status)||a.id.localeCompare(b.id,undefined,{numeric:true}));
+}
+export function workbenchNextStep(r,liveId){
+ if(completed(r))return '—';
+ if(r.id===liveId&&pending(r))return '查看当前执行步骤';
+ const latest=String(r.evidence??'').split('｜').at(-1);
+ const marked=latest.match(/(?:^|[。；\s])下一步[：:]\s*([^。；]+)/)?.[1]?.trim();
+ if(marked)return marked.length>100?marked.slice(0,100)+'…':marked;
+ return ({'待开发':'开始开发','进行中':'继续当前任务','等待回执':'核对原请求回执','待验收':'完成剩余验收','阻塞':'查看阻塞原因','协同':'跟进协同进度','已暂停':'等待恢复安排'})[r.status]??'查看任务详情';
+}
 export function bindCeoWorkbench({request,visible}){
- let rows=[],activity=null,runnerActivity=null,runnerAge=Infinity,runnerRead=0,runnerServerStamp=0,runnerLoading=false,editing=null,loading=false,savePending=false,loaded=false,observed=0;
+ let rows=[],activity=null,runnerActivity=null,runnerAge=Infinity,runnerRead=0,runnerServerStamp=0,runnerLoading=false,editing=null,loading=false,savePending=false,loaded=false,observed=0,lastLiveId=null,listStatus='',selectedFilter='pending';
  const tbody=$('ceoRows'),dialog=$('ceoEdit'),form=$('ceoForm');
  const fill=(node,items)=>{for(const i of items)node.append(new Option(i,i));};
- fill($('ceoFilter'),allowedStatus);fill($('ceoPriority'),allowedPriority);fill($('ceoState'),allowedStatus);
+ fill($('ceoPriority'),allowedPriority);
+ for(const status of allowedStatus)$('ceoState').append(new Option(statusLabels[status],status));
+ for(const status of ['待开发','等待回执','协同','已暂停'])$('ceoFilter').append(new Option(statusLabels[status],status));
+ const liveId=()=>workbenchLiveId(runnerActivity,runnerAge+Math.max(0,performance.now()-runnerRead));
+ const controls=[...document.querySelectorAll('[data-ceo-filter]')];
+ const updateProjects=()=>{const input=$('ceoProjectFilter'),prev=input.value;input.replaceChildren(new Option('全部项目',''));fill(input,[...new Set(rows.map(r=>r.project))].sort((a,b)=>a.localeCompare(b,'zh-CN')));input.value=[...input.options].some(o=>o.value===prev)?prev:'';};
+
  function paintActivity(){
   const n=$('ceoActivity'),age=activity?Math.max(0,Date.now()-activity.at):Infinity;
   const known=activity&&age<=300000&&Date.now()-observed<=90000;
@@ -22,21 +53,26 @@ export function bindCeoWorkbench({request,visible}){
   n.dataset.state=known?r.state:'unknown';n.replaceChildren(el('strong',label),el('span',r?(' · '+r.taskId+' / '+step+' · '+time(r.observedAt)):' · 没有新鲜的受控执行回执'));
  }
  function acceptRunner(res,requestStarted=performance.now()){if(!Number.isFinite(res?.observedAt)||res.observedAt<runnerServerStamp)return;runnerServerStamp=res.observedAt;runnerActivity=res.runnerActivity??null;runnerRead=performance.now();runnerAge=runnerActivity?res.observedAt-runnerActivity.observedAt+Math.max(0,runnerRead-requestStarted):Infinity;}
- async function refreshRunner(){if(runnerLoading)return;runnerLoading=true;const started=performance.now();try{acceptRunner(await request({action:'ceoRunnerStatus'}),started);}catch{runnerActivity=null;runnerAge=Infinity;}finally{runnerLoading=false;paintRunner();}}
+ async function refreshRunner(){if(runnerLoading)return;runnerLoading=true;const started=performance.now();try{acceptRunner(await request({action:'ceoRunnerStatus'}),started);}catch{runnerActivity=null;runnerAge=Infinity;}finally{runnerLoading=false;paintRunner();if(liveId()!==lastLiveId)paint();}}
  function paint(){
-  const search=$('ceoSearch').value.trim().toLowerCase(),filter=$('ceoFilter').value;
-  const list=rows.filter(r=>(!filter||r.status===filter)&&(!search||[r.id,r.project,r.title].some(v=>v.toLowerCase().includes(search)))).sort((a,b)=>allowedPriority.indexOf(a.priority)-allowedPriority.indexOf(b.priority)||a.id.localeCompare(b.id));
-  tbody.replaceChildren();if(!list.length){const row=el('tr'),cell=el('td',loaded?'暂无匹配任务':'正在读取…');cell.colSpan=7;row.append(cell);tbody.append(row);}
+  const search=$('ceoSearch').value,filter=selectedFilter,project=$('ceoProjectFilter').value,current=liveId();
+  lastLiveId=current;
+  const options={project,search,liveId:current};
+  const list=workbenchVisibleRows(rows,{...options,filter});
+  for(const button of controls){const key=button.dataset.ceoFilter;button.setAttribute('aria-pressed',String(key===filter));button.querySelector('span').textContent=loaded?String(workbenchVisibleRows(rows,{...options,filter:key}).length):'—';}
+  $('ceoStatus').textContent=(loaded?'显示 '+list.length+' / '+rows.length+' 项':'正在读取…')+(listStatus?' · '+listStatus:'');
+  tbody.replaceChildren();if(!list.length){const row=el('tr'),cell=el('td',loaded?'暂无匹配任务':'正在读取…');cell.colSpan=8;row.append(cell);tbody.append(row);}
   for(const r of list){
-   const row=el('tr');const fields=[r.id,r.project,r.title,r.priority,r.status,time(r.updated_at)];
-   for(const [i,value] of fields.entries()){const cell=el('td');cell.dataset.label=['编号','项目','工作内容','优先级','状态','最后更新'][i];const valueNode=el('span',value);if(i===4){valueNode.className='ceo-state';valueNode.dataset.state=r.status;}if(i===3)valueNode.className='ceo-priority';cell.append(valueNode);row.append(cell);}
+   const live=r.id===current&&pending(r),row=el('tr');row.dataset.taskId=r.id;if(live)row.dataset.live='true';
+   const fields=[r.id,r.project,r.title,r.priority,live?'执行中':statusLabels[r.status]??r.status,workbenchNextStep(r,current),compactTime(r.updated_at)];
+   for(const [i,value] of fields.entries()){const cell=el('td');cell.dataset.label=['编号','项目','工作内容','优先级','状态','下一步','最后更新'][i];const valueNode=el('span',value);if(i===4){valueNode.className='ceo-state';valueNode.dataset.state=live?'执行中':r.status;}if(i===3){valueNode.className='ceo-priority';valueNode.dataset.priority=r.priority;}if(i===5)valueNode.className='ceo-next';cell.append(valueNode);row.append(cell);}
    const action=el('td');action.dataset.label='操作';const edit=el('button','详情 / 编辑');edit.type='button';edit.onclick=()=>open(r);action.append(edit);row.append(action);tbody.append(row);
   }paintActivity();paintRunner();
  }
  async function refresh(){
   if(loading)return;loading=true;$('ceoRefresh').disabled=true;
-  try{const started=performance.now();const res=await request({action:'ceoWorkbenchList'});if(!Array.isArray(res?.rows))throw Error('unavailable');rows=res.rows;activity=res.activity;acceptRunner(res,started);observed=Date.now();loaded=true;paint();$('ceoStatus').textContent='共 '+rows.length+' 项 · 已更新 '+time(res.observedAt);}
-  catch{$('ceoStatus').textContent='工作台读取失败，保留上次数据；请刷新。';runnerActivity=null;runnerAge=Infinity;paintActivity();paintRunner();}
+  try{const started=performance.now();const res=await request({action:'ceoWorkbenchList'});if(!Array.isArray(res?.rows))throw Error('unavailable');rows=res.rows;activity=res.activity;acceptRunner(res,started);observed=Date.now();loaded=true;listStatus='更新 '+time(res.observedAt);updateProjects();paint();}
+  catch{listStatus='读取失败，保留上次数据；请刷新';runnerActivity=null;runnerAge=Infinity;paint();}
   finally{loading=false;$('ceoRefresh').disabled=false;}
  }
  async function open(row){
@@ -54,11 +90,11 @@ export function bindCeoWorkbench({request,visible}){
   catch{$('ceoEditStatus').textContent='保存未获确认；原数据仍保留。关闭并刷新后核对，避免重复保存。';}
   finally{savePending=false;$('ceoSave').disabled=false;}
  };
- $('closeCeoEdit').onclick=()=>dialog.close();$('ceoAdd').onclick=()=>open(null);$('ceoRefresh').onclick=refresh;$('ceoSearch').oninput=paint;$('ceoFilter').onchange=paint;
+ $('closeCeoEdit').onclick=()=>dialog.close();$('ceoAdd').onclick=()=>open(null);$('ceoRefresh').onclick=refresh;$('ceoSearch').oninput=paint;$('ceoFilter').onchange=()=>{selectedFilter=$('ceoFilter').value==='more'?'pending':$('ceoFilter').value;paint();};$('ceoProjectFilter').onchange=paint;for(const button of controls)button.onclick=()=>{selectedFilter=button.dataset.ceoFilter;$('ceoFilter').value='more';paint();};
  $('ceoExport').onclick=()=>{if(!loaded)return;const esc=x=>String(x).replaceAll('|','\\|').replace(/[\r\n]+/g,' ');const md=['# CEO 助理工作台','| 编号 | 项目 | 工作内容 | 优先级 | 状态 | 最后更新 | 验收记录 |','|---|---|---|---|---|---|---|',...rows.map(r=>'| '+[r.id,r.project,r.title,r.priority,r.status,time(r.updated_at),r.evidence].map(esc).join(' | ')+' |')].join('\n');const url=URL.createObjectURL(new Blob([md],{type:'text/markdown;charset=utf-8'}));const a=el('a');a.href=url;a.download='CEO-WORKBENCH.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
  setInterval(()=>{if(visible()&&!dialog.open)void refresh();},30000);
  setInterval(()=>{if(visible())void refreshRunner();},4000);
- setInterval(()=>{if(visible())paintRunner();},1000);
+ setInterval(()=>{if(visible()){paintRunner();if(liveId()!==lastLiveId)paint();}},1000);
  return {refresh};
 }
 
