@@ -1511,9 +1511,16 @@ function renderHire(b){
  }
  const total=hireTotal(),available=capacity(b);
  for(const r of talent){
-  const card=talentCard(r),controls=node('div',undefined,'hire-controls'),minus=node('button','−'),plus=node('button','＋'),count=node('span',String(hireCounts.get(r.role)??0));
+  const card=talentCard(r.role==='product'&&b.gameProductRecruitment?.ready===true?{...r,recruitment:'project_ready'}:r),controls=node('div',undefined,'hire-controls'),minus=node('button','−'),plus=node('button','＋'),count=node('span',String(hireCounts.get(r.role)??0));
   minus.type=plus.type='button';minus.setAttribute('aria-label','减少'+r.label);plus.setAttribute('aria-label','增加'+r.label);
-  const max=r.recruitment==='consultation_only'?0:r.role==='lead'?(b.members.some(m=>m.role==='lead')?0:1):10;
+  const productReady=r.role==='product'&&b.gameProductRecruitment?.ready===true;
+  if(r.role==='product'&&b.gameProductRecruitment?.available===true&&!productReady){
+   const prepare=node('button','启用本项目产品技能');prepare.type='button';prepare.disabled=busy;
+   prepare.onclick=async()=>{const p=boardProject;if(!await confirmTeamAction('仅为当前项目启用 Hero Skills 的七项固定版本产品策划技能；不授予代码、终端、管理、派工或发布权限。',{title:'启用产品岗位',approveLabel:'确认启用'}))return;
+    void run(async()=>{if(boardProject!==p)throw Error('项目已切换');await api('prepareGameProductRole',{confirm:true});await refresh();});
+   };card.append(prepare);
+  }
+  const max=r.recruitment==='consultation_only'&&!productReady?0:r.role==='lead'?(b.members.some(m=>m.role==='lead')?0:1):10;
   const change=delta=>{if(busy||pendingHire.length)return;hireCounts.set(r.role,Math.max(0,Math.min(max,(hireCounts.get(r.role)??0)+delta)));renderHire(b);};
   minus.disabled=busy||!!pendingHire.length||!(hireCounts.get(r.role)??0);
   plus.disabled=busy||!!pendingHire.length||total>=available||(hireCounts.get(r.role)??0)>=max;minus.onclick=()=>change(-1);plus.onclick=()=>change(1);controls.append(minus,count,plus);card.append(controls);root.append(card);

@@ -34,6 +34,17 @@ export function approveClassicProductSkills(registry,projectKey){
  return {...approved,selected,items:inspectProductSkillDrafts(registry,projectKey)};
 }
 
+// Explicit project-only activation uses the vetted immutable bundle, not arbitrary skill versions.
+export const productSkillIds=Object.freeze(Object.keys(manifest));
+export function approveGameProductSkills(registry,projectKey){
+ return registry.approvePinnedDrafts(projectKey,productSkillIds.map(id=>({id,version:productDraftVersion,digest:manifest[id]})));
+}
+export function gameProductRecruitmentReady(registry,projectKey,profile){
+ return profile?.projectKey===projectKey&&profile.role==='product'&&Array.isArray(profile.requestedCapabilities)&&profile.requestedCapabilities.length===0&&
+  Array.isArray(profile.skills)&&profile.skills.length===productSkillIds.length&&productSkillIds.every(id=>profile.skills.includes(id))&&
+  inspectProductSkillDrafts(registry,projectKey).every(item=>item.status==='approved');
+}
+
 export function productSkillSource({id,version,digest}={}){
  return version===productDraftVersion&&Object.hasOwn(manifest,id)&&manifest[id]===digest
   ?{type:'pinned-product-draft',path:'skills/'+id+'/SKILL.md',revision:version}:null;

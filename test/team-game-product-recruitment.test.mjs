@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {openTeamService} from '../console/team-service.mjs';
+import {openTeamTalentCatalog} from '../console/team-talent-catalog.mjs';
+import {createTeamOperator} from '../console/team-operator.mjs';
+import {createTeamConfiguration} from '../console/team-alpha-adapter.mjs';
+
+test('project product opt-in requires pinned skills and confirms direct recruitment without capability grants',{skip:!process.env.TEAM_HERO_SKILLS_REPO},async t=>{
+ const root=mkdtempSync(join(tmpdir(),'br-product-acceptance-')),catalog=openTeamTalentCatalog(':memory:');
+ const vars=['OPENCLAW_TEAM_ALPHA_ROOT','OPENCLAW_TEAM_PROJECT_CATALOG'],previous=Object.fromEntries(vars.map(v=>[v,process.env[v]]));
+ process.env.OPENCLAW_TEAM_ALPHA_ROOT=root;process.env.OPENCLAW_TEAM_PROJECT_CATALOG=join(root,'projects.json');
+ writeFileSync(process.env.OPENCLAW_TEAM_PROJECT_CATALOG,JSON.stringify({projects:[{projectKey:'cv-fixture'},{projectKey:'other-fixture'}]}));
+ let service;t.after(()=>{service?.close();catalog.close();for(const v of vars)previous[v]===undefined?delete process.env[v]:process.env[v]=previous[v];rmSync(root,{recursive:true,force:true});});
+ const config=await createTeamConfiguration(),basePolicy=config.adapters.policy;
+ config.adapters.policy=async p=>({...await basePolicy(p),allowGameProductRecruitment:p==='cv-fixture'});
+ config.adapters.readProductSkillDraft=async(p,{revision,path})=>execFileSync('/usr/bin/git',['-C',process.env.TEAM_HERO_SKILLS_REPO,'show',revision+':'+path],{encoding:'utf8'});
+ service=openTeamService(config);
+ const op=createTeamOperator({service,talentCatalog:catalog,authorize:config.authorizeOperator,authorizeTalent:config.authorizeTalent});
+ const run=(action,projectKey='cv-fixture',args={})=>op({kind:'local-console'},{action,projectKey,...args});
+ const recruit={role:'product',revision:0,name:'Narrative',provisionId:randomUUID()};
+ await assert.rejects(()=>run('recruitTalent','cv-fixture',recruit),/consultation_only/);
+ await assert.rejects(()=>run('prepareGameProductRole','cv-fixture',{confirm:false}),/activation_denied/);
+ await assert.rejects(()=>run('prepareGameProductRole','other-fixture',{confirm:true}),/activation_denied/);
+ assert.deepEqual(await run('prepareGameProductRole','cv-fixture',{confirm:true}),{ready:true,skillCount:7});
+ assert.deepEqual(await run('prepareGameProductRole','cv-fixture',{confirm:true}),{ready:true,skillCount:7});
+ const first=await run('recruitTalent','cv-fixture',recruit);assert.equal(first.role,'product');assert.equal(first.state,'unbound');
+ assert.equal((await run('recruitTalent','cv-fixture',recruit)).id,first.id);
+ const board=await run('board');assert.equal(board.gameProductRecruitment.ready,true);assert.equal(board.skills.filter(s=>s.active).length,7);assert.deepEqual(board.capabilityGrants,[]);
+ assert.deepEqual(board.roleProfiles.find(s=>s.role==='product').requestedCapabilities,[]);
+ const other=await run('board','other-fixture');assert.equal(other.gameProductRecruitment.ready,false);assert.equal(other.members.length,0);
+ await assert.rejects(()=>run('recruitTalent','other-fixture',{...recruit,provisionId:randomUUID()}),/consultation_only/);
+});

@@ -17,6 +17,9 @@ import {createTeamLocalScreenshotPoster,createTeamLocalOwnerFilePoster} from './
 import {createTeamRepositoryTargets} from './team-repository-target.mjs';
 import {createTeamPhaseBranch} from './team-phase-branch.mjs';
 import {readFileSync} from 'node:fs';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {productDraftVersion,productSkillIds} from './team-product-skill-drafts.mjs';
 import {isAbsolute,join} from 'node:path';
 export async function createTeamConfiguration(){
  const ordinaryChromeConfig=loadOrdinaryChromeConfig(process.env.OPENCLAW_ORDINARY_CHROME_CONFIG);
@@ -127,7 +130,7 @@ export async function createTeamConfiguration(){
   verifyProject:id=>setup.verifyChatProject(id),
   makeEnrollment:s=>createChatDockEnrollmentTransport({scopes:[s],client:createChatDockClient({token,baseUrl,enrollmentWriteScopes:[s]})}),
   makeOwnerClient:s=>createChatDockClient({token,baseUrl,ownerWorkChatWriteScopes:[s]})});
- const managedStaffingActions=new Set(['startLeadSuccession','bootstrapManagedLeader','previewTeamRecruitment','recruitTeam','recruitTalent','setDirectSuperior','employeeProviderNodeOptions','saveEmployeeProviderNode','employeeOrdinaryProfileOptions','saveEmployeeOrdinaryProfile']);
+ const managedStaffingActions=new Set(['prepareGameProductRole','startLeadSuccession','bootstrapManagedLeader','previewTeamRecruitment','recruitTeam','recruitTalent','setDirectSuperior','employeeProviderNodeOptions','saveEmployeeProviderNode','employeeOrdinaryProfileOptions','saveEmployeeOrdinaryProfile']);
  const enrollment=process.env.OPENCLAW_ENABLE_MANAGED_PROJECT_STAFFING==='1'?managedRoutes.enrollment(legacyEnrollment):legacyEnrollment;
  const scopeFor=p=>scopes.find(s=>s.projectKey===p)??managedRoutes.scope(p);
  const managedOwnerScope=p=>process.env.OPENCLAW_ENABLE_OWNER_WORK_CHAT==='1'?managedRoutes.scope(p):null;
@@ -144,7 +147,10 @@ export async function createTeamConfiguration(){
   authorizeProjectSetup:async principal=>!!setup&&principal?.kind==='local-console',
   authorizeTalent:async principal=>principal?.kind==='local-console',
   authorizeOperator:async(principal,{projectKey,action})=>secretaryActions.has(action)?principal?.kind==='local-console'&&allowed(projectKey)&&secretaryProjects.includes(projectKey):principal?.kind==='local-console'&&allowed(projectKey)&&(!ownerChatActions.has(action)||ownerChatAllowed(projectKey)||!!managedOwnerScope(projectKey)&&action!=='sendOwnerWorkChatAttachments')&&(!managedProjects.has(projectKey)||managedReadActions.has(action)||screenshotReviewAllowed(projectKey)&&screenshotOperatorActions.has(action)||managedStaffing(projectKey)&&(managedStaffingActions.has(action)||enrollmentActions.has(action)||ownerChatActions.has(action)))&&(!enrollmentActions.has(action)||!!scopeFor(projectKey))&&(!['sendPlanInvitation','reconcilePlanInvitation','sendLeadPlanDraft','reconcileLeadPlanDraft','sendLeadPlanFinalization','reconcileLeadPlanFinalization'].includes(action)||reviewAllowed(projectKey))&&!['start','tick','bindMember','reconcile','reconcileResponse','reconcileMessageResponse'].includes(action),
-  adapters:{ordinaryChromeConfig,secretaryProjects,secretaryRequireBoundText:true,providerNodeDirectory,nodeChatPilot,operatorNodeWorkChat,providerNodeSelectionEnabled:process.env.OPENCLAW_TEAM_LAB_NODE_SELECTION==="1",openclawExecutionWatch,employeeBindingHealth:createEmployeeBindingHealth({client:chatdock,scopeFor}),
+  adapters:{async readProductSkillDraft(p,{id,revision,path}){
+   if(!managedStaffing(p)||revision!==productDraftVersion||!productSkillIds.includes(id)||path!=='skills/'+id+'/SKILL.md')throw Error('product_draft_scope_denied');
+   const result=await promisify(execFile)('/usr/bin/git',['-C',join(root,'..','hero-skills'),'show',revision+':'+path],{encoding:'utf8',timeout:10000,maxBuffer:65536});return result.stdout;
+  },ordinaryChromeConfig,secretaryProjects,secretaryRequireBoundText:true,providerNodeDirectory,nodeChatPilot,operatorNodeWorkChat,providerNodeSelectionEnabled:process.env.OPENCLAW_TEAM_LAB_NODE_SELECTION==="1",openclawExecutionWatch,employeeBindingHealth:createEmployeeBindingHealth({client:chatdock,scopeFor}),
   async verifyMissingEmployeeChat({projectKey,accountId,projectId,conversationId}){
    const scope=scopeFor(projectKey);
    if(!chatdock||scope?.accountId!==accountId||scope.projectId!==projectId)return false;
@@ -168,7 +174,7 @@ export async function createTeamConfiguration(){
      diagnostics=await chatdock.diagnosticSummary(scope.accountId).catch(()=>null);
     return {configured:true,reachable:true,...runtime,accountsChecked:true,ready:runtime.ready&&ready,diagnostics};
    }catch{return {configured:true,reachable:true,...runtime,accountsChecked:false,ready:false};}
-  },employeeScreenshotTransport:screenshotPoster?{client:chatdock,postScopedAttachment:screenshotPoster,resolveArtifact:denied}:null,employeeScreenshotPilot:reviewEnabled?{projectKey:pilot.projectKey,artifacts:pilot.artifacts??[],allowQaScreenshotWithoutIndividualReview:pilot.allowQaScreenshotWithoutIndividualReview===true,authorizeOwner:async ({projectKey,principal})=>principal?.kind==='local-console'&&screenshotReviewAllowed(projectKey)}:null,policy:async p=>({authorized:allowed(p),allowEmployeeScreenshotTransfer:transferEnabled&&screenshotReviewAllowed(p),allowQaScreenshotWithoutIndividualReview:transferEnabled&&screenshotReviewAllowed(p)&&pilot.allowQaScreenshotWithoutIndividualReview===true,allowEmployeeScreenshotReview:screenshotReviewAllowed(p),allowPlanInvitations:reviewAllowed(p),allowOwnerLeadProposal:ownerAllowed(p),allowLeadSuccession:!!scopeFor(p)&&(ownerChatAllowed(p)||!!managedOwnerScope(p))&&(!managedProjects.has(p)||managedStaffing(p)),allowManagedProjectStaffing:managedStaffing(p),allowOwnerWorkChat:ownerChatAllowed(p)||!!managedOwnerScope(p),allowEmployeeChatReplacement:handoffScopes.some(s=>s.projectKey===p),paused:true,requireV1Readiness:true,requireOnboarding:true,
+  },employeeScreenshotTransport:screenshotPoster?{client:chatdock,postScopedAttachment:screenshotPoster,resolveArtifact:denied}:null,employeeScreenshotPilot:reviewEnabled?{projectKey:pilot.projectKey,artifacts:pilot.artifacts??[],allowQaScreenshotWithoutIndividualReview:pilot.allowQaScreenshotWithoutIndividualReview===true,authorizeOwner:async ({projectKey,principal})=>principal?.kind==='local-console'&&screenshotReviewAllowed(projectKey)}:null,policy:async p=>({authorized:allowed(p),allowEmployeeScreenshotTransfer:transferEnabled&&screenshotReviewAllowed(p),allowQaScreenshotWithoutIndividualReview:transferEnabled&&screenshotReviewAllowed(p)&&pilot.allowQaScreenshotWithoutIndividualReview===true,allowEmployeeScreenshotReview:screenshotReviewAllowed(p),allowPlanInvitations:reviewAllowed(p),allowOwnerLeadProposal:ownerAllowed(p),allowLeadSuccession:!!scopeFor(p)&&(ownerChatAllowed(p)||!!managedOwnerScope(p))&&(!managedProjects.has(p)||managedStaffing(p)),allowManagedProjectStaffing:managedStaffing(p),allowGameProductRecruitment:managedStaffing(p),allowOwnerWorkChat:ownerChatAllowed(p)||!!managedOwnerScope(p),allowEmployeeChatReplacement:handoffScopes.some(s=>s.projectKey===p),paused:true,requireV1Readiness:true,requireOnboarding:true,
    ...(scopeFor(p)?{allowEmployeeChatCreation:true,allowEmployeeInitialization:true,allowLostEmployeeChatReplacement:true,employeeChatAccountId:scopeFor(p).accountId}:{})}),resolveSession:async()=>null,resolveRepository:repositories?.resolveRepository??denied,resolveBase:repositories?.resolveBase??denied,acquireLeases:denied,verifyLeases:async()=>false,buildContext:denied,health:async()=>[],verifyTaskEvidence:async()=>false,withSettlementLock:denied,verifyAcceptance:async()=>false,revokeTaskAccess:async()=>false},
   initialProjects:[...projects.values()]
  };
