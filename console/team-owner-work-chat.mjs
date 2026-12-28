@@ -9,7 +9,7 @@ const projectId=s=>typeof s==='string'&&/^g-p-[a-f0-9]{32}$/.test(s);
 const key=s=>typeof s==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(s);
 const timestamp=v=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0?v:null;
 const replyModel=v=>typeof v==='string'&&/^(?:gpt[-_][A-Za-z0-9_.-]{1,40}|instant_fallback)$/.test(v)?v:null;
-const replySource=r=>r.reply_adapter==='chatdock-observed'?{provider:'chatgpt',adapter:'chatdock-observed',format:'plain'}:r.reply_adapter==='chatdock'?{provider:'chatgpt',adapter:'chatdock',format:'markdown',...(replyModel(r.reply_model)?{model:r.reply_model}:{})}:null;
+const replySource=r=>r.reply_adapter==='chatdock-observed'?{provider:'chatgpt',adapter:'chatdock-observed',format:'plain',...(r.reply_model==='unverified'?{historicalModelVerified:false}:{})}:r.reply_adapter==='chatdock'?{provider:'chatgpt',adapter:'chatdock',format:'markdown',...(replyModel(r.reply_model)?{model:r.reply_model}:{})}:null;
 const manifestOf=r=>JSON.parse(r?.attachment_manifest??'[]');
 const rowView=r=>({id:r.id,memberId:r.member,generation:r.generation,state:r.state,from:r.owner_name,to:r.member_name,role:r.role,
  body:r.body,reply:r.reply,...(r.state==='complete'&&replySource(r)?{replySource:replySource(r)}:{}),createdAt:r.created_at,submittedAt:r.submitted_at,repliedAt:r.replied_at,...(r.attachment_manifest?{attachments:manifestOf(r).map(({name,mime,size})=>({name,mime,size})),attachmentsVerified:r.state==='complete'}:{})});
@@ -52,7 +52,7 @@ export function openOwnerWorkChat(file){
    try{
     const change=db.prepare('UPDATE team_owner_work_chat SET state=?,reply=COALESCE(?,reply),submitted_at=COALESCE(?,submitted_at),replied_at=COALESCE(?,replied_at) WHERE project=? AND id=? AND state=?').run(to,reply,submittedAt,repliedAt,p,id,from);
     if(change.changes===1&&to==='complete'&&['chatdock','chatdock-observed'].includes(origin?.adapter))
-     db.prepare('INSERT OR IGNORE INTO team_owner_reply_origin VALUES (?,?,?,?)').run(p,id,origin.adapter,replyModel(origin.model));
+     db.prepare('INSERT OR IGNORE INTO team_owner_reply_origin VALUES (?,?,?,?)').run(p,id,origin.adapter,origin.adapter==='chatdock-observed'&&origin.model==='unverified'?'unverified':replyModel(origin.model));
     const row=get(p,id);db.exec('COMMIT');return row;
    }catch(e){db.exec('ROLLBACK');throw e;}
   },close(){db.close();}
@@ -220,7 +220,7 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
   },
   reconcile:reconcileReceipt
  };
- async function reconcileReceipt(p,{memberId,expectedGeneration,messageId,observeCompleted=false}){
+ async function reconcileReceipt(p,{memberId,expectedGeneration,messageId,observeCompleted=false,reviewUnverified=false}){
    await authorize(p,'reconcile');if(!uuid(messageId))throw Error('owner_chat_invalid_message');
    const s=pin(p,memberId,expectedGeneration),r=store.get(p,messageId);
    if(!store.fits(r,s))throw Error('owner_chat_scope_changed');
@@ -236,6 +236,15 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
    // Provider receipt is keyed by immutable request; reconciling never invokes POST.
    if(r.ordinary_route===1){
     if(!ordinaryNodeRoute)return rowView(r);
+    if(reviewUnverified===true&&r.state==='uncertain'&&typeof ordinaryNodeRoute.reviewObserved==='function'){
+     let observed;try{observed=await ordinaryNodeRoute.reviewObserved(s,r.request);}catch{return rowView(r);}
+     await current(s,'reconcile');const receipt=observed?.receipt,live=execution.get(p,lane.id);
+     if(observed?.state==='observed_reviewed'&&receipt?.eligibleForAutomation===false&&receipt.modelMode==='instant'&&receipt.modelVerified===false&&receipt.verifiedCompletion===true&&receipt.submitted===true&&receipt.userTurnSource==='observed_ui'&&receipt.replyTurnSource==='observed_ui'&&receipt.requestId===r.request&&receipt.projectId===s.projectId&&receipt.conversationId===s.conversationId&&receipt.profileId===s.accountId&&typeof receipt.reply==='string'&&receipt.reply.trim()&&Buffer.byteLength(receipt.reply)<=120000&&!receipt.reply.includes('\0')){
+      if(live?.state==='uncertain')execution.transition(p,lane.id,{generation:s.generation,expectedState:'uncertain',state:'settled',verified:true});else if(live?.state!=='settled')return rowView(r);
+      return rowView(store.set(p,r.id,r.state,'complete',receipt.reply,null,timestamp(receipt.updatedAt),{adapter:'chatdock-observed',model:'unverified'}));
+     }
+     return rowView(r);
+    }
     if(observeCompleted===true&&r.state==='uncertain'&&typeof ordinaryNodeRoute.reconcileObserved==='function'){
      let observed;try{observed=await ordinaryNodeRoute.reconcileObserved(s,r.request);}catch{return rowView(r);}
      await current(s,'reconcile');const receipt=observed?.receipt,live=execution.get(p,lane.id);

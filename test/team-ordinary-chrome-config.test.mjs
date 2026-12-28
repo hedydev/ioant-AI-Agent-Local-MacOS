@@ -13,3 +13,11 @@ test('v5 created recovery token is optional per node and cannot reuse the send t
  assert.equal(createOrdinaryChromeConfig(raw).linkedCreationEnabled,true);n.createdReconcileTokenFile='/tmp/created-reconcile.token';assert.equal(createOrdinaryChromeConfig(raw).linkedCreationEnabled,true);
  n.createdReconcileTokenFile=n.createdMessageTokenFile;assert.throws(()=>createOrdinaryChromeConfig(raw),/creation_token_reused/);
 });
+
+test('v6 optional unknown-model review uses a separately configured private credential',()=>{
+ const raw=create(),n=raw.nodes[0],a=raw.bindings[0];raw.version=6;
+ Object.assign(n,{label:'M1 Pro',profileLabels:Object.fromEntries(n.profileIds.map((p,i)=>[p,i?'qa':'ab'])),creationTokenFile:'/tmp/create.token',createdPreparationTokenFile:'/tmp/created-prepare.token',createdAccountTokenFile:'/tmp/created-account.token',createdMessageTokenFile:'/tmp/created-send.token',createdReconcileTokenFile:'/tmp/created-reconcile.token',createdReviewTokenFile:null});
+ raw.creationScopes=[{nodeId:'m1',projectKey:'lab',providerProjectId:a.providerProjectId,profileId:a.profileId,default:true}];
+ assert.equal(createOrdinaryChromeConfig(raw).linkedCreationEnabled,true);n.createdReviewTokenFile='/tmp/created-review.token';assert.equal(createOrdinaryChromeConfig(raw).linkedCreationEnabled,true);
+ n.createdReviewTokenFile=n.createdReconcileTokenFile;assert.throws(()=>createOrdinaryChromeConfig(raw),/creation_token_reused/);
+});

@@ -74,3 +74,19 @@ test('explicit exact visible recovery uses a distinct credential and never submi
  const observed=await client.reconcileVisible(pin,requestId);assert.equal(observed.eligibleForAutomation,false);assert.equal(observed.reply,'original response');assert.equal(recoveries,1);assert.equal(prepared,1);
  result={...result,conversationId:uuid()};assert.equal(await client.reconcileVisible(pin,requestId),null);
 });
+
+test('unknown model owner review is exact, uses separate credential, and never submits',async t=>{
+ const f=fixture(t),pin={...f.pin,creationRequestId:uuid(),creationPayloadHash:'sha256:'+'f'.repeat(64)},requestId=uuid(),proofId=uuid(),scope={profileId:pin.profileId,projectId:pin.providerProjectId,conversationId:pin.conversationId,creationRequestId:pin.creationRequestId};
+ const reviewFile=f.tokenFile+'.review';fs.writeFileSync(reviewFile,'c'.repeat(64),{mode:0o600});
+ let reads=0,reviews=0;
+ const prior={...scope,requestId,state:'uncertain',payloadFingerprint:'a'.repeat(64),submitted:null,verifiedCompletion:false,reply:null,modelMode:'instant',modelVerified:false};
+ let result={...prior,state:'complete',submitted:true,verifiedCompletion:true,reply:'observed reply',userTurnId:'u',replyTurnId:'r',userTurnSource:'observed_ui',replyTurnSource:'observed_ui'};
+ const opts={baseUrl:f.opts.baseUrl,tokenFile:f.tokenFile,nodeId:pin.nodeId,profileIds:[pin.profileId],created:true,now:()=>1000,preparationClient:{prepare:async()=>({...scope,pageReady:true,dispatchAuthorized:false})},accountProofClient:{verifyAccount:async()=>({...scope,accountVerified:true,dispatchAuthorized:false,actionId:proofId,expiresAt:16000})},fetchImpl:async(url,init)=>{
+ const body=JSON.parse(init.body);if(url.pathname.endsWith('created-ordinary-job-state')){reads++;assert.equal(init.headers.authorization,'Bearer '+'a'.repeat(64));assert.deepEqual(body,{...scope,requestId});return Response.json(prior);}
+ assert.equal(url.pathname,'/v1/provider/created-ordinary-job-review-visible');assert.equal(init.headers.authorization,'Bearer '+'c'.repeat(64));assert.deepEqual(body,{...scope,requestId,proofId});reviews++;return Response.json(result);
+ }};
+ assert.equal(await createBridgeMessageJobClient(opts).reviewVisible(pin,requestId),null);assert.equal(reads,0);
+ const client=createBridgeMessageJobClient({...opts,reviewTokenFile:reviewFile});assert.equal(await client.reviewVisible({...pin,profileId:uuid()},requestId),null);
+ const ok=await client.reviewVisible(pin,requestId);assert.equal(ok.modelVerified,false);assert.equal(ok.eligibleForAutomation,false);assert.equal(ok.reply,'observed reply');assert.equal(reviews,1);
+ result={...result,modelVerified:true};assert.equal(await client.reviewVisible(pin,requestId),null);
+});

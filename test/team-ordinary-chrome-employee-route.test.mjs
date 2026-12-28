@@ -3,3 +3,18 @@ function fixture(t){const leases=openProviderNodeLeases(':memory:');t.after(()=>
 test('ordinary route settles real document evidence, duplicate request only inspects',async t=>{const f=fixture(t);assert.equal((await f.route.submit(f.s,{requestId:f.id,text:'hello'})).state,'complete');assert.equal(f.leases.inspect(f.id).state,'settled');assert.equal(f.leases.inspect(f.id).transport,'ordinary_chrome');assert.equal((await f.route.submit(f.s,{requestId:f.id,text:'hello'})).state,'complete');await assert.rejects(()=>f.route.submit(f.s,{requestId:f.id,text:'changed'}),/scope_conflict/);assert.equal(f.calls(),1);assert.equal(f.reads(),1);});
 test('uncertain and observed-only replies keep shared CDP/Chrome conversation locked',async t=>{const f=fixture(t);f.setVerified(false);assert.equal((await f.route.submit(f.s,{requestId:f.id,text:'hello'})).state,'uncertain');assert.equal(f.leases.inspect(f.id).state,'needs_reconciliation');assert.equal(f.leases.reserve({requestId:randomUUID(),scope:f.pin(),transport:'cdp'}).state,'conversation_occupied');f.setVerified(true);assert.equal((await f.route.inspect(f.s,f.id)).state,'complete');assert.equal(f.leases.inspect(f.id).state,'settled');});
 test('verified no-submission releases fence; foreign account rejected without dispatch',async t=>{const f=fixture(t);f.setState('not_submitted');assert.equal((await f.route.submit(f.s,{requestId:f.id,text:'hello'})).state,'not_submitted');assert.equal(f.leases.inspect(f.id).state,'not_submitted');await assert.rejects(()=>f.route.submit({...f.s,accountId:randomUUID()},{requestId:randomUUID(),text:'hello'}),/scope_unverified/);assert.equal(f.calls(),1);});
+
+test('explicit review settles exact legacy communication lease without native tool or resend',async t=>{
+ const leases=openProviderNodeLeases(':memory:');t.after(()=>leases.close());
+ const id=randomUUID(),profileId=randomUUID(),conversationId=randomUUID(),projectId='g-p-'+'b'.repeat(32);
+ const s={projectKey:'lab',memberId:'qa',generation:1,accountId:profileId,conversationId,projectId};
+ const pin={...s,profileId,providerProjectId:projectId,nodeId:'m1-ab',creationRequestId:randomUUID(),creationPayloadHash:'sha256:'+'d'.repeat(64)};
+ const hash=createHash('sha256').update(JSON.stringify(['hello','instant'])).digest('hex');
+ let reviewed=0,submits=0;
+ const r={requestId:id,profileId,conversationId,projectId,state:'complete',submitted:true,verifiedCompletion:true,eligibleForAutomation:false,modelMode:'instant',modelVerified:false,reply:'exact reply',userTurnId:'observed-user',replyTurnId:'observed-reply',userTurnSource:'observed_ui',replyTurnSource:'observed_ui',payloadFingerprint:hash};
+ const reserve=leases.reserve({requestId:id,scope:pin,transport:'ordinary_chrome',payloadHash:hash});leases.markStarting(id,reserve.lease.leaseId);leases.markUncertain(id,reserve.lease.leaseId);
+ const route=createOrdinaryChromeEmployeeRoute({resolvePin:()=>pin,clientFor:()=>({submit:async()=>{submits++},inspect:async()=>r,reviewVisible:async()=>{reviewed++;return r}}),registryProof:{inspectBridge:async()=>null},observeCreated:async()=>true,leases});
+ assert.equal((await route.inspect(s,id)).state,'uncertain');assert.equal(reviewed,0);
+ assert.equal(await route.reviewObserved({...s,accountId:randomUUID()},id),null);assert.equal(reviewed,0);
+ assert.equal((await route.reviewObserved(s,id)).state,'observed_reviewed');assert.equal(leases.inspect(id).state,'settled');assert.equal(submits,0);
+});

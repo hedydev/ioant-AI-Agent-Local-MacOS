@@ -35,12 +35,12 @@ function fixture(t,{delay=false,busy=false,attachmentScope=false,attachmentCapab
  };
  const chatRegistry={get:(p,id)=>p===projectKey&&id===conversationId?{member_id:member.id,generation:1,state:'pending_verification'}:null,
   verification:()=>({account_id:accountId,generation:1}),listProjects:()=>[{project_key:projectKey,provider_project_id:projectId}]};
- let ordinaryState='sent',ordinaryCalls=0,ordinaryReads=0,ordinarySelected=ordinary,ordinaryReply='ordinary exact reply',observedReads=0;
+ let ordinaryState='sent',ordinaryCalls=0,ordinaryReads=0,ordinarySelected=ordinary,ordinaryReply='ordinary exact reply',observedReads=0,reviewReads=0;
  const ordinaryResult=(s,requestId)=>({state:ordinaryState,receipt:{requestId,profileId:s.accountId,conversationId:s.conversationId,projectId:s.projectId,eligibleForAutomation:ordinaryState==='complete',modelVerified:true,reply:ordinaryReply,updatedAt:2000,submitted:ordinaryState!=='not_submitted'}});
- const ordinaryNodeRoute={available:()=>true,submit:async(s,{requestId})=>{ordinaryCalls++;return ordinaryResult(s,requestId);},inspect:async(s,requestId)=>{ordinaryReads++;return ordinaryResult(s,requestId);},reconcileObserved:async(s,requestId)=>{observedReads++;return {state:'observed_complete',receipt:{...ordinaryResult(s,requestId).receipt,eligibleForAutomation:false,verifiedCompletion:true,submitted:true,userTurnSource:'observed_ui',replyTurnSource:'observed_ui'}};}};
+ const ordinaryNodeRoute={available:()=>true,submit:async(s,{requestId})=>{ordinaryCalls++;return ordinaryResult(s,requestId);},inspect:async(s,requestId)=>{ordinaryReads++;return ordinaryResult(s,requestId);},reconcileObserved:async(s,requestId)=>{observedReads++;return {state:'observed_complete',receipt:{...ordinaryResult(s,requestId).receipt,eligibleForAutomation:false,verifiedCompletion:true,submitted:true,userTurnSource:'observed_ui',replyTurnSource:'observed_ui'}};},reviewObserved:async(s,requestId)=>{reviewReads++;return {state:'observed_reviewed',receipt:{...ordinaryResult(s,requestId).receipt,modelVerified:false,modelMode:'instant',eligibleForAutomation:false,verifiedCompletion:true,submitted:true,userTurnSource:'observed_ui',replyTurnSource:'observed_ui'}};}};
  const api=createOwnerWorkChat({ordinaryNodeRoute,selectOrdinaryForScope:()=>ordinarySelected,client,scopes:[scope],store,chatRegistry,members:{get:()=>member},execution,allowAttachments:async()=>attachmentScope&&allowed,allowed:async p=>p===projectKey&&allowed});
  const input={memberId:member.id,expectedGeneration:1,messageId:randomUUID(),body:'你负责哪个模块？'};
- return {api,input,member,projectKey,requests,execution,store,scope,conversationId,ordinaryState:v=>{ordinaryState=v;},ordinaryReply:v=>{ordinaryReply=v;},ordinarySelected:v=>{ordinarySelected=v;},ordinaryCalls:()=>ordinaryCalls,ordinaryReads:()=>ordinaryReads,observedReads:()=>observedReads,lost:v=>{lost=v;},mismatch:v=>{mismatch=v;},allowed:v=>{allowed=v;},attachmentProof:v=>{attachmentProof=v;}};
+ return {api,input,member,projectKey,requests,execution,store,scope,conversationId,ordinaryState:v=>{ordinaryState=v;},ordinaryReply:v=>{ordinaryReply=v;},ordinarySelected:v=>{ordinarySelected=v;},ordinaryCalls:()=>ordinaryCalls,ordinaryReads:()=>ordinaryReads,observedReads:()=>observedReads,reviewReads:()=>reviewReads,lost:v=>{lost=v;},mismatch:v=>{mismatch=v;},allowed:v=>{allowed=v;},attachmentProof:v=>{attachmentProof=v;}};
 }
 test('formal employee DM verifies real registry shape, sends once, and records provider times',async t=>{
  const f=fixture(t);
@@ -191,4 +191,15 @@ test('explicit owner-only observed recovery settles original without a resend or
  assert.equal(complete.state,'complete');assert.equal(complete.replySource.adapter,'chatdock-observed');assert.equal(f.observedReads(),1);assert.equal(f.ordinaryCalls(),1);
  await assert.rejects(()=>f.api.promotionSource(f.projectKey,f.input),/promotion_not_allowed/);
  assert.equal((await f.api.reconcile(f.projectKey,{...f.input,observeCompleted:true})).state,'complete');assert.equal(f.observedReads(),1);
+});
+
+test('explicit unknown-model page review remains non-native and cannot promote Leader reply',async t=>{
+ const f=fixture(t,{ordinary:true});f.member.role='lead';f.ordinaryState('uncertain');
+ const first=await f.api.send(f.projectKey,f.input);assert.equal(first.state,'uncertain');
+ await f.api.reconcileOriginal(f.projectKey,f.input);assert.equal(f.reviewReads(),0);
+ const complete=await f.api.reconcile(f.projectKey,{...f.input,reviewUnverified:true});
+ assert.equal(complete.state,'complete');assert.deepEqual(complete.replySource,{provider:'chatgpt',adapter:'chatdock-observed',format:'plain',historicalModelVerified:false});
+ assert.equal(f.reviewReads(),1);assert.equal(f.ordinaryCalls(),1);
+ await assert.rejects(f.api.promotionSource(f.projectKey,f.input),/promotion_not_allowed/);
+ assert.equal((await f.api.reconcile(f.projectKey,{...f.input,reviewUnverified:true})).state,'complete');assert.equal(f.reviewReads(),1);
 });

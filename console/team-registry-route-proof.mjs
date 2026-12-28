@@ -64,7 +64,7 @@ function createBridgeRouteClient({baseUrl,tokenFile,nodeId,profileIds,registryCl
 /** Explicit ordinary message job client. No default scheduling or CDP fallback.
  * Exact independently granted route; a lost submit is never silently retried.
  */
-export function createBridgeMessageJobClient({baseUrl,tokenFile,nodeId,profileIds,preparationClient,accountProofClient,created=false,reconcileTokenFile=null,fetchImpl=fetch,now=Date.now}){
+export function createBridgeMessageJobClient({baseUrl,tokenFile,nodeId,profileIds,preparationClient,accountProofClient,created=false,reconcileTokenFile=null,reviewTokenFile=null,fetchImpl=fetch,now=Date.now}){
  const root=new URL(baseUrl);if(root.protocol!=='http:'||!['127.0.0.1','[::1]','localhost'].includes(root.hostname)||root.pathname!=='/'||root.username||root.password||root.search||root.hash)throw Error('ordinary_job_loopback_required');
  if(!KEY.test(nodeId||'')||!Array.isArray(profileIds)||!profileIds.length||profileIds.length>100||profileIds.some(id=>!UUID.test(id))||new Set(profileIds).size!==profileIds.length||typeof preparationClient?.prepare!=='function'||typeof accountProofClient?.verifyAccount!=='function')throw Error('ordinary_job_scope_required');
  const profiles=new Set(profileIds),inFlight=new Set();
@@ -98,6 +98,22 @@ export function createBridgeMessageJobClient({baseUrl,tokenFile,nodeId,profileId
     if(proof?.accountVerified!==true||proof.dispatchAuthorized!==false||proof.profileId!==scope.profileId||proof.projectId!==scope.projectId||proof.conversationId!==scope.conversationId||!UUID.test(proof.actionId||'')||proof.expiresAt<=now())return null;
     const result=receipt(scope,await call('/v1/provider/created-ordinary-job-reconcile-visible',{...scope,proofId:proof.actionId},reconcileTokenFile));
     return result?.payloadFingerprint===prior.payloadFingerprint&&result.userTurnSource==='observed_ui'&&result.replyTurnSource==='observed_ui'?result:null;
+   }finally{inFlight.delete(requestId);}
+  },
+  // Never use the prior verified recovery credential for a different policy.
+  async reviewVisible(pin,requestId){
+   const scope=scoped(pin,requestId);if(!created||!scope||!reviewTokenFile||reviewTokenFile===reconcileTokenFile||reviewTokenFile===tokenFile||inFlight.has(requestId))return null;
+   inFlight.add(requestId);
+   try{
+    const prior=receipt(scope,await call('/v1/provider/created-ordinary-job-state',scope));
+    if(prior?.state==='complete'&&prior.modelMode==='instant'&&prior.modelVerified===false&&prior.eligibleForAutomation===false&&prior.userTurnSource==='observed_ui'&&prior.replyTurnSource==='observed_ui')return prior;
+    if(prior?.state!=='uncertain'||prior.modelMode!=='instant'||prior.modelVerified!==false)return null;
+    const prepared=await preparationClient.prepare(pin);
+    if(!prepared?.pageReady||prepared.dispatchAuthorized!==false||prepared.profileId!==scope.profileId||prepared.projectId!==scope.projectId||prepared.conversationId!==scope.conversationId)return null;
+    const proof=await accountProofClient.verifyAccount(pin);
+    if(proof?.accountVerified!==true||proof.dispatchAuthorized!==false||proof.profileId!==scope.profileId||proof.projectId!==scope.projectId||proof.conversationId!==scope.conversationId||!UUID.test(proof.actionId||'')||proof.expiresAt<=now())return null;
+    const result=receipt(scope,await call('/v1/provider/created-ordinary-job-review-visible',{...scope,proofId:proof.actionId},reviewTokenFile));
+    return result?.payloadFingerprint===prior.payloadFingerprint&&result.modelMode==='instant'&&result.modelVerified===false&&result.eligibleForAutomation===false&&result.userTurnSource==='observed_ui'&&result.replyTurnSource==='observed_ui'?result:null;
    }finally{inFlight.delete(requestId);}
   },
   async submit(pin,{requestId,text,modelMode='instant'}={}){

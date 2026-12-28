@@ -103,6 +103,14 @@ export function openProviderNodeLeases(file,{now=Date.now}={}){
    if(r.state!=='complete'||r.submitted!==true||r.verifiedCompletion!==true||r.eligibleForAutomation!==false||r.modelMode!=='instant'||r.modelVerified!==true||!turn(r.userTurnId)||!turn(r.replyTurnId)||r.userTurnId===r.replyTurnId||r.userTurnSource!=='observed_ui'||r.replyTurnSource!=='observed_ui'||typeof r.reply!=='string'||!r.reply.trim()||Buffer.byteLength(r.reply)>120000)throw Error('ordinary_observed_receipt_not_verified');
    return transition(id,fence,activeStates,'settled');
   });},
+  settleOrdinaryObservedReview(id,fence,r){return tx(()=>{
+   const row=expect(id,fence),pin=JSON.parse(row.scope);
+   if(row.transport!=='ordinary_chrome'||row.state!=='needs_reconciliation'||!pin.creationRequestId)throw Error('invalid_ordinary_lease_transition');
+   if(r?.requestId!==id||r.profileId!==pin.profileId||r.projectId!==pin.providerProjectId||r.conversationId!==pin.conversationId||r.payloadFingerprint!==row.payload_hash)throw Error('ordinary_lease_receipt_scope_mismatch');
+   const turn=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,180}$/.test(v);
+   if(r.state!=='complete'||r.submitted!==true||r.verifiedCompletion!==true||r.eligibleForAutomation!==false||r.modelMode!=='instant'||r.modelVerified!==false||!turn(r.userTurnId)||!turn(r.replyTurnId)||r.userTurnId===r.replyTurnId||r.userTurnSource!=='observed_ui'||r.replyTurnSource!=='observed_ui'||typeof r.reply!=='string'||!r.reply.trim()||Buffer.byteLength(r.reply)>120000)throw Error('ordinary_observed_receipt_not_verified');
+   return transition(id,fence,activeStates,'settled');
+  });},
   close(){db.close();}
  });
 }
