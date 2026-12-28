@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 
 // Internal operator service. Authorization and project enrollment are
 // checked by the calling Console service, not by caller-supplied flags.
-export function openTeamMembers(file,{hasRole=(_p,r)=>['lead','developer','reviewer','qa','devops','designer','writer'].includes(r)}={}){
+export function openTeamMembers(file,{hasRole=(_p,r)=>['lead','developer','reviewer','qa','devops','designer','writer','audio_designer'].includes(r)}={}){
  const db=new DatabaseSync(file);
  db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS team_members (project_key TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, session_key TEXT, generation INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'unbound', task_id TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY(project_key,id)); CREATE UNIQUE INDEX IF NOT EXISTS team_member_session ON team_members(session_key) WHERE session_key IS NOT NULL;");
  db.exec('BEGIN IMMEDIATE');

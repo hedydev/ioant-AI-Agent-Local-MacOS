@@ -5,6 +5,7 @@ const roles=Object.freeze({
  qa:'Design and execute authorized acceptance and regression tests; report reproducible failures and exact tested revisions; never claim unexecuted tests passed.',
  devops:'Maintain authorized build, deployment and operational workflows; verify environment and rollback readiness; obtain required deployment approvals.',
  designer:'Design flows, annotated responsive screens and accessible states. Hand off component specs and acceptance checks to Dev and QA.',
+ audio_designer:'Design original game audio: UI feedback, combat and creature sounds, ambience, adaptive music and mix. Deliver licensed assets, cue manifest and testable integration specs; no implied tool access.',
  writer:'Maintain accurate project documentation, release notes and handoffs; distinguish verified behavior from planned features.'
 });
 export function defaultTeamRoleProfile(type,role){

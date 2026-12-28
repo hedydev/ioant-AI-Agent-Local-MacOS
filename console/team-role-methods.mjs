@@ -46,6 +46,14 @@ const methods={
   method('flow','交互原型','新功能或复杂操作流程',/流程|交互|原型|引导|用户体验|\b(ux|flow|prototype|onboarding)\b/i,
    '从入口到完成逐步标明操作、反馈、撤销与错误恢复，交付可验证的流程和状态切换。')
  ],
+ audio_designer:[
+  method('sfx','音效设计','UI、战斗、角色和怪物音效',/音效|声效|\b(sfx|sound effects?)\b/i,
+   '建立声效事件表、触发与变体；以原创素材和实际试听验收。'),
+  method('music','音乐与环境','背景音乐、环境声和自适应音乐',/背景音乐|环境声|配乐|音乐|\b(music|ambience|bgm)\b/i,
+   '为场景和状态设计原创主题、循环与切换，记载素材来源。'),
+  method('mix','混音与集成','响度、音频性能及引擎集成',/混音|响度|音频性能|音频集成|\b(mix|loudness|audio integration)\b/i,
+   '定义总线、音量、优先级及并发预算，检查削波和静音设置。')
+ ],
  writer:[
   method('release','版本说明','版本更新或迁移',/发布|更新日志|版本说明|版本更新|迁移|\b(changelog|release)\b/i,
    '按版本核对变更证据，写清用户影响、迁移和限制，区分已合入与已发布。'),

@@ -23,7 +23,7 @@ test('global templates persist; authorized recruitment is project scoped and rep
   const op=r=>execute({kind:'local-console'},r);
   await assert.rejects(()=>execute({kind:'other'},{action:'talentCatalog'}),/operator_access_denied/);
   const template={role:'monitor',label:'系统监控',english:'System Monitor',responsibilities:'监控资源',skills:[],requestedCapabilities:['monitor.read'],expectedRevision:0};
-  assert.deepEqual((await op({action:'talentCatalog'})).templates.map(x=>x.role).sort(),['designer','developer','devops','lead','product','qa','reviewer','writer']);
+  assert.deepEqual((await op({action:'talentCatalog'})).templates.map(x=>x.role).sort(),['audio_designer','designer','developer','devops','lead','product','qa','reviewer','writer']);
   const created=await op({action:'saveTalent',template});assert.equal(created.revision,1);
   await assert.rejects(()=>op({action:'saveTalent',template}),/stale_talent_template/);
   await assert.rejects(()=>op({action:'saveTalent',template:{...template,role:'lead'}}),/invalid_talent_template/);

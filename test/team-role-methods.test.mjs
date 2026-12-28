@@ -19,6 +19,7 @@ const examples={
  qa:['断网重连','界面验收'],
  devops:['OTA','告警'],
  designer:['可用性评审','移动端适配','高保真设计稿','交互流程'],
+ audio_designer:['战斗音效','背景音乐','混音'],
  writer:['release notes','handoff']
 };
 test('each displayed specialty maps to one bounded, static instruction for that role',()=>{
@@ -39,7 +40,7 @@ test('each displayed specialty maps to one bounded, static instruction for that 
   assert.equal(taskMethod(role,{title:'常规任务'}),null);
   assert.equal(taskMethod(role,{title:examples[role][0]},'life'),null);
  }
- assert.equal(all.size,18);
+ assert.equal(all.size,21);
  for(const role of ['constructor','__proto__','custom','product',null]){
   assert.equal(taskMethod(role,{title:'UI 检查'}),null);
   assert.deepEqual(roleSpecialties(role),[]);

@@ -9,6 +9,7 @@ const defaults=[
  ['qa','测试工程师','QA Engineer','从用户视角独立验证指定版本，复现缺陷并检查回归。','permissions','验收用例、环境与版本、复现步骤和测试结论'],
  ['devops','运维工程师','DevOps Engineer','核对构建产物、发布条件与运行状态，准备故障恢复。','runtime','制品版本、部署回执、健康检查和回滚方案'],
  ['designer','UI/UX 设计师','UI/UX Designer','从用户目标出发，设计操作流程、界面层级和多端交互。','skills','交互原型、高保真关键屏、组件状态、标注和验收要点'],
+ ['audio_designer','音频设计师','Audio Designer','设计原创游戏声音：UI、战斗、怪物和环境音效、背景音乐、动态混音。','skills','声音事件表、原创音频、授权清单、混音规格和测试证据'],
  ['writer','文档专员','Technical Writer','核对实现与版本证据，把操作步骤和限制写清楚。','knowledge','使用指南、版本说明和交接记录'],
  ['reviewer','代码审查员','Code Reviewer','独立检查变更是否满足需求，找出边界条件和回归风险。','roles','按影响排序的问题、代码位置、复现证据和修改建议']
 ].map(([role,label,english,responsibilities,icon,outputs])=>({role,label,english,responsibilities,icon,outputs,specialties:roleSpecialties(role),skills:[],requestedCapabilities:[],revision:0,builtin:true}));

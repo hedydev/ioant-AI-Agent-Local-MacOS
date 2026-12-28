@@ -1,5 +1,5 @@
 import {DatabaseSync} from 'node:sqlite';
-export const developmentRoles=Object.freeze(['lead','developer','reviewer','qa','devops','designer','writer']);
+export const developmentRoles=Object.freeze(['lead','developer','reviewer','qa','devops','designer','writer','audio_designer']);
 export const validRole=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,63}$/.test(v);
 export function openTeamProjectTypes(file){
  const db=new DatabaseSync(file);

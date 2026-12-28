@@ -3,7 +3,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 // Planning records are not execution grants. Workspace and task leases
 // must be acquired separately by the dispatcher.
-export function openTeamTaskPlan(file,{hasRole=(_p,r)=>['lead','developer','reviewer','qa','devops','designer','writer'].includes(r)}={}){
+export function openTeamTaskPlan(file,{hasRole=(_p,r)=>['lead','developer','reviewer','qa','devops','designer','writer','audio_designer'].includes(r)}={}){
  const db=new DatabaseSync(file);
  db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS team_plan_tasks(project_key TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,state TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(project_key,id));");
  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}};

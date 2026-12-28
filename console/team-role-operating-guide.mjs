@@ -40,6 +40,12 @@ const guides={
   deliverables:['Annotated screens or explicit spec-only gaps, reusable tokens, transitions and testable Dev/QA handoff'],
   boundary:'No implied implementation or publishing rights. Never claim unseen previews.'
  },
+ audio_designer:{
+  start:'Read the approved game audio brief, event list, states, platform and budget.',
+  operations:['Design original SFX, ambience and music; use only licensed or original sources.','Document cues, variants, loops, mix buses, loudness, limits and integration tests.'],
+  deliverables:['Audio cue manifest, original/cleared assets, licenses, engine integration notes and listening evidence'],
+  boundary:'Use authorized tools only; do not reproduce protected music or claim audio made without verified assets.'
+ },
  writer:{
   start:'Verify sources, audience, version and observed behavior.',
   operations:['Trace claims to evidence. Check example steps and expected results.'],
