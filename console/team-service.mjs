@@ -332,9 +332,15 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     allowed:async p=>!closed&&await canUseNodeSelection(p)
    }):adapters.ownerWorkChat?createOwnerWorkChat({...adapters.ownerWorkChat,
    store:open(openOwnerWorkChat,'owner-work-chat'),members,chatRegistry,execution,
-   ordinaryNodeRoute:ordinaryRoute,selectOrdinaryForScope:ordinaryAssigned,selectedNodeRoute:pilotRoute,selectNodeForScope:s=>fixtureSelected(s)||explicitlySelected(s),registryAccountFor:(p,m,g)=>members.enrollmentNode(p,m,g)?.accountId??null,
+   ordinaryNodeRoute:ordinaryRoute,selectOrdinaryForScope:ordinaryAssigned,selectedNodeRoute:pilotRoute,selectNodeForScope:s=>fixtureSelected(s)||explicitlySelected(s),registryAccountFor:(p,m,g)=>{
+    // A linked ordinary creation has its own independently verified Profile,
+    // which need not be the legacy managed-project default account.
+    const row=ordinaryCreationRow({projectKey:p,memberId:m,generation:g});
+    if(row){const scope=chatRegistryScope(p,m,g);return scope&&createdPin(scope)?scope.accountId:null;}
+    return members.enrollmentNode(p,m,g)?.accountId??null;
+   },
    allowAttachments:adapters.ownerWorkChat.allowAttachments,
-   allowBoundChat:(p,m)=>!members.signedStage(p,m.id,m.generation-2)||
+   allowBoundChat:(p,m)=>!ordinaryCreationRow({projectKey:p,memberId:m.id,generation:m.generation})&&!members.signedStage(p,m.id,m.generation-2)||
     onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0),
    allowed:async p=>{const policy=await adapters.policy(p);return !closed&&policy?.authorized===true&&policy.allowOwnerWorkChat===true;}
   }):null;
