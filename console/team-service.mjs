@@ -118,6 +118,7 @@ import {createTeamSettlement} from './team-settlement.mjs';
 import {createTeamRuntime} from './team-runtime.mjs';
 import {openTeamDeliveryPipeline} from './team-delivery-pipeline.mjs';
 import {createOwnerLeadProposal} from './team-owner-lead-proposal.mjs';
+import {createOrdinaryOwnerProposalTransport} from './team-ordinary-owner-proposal.mjs';
 import {assertRecruitableRole,isConsultationOnlyRole} from './team-product-talent.mjs';
 import {inspectProductSkillDrafts,stageProductSkillDrafts,productSkillSource,approveGameProductSkills,gameProductRecruitmentReady,productSkillIds} from './team-product-skill-drafts.mjs';
 import {createTeamDeliveryNativePhase,planNativeDeliveryAssignments} from './team-delivery-native-phase.mjs';
@@ -489,10 +490,15 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const visibleTasks=p=>validationArchive.tasks(p,tasks.list(p));
   const visibleReports=p=>validationArchive.reports(p,productReports.list(p));
   const visibleLeaderRequests={...productRequests,pendingLeader:(p,opts)=>validationArchive.requests(p,productRequests.pendingLeader(p,opts))};
-  const ownerLeadAllowed=async p=>{const v=await adapters.policy(p);return v?.authorized===true&&v.allowOwnerLeadProposal===true;};
-  const ownerLeadProposal=adapters.planReviewTransport?createOwnerLeadProposal({
-   requests:productRequests,members,execution,transport:adapters.planReviewTransport,stores,allowed:ownerLeadAllowed,
-   isReady:(p,m)=>!ordinaryAssigned({projectKey:p,memberId:m.id,generation:m.generation})&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0)
+  const isOrdinaryLead=p=>members.list(p).some(m=>m.role==='lead'&&!['retired','removed'].includes(m.state)&&ordinaryAssigned({projectKey:p,memberId:m.id,generation:m.generation}));
+  const ordinaryProposalAllowed=async p=>{const v=await adapters.policy(p);return v?.authorized===true&&v.allowOwnerWorkChat===true&&v.allowOrdinaryOwnerLeadProposal===true;};
+  const ownerLeadAllowed=async p=>{const v=await adapters.policy(p);return v?.authorized===true&&(isOrdinaryLead(p)?!!ordinaryRoute&&v.allowOwnerWorkChat===true&&v.allowOrdinaryOwnerLeadProposal===true:v.allowOwnerLeadProposal===true);};
+  const ordinaryProposalTransport=ordinaryRoute?createOrdinaryOwnerProposalTransport({route:ordinaryRoute,execution,allowed:ordinaryProposalAllowed,
+   resolveScope:s=>chatRegistryScope(s.projectKey,s.memberId,s.generation),observeCreated:async s=>{const pin=createdPin(s);return !!pin&&await ordinaryConfig.observeCreated(pin);}}):null;
+  const proposalTransportFor=s=>ordinaryAssigned(s)?ordinaryProposalTransport:adapters.planReviewTransport;
+  const ownerLeadProposal=adapters.planReviewTransport||ordinaryProposalTransport?createOwnerLeadProposal({
+   requests:productRequests,members,execution,transport:{ready:(s,st)=>proposalTransportFor(s)?.ready(s,st)??false,send:(s,st)=>{const tr=proposalTransportFor(s);if(!tr)throw Error('lead_provider_not_configured');return tr.send(s,st);},inspect:(s,st)=>proposalTransportFor(s)?.inspect(s,st)??null},stores,allowed:ownerLeadAllowed,
+   isReady:(p,m)=>(ordinaryAssigned({projectKey:p,memberId:m.id,generation:m.generation})?!!ordinaryProposalTransport:!!adapters.planReviewTransport)&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0)
   }):null;
   const draftOps=adapters.planReviewTransport?open(openPlanDraftOperations,'plan-draft-operations'):null;
   const leadDraft=draftOps?createLeadProviderDraft({requests:productRequests,plans:planReview,members,execution,
@@ -1616,7 +1622,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async board(projectKey){ensure();const policy=await adapters.policy(projectKey);if(policy?.authorized!==true)throw new Error('project_not_authorized');ensure();organization.ensureDefaults(projectKey);
     const currentPlans=validationArchive.plans(projectKey,planReview.list(projectKey)),currentTasks=visibleTasks(projectKey),currentMembers=members.list(projectKey),currentDispatches=dispatches.unsettled(projectKey);
     const proposedRows=visibleRequests(projectKey),archiveSummary={requests:validationArchive.entries(projectKey),tasks:tasks.list(projectKey).length-currentTasks.length};
-    const proposalEnabled=!!ownerLeadProposal&&policy.allowOwnerLeadProposal===true;
+    const proposalEnabled=!!ownerLeadProposal&&await ownerLeadAllowed(projectKey)===true;
     const ownerWorkChatReady=ownerWorkChat&&policy.allowOwnerWorkChat===true?Object.fromEntries(await Promise.all(currentMembers.map(async m=>[
      m.id,await ownerWorkChat.availability(projectKey,m.id,m.generation)]))):{};
     ensure();

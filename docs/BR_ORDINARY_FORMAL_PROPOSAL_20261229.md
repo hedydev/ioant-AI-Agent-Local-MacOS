@@ -1,0 +1,10 @@
+# Ordinary Chrome formal owner-to-Lead proposal
+
+A dedicated optional transport connects the formal product requirement (already registered by the owner) to an existing created ordinary Chrome Lead. This is a text-only alternative to legacy Plan Review Provider transport, not task execution, approval, tool grant, or new browser account access.
+
+- Default disabled. The exact managed project must be explicitly configured in `OPENCLAW_TEAM_ORDINARY_OWNER_PROPOSAL_PROJECTS`, already have a linked ordinary creation scope, and have the existing owner work-chat scope. Unknown projects are denied; no automatic fallback to unrelated CDP, profile, or project.
+- Same current project, member, generation, session, creation reservation, account, provider project and selected node are required. The same durable instruction-lane ID is the submission request ID. The pre-existing ordinary route supplies its immutable lease, account preparation/proof and payload fingerprint. The proposal operation reserves one instruction lane only. An unrelated active/uncertain lane is shown as blocked, and no duplicate send is attempted.
+- Only a complete, native Instant, verified model/submission/completion and two distinct native user/reply-turn IDs are accepted. Observed UI replies and historical model-unverified replies cannot become proposals. The existing exact JSON correlation parser persists `proposed` or `clarification_requested` only; no task plan, approval, automatic execution or permission is granted.
+- Only the explicit owner operation can send/reconcile/answer. Existing native plan draft/finalization routes are unchanged. The Alpha adapter remains paused and workspace/runner grants are not enabled by this feature.
+
+Verification: 11 targeted tests passed (including five new tests); complete team suite 642 passed, one skipped (643 total), no failures. Candidate only; no live project configuration or execution state modified. Current CV formal request stays submitted until its actual Lead can safely respond.

@@ -853,7 +853,9 @@ function renderProductRequests(b,root=$('#productRequests')){
   if(b.ownerLeadProposalEnabled){
    const pending=b.ownerLeadPending?.find(x=>x.id===r.id&&x.revision===r.revision);
    const check=pending?.operationId&&pending.state!=='reserved';
-   const button=pending?node('button',check?'核对 Lead 回执':'送给 Lead'):null;
+   const blocked=pending?.state==='blocked';
+   if(blocked)card.append(node('small','Lead 尚有未结案的原始响应，先核对原回执，不能重复发送。','muted'));
+   const button=pending&&!blocked?node('button',check?'核对 Lead 回执':'送给 Lead'):null;
    if(button){
     button.type='button';
     button.onclick=()=>run(async()=>{
@@ -1246,6 +1248,7 @@ function refreshFormalChat(read=true){
    const pending=kind==='proposal'&&board.ownerLeadPending?.find(q=>q.id===row.id&&q.revision===row.revision);
    if(!enabled||!pending)return card;
    const shell=node('section',undefined,'im-workflow-entry'),verify=!!pending.operationId&&pending.state!=='reserved';
+   if(pending.state==='blocked'){shell.append(card,node('small','Lead 尚有未结案的原始响应，请先核对。','muted'));return shell;}
    const action=node('button',verify?'核对 Lead 回执':'送给 Lead','im-workflow-action');
    action.type='button';
    action.onclick=()=>run(async()=>{

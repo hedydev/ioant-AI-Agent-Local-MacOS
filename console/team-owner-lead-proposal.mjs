@@ -22,7 +22,9 @@ export function createOwnerLeadProposal({requests,members,execution,transport,st
  const scope=(p,m)=>({projectKey:p,memberId:m.id,generation:m.generation,sessionKey:m.session_key});
  const status=(p,id,revision)=>{
   const m=findLead(p);const lane=m?execution.find(p,m.id,m.generation,keyOf(id,revision)):null;
-  return lane?{state:lane.state,operationId:lane.id}:{state:'ready'};
+  if(lane)return {state:lane.state,operationId:lane.id};
+  if(m&&execution.active(p,m.id))return {state:'blocked',reason:'employee_response_busy'};
+  return {state:'ready'};
  };
  return {
   status,
@@ -34,6 +36,7 @@ export function createOwnerLeadProposal({requests,members,execution,transport,st
    const bound=scope(p,m),key=keyOf(id,expectedRevision);
    const existing=execution.find(p,m.id,m.generation,key);
    if(existing&&existing.state!=='reserved')return status(p,id,expectedRevision);
+   if(!existing&&execution.active(p,m.id))return status(p,id,expectedRevision);
    if(!await transport.ready(bound,stores))throw Error('lead_provider_not_ready');
    if(await allowed(p)!==true)throw Error('owner_proposal_denied');
    const latest=findLead(p),current=requests.get(p,id);
