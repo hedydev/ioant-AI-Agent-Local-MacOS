@@ -8,3 +8,5 @@ A dedicated optional transport connects the formal product requirement (already 
 - Only the explicit owner operation can send/reconcile/answer. Existing native plan draft/finalization routes are unchanged. The Alpha adapter remains paused and workspace/runner grants are not enabled by this feature.
 
 Verification: 11 targeted tests passed (including five new tests); complete team suite 642 passed, one skipped (643 total), no failures. Candidate only; no live project configuration or execution state modified. Current CV formal request stays submitted until its actual Lead can safely respond.
+
+The Tasks → Requirements and Plans cards now expose the same permitted send/reconcile action as Leader chat, with a single shared action guard and an explicit blocked notice. The existing approval entry remains separate; no approval button is implied by registration. Isolated real Chrome desktop (1200px) and mobile (390px) acceptance exercised blocked/no send, explicit send of the exact request revision, matching operation-ID reconciliation, and visibility of the resulting proposal. No task release or start occurred.

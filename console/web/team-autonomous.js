@@ -629,7 +629,7 @@ function renderTaskBoard(b){
   formalIntakePending.delete(intakeProject);formalIntakeDrafts.delete(intakeProject);$('#taskFormalDraft').value='';$('#taskFormalSaveStatus').textContent='原需求已登记，尚未批准或派发。';
  }
  const registered=$('#taskRegisteredRequests');registered.replaceChildren(node('h3','已登记需求'));
- for(const r of b.productRequests??[]){const card=node('article',undefined,'team-task-card');card.append(node('strong',displayRequestTitle(r.body)),node('small',r.state==='submitted'?'已保存 · 未确认派发':r.state),node('p',r.body));registered.append(card);}
+ for(const r of b.productRequests??[]){const card=node('article',undefined,'team-task-card');const labels={submitted:'已保存 · 未确认派发',proposed:'待审批',approved:'已确认方案',revision_requested:'待修改',clarification_requested:'待补充'};card.append(node('strong',displayRequestTitle(r.body)),node('small',labels[r.state]??r.state),node('p',r.body));appendOwnerProposalAction(card,b,r);if(r.state==='proposed'&&r.proposal){card.append(node('strong','Lead 方案'),node('p',r.proposal));const link=node('a','前往待我处理');link.href='#approvals';card.append(link);}registered.append(card);}
  if(!(b.productRequests??[]).length)registered.append(node('p','暂无已登记正式需求。'));
 
 
@@ -837,6 +837,19 @@ $('#submitProductRequest').onclick=()=>run(async()=>{
  const saved=await api('submitProductRequest',{body});$('#leaderDraft').value='';await refresh();
  if(saved?.id)$('#status').textContent='';
 });
+function appendOwnerProposalAction(root,b,r,cssClass){
+ if(!b.ownerLeadProposalEnabled)return;
+ const pending=b.ownerLeadPending?.find(x=>x.id===r.id&&x.revision===r.revision);
+ if(!pending)return;
+ if(pending.state==='blocked'){root.append(node('small','Lead 尚有未结案的原始响应，先核对原回执，不能重复发送。','muted'));return;}
+ const send=['ready','reserved'].includes(pending.state),check=!!pending.operationId&&['running','uncertain'].includes(pending.state);
+ if(!send&&!check){root.append(node('small','响应状态待核对，不会再次发送。','muted'));return;}
+ const scopedProject=boardProject,button=node('button',check?'核对 Lead 回执':'送给 Lead',cssClass);
+ button.type='button';button.onclick=()=>run(async()=>{
+  if(!scopedProject||boardProject!==scopedProject||$('#project').value!==scopedProject)throw Error('项目已切换，请重新选择需求');
+  await api(check?'reconcileOwnerLeadProposal':'sendOwnerLeadProposal',{id:r.id,expectedRevision:r.revision,...(check?{operationId:pending.operationId}:{})});await refresh();
+ });root.append(button);
+}
 function renderProductRequests(b,root=$('#productRequests')){
  root.replaceChildren();
  const closeDetails=()=>{if(root===$('#approvalBody')&&$('#approvalDetails').open)$('#approvalDetails').close();};
@@ -851,19 +864,7 @@ function renderProductRequests(b,root=$('#productRequests')){
   const pending=q?.pending.find(x=>x.id===r.id&&x.revision===r.revision);
   if(pending){const labels={pending:'待投递',reserved:'已预约响应通道',running:'正在处理，等待完成确认',uncertain:'投递结果不确定，禁止自动重发',settled:'响应已结束，尚未提交方案',cancelled:'发送前取消，待恢复'};card.append(node('small',labels[pending.deliveryState]??'未知状态'));if(pending.executionId)card.append(node('small','执行记录：'+pending.executionId));}
   if(b.ownerLeadProposalEnabled){
-   const pending=b.ownerLeadPending?.find(x=>x.id===r.id&&x.revision===r.revision);
-   const check=pending?.operationId&&pending.state!=='reserved';
-   const blocked=pending?.state==='blocked';
-   if(blocked)card.append(node('small','Lead 尚有未结案的原始响应，先核对原回执，不能重复发送。','muted'));
-   const button=pending&&!blocked?node('button',check?'核对 Lead 回执':'送给 Lead'):null;
-   if(button){
-    button.type='button';
-    button.onclick=()=>run(async()=>{
-     await api(check?'reconcileOwnerLeadProposal':'sendOwnerLeadProposal',{id:r.id,expectedRevision:r.revision,
-      ...(check?{operationId:pending.operationId}:{})});await refresh();
-    });
-    card.append(button);
-   }
+   appendOwnerProposalAction(card,b,r);
    if(!b.manualLeadReview)for(const d of r.dialogue??[])card.append(node('strong',d.kind==='question'?'Lead 追问':'你的补充'),node('p',d.body));
    if(!b.manualLeadReview&&r.state==='clarification_requested'){
     const input=node('textarea'),response=node('button','保存补充');
@@ -1247,15 +1248,7 @@ function refreshFormalChat(read=true){
    const card=approvalCard(row,kind,board,{entry:'工作聊天 · Leader'});
    const pending=kind==='proposal'&&board.ownerLeadPending?.find(q=>q.id===row.id&&q.revision===row.revision);
    if(!enabled||!pending)return card;
-   const shell=node('section',undefined,'im-workflow-entry'),verify=!!pending.operationId&&pending.state!=='reserved';
-   if(pending.state==='blocked'){shell.append(card,node('small','Lead 尚有未结案的原始响应，请先核对。','muted'));return shell;}
-   const action=node('button',verify?'核对 Lead 回执':'送给 Lead','im-workflow-action');
-   action.type='button';
-   action.onclick=()=>run(async()=>{
-    await api(verify?'reconcileOwnerLeadProposal':'sendOwnerLeadProposal',{id:row.id,expectedRevision:row.revision,...(verify?{operationId:pending.operationId}:{})});
-    await refresh();
-   });
-   shell.append(card,action);return shell;
+   const shell=node('section',undefined,'im-workflow-entry');shell.append(card);appendOwnerProposalAction(shell,board,row,'im-workflow-action');return shell;
   }});
   if(direct){
    workMessages.replaceChildren();
