@@ -57,6 +57,7 @@ export function createLeadProviderFinalization({plans,members,execution,operatio
    const scope=binding(p,lead),review=plans.finalizationSnapshot(p,args,scope),workKey=prefix(args)+review.digest;
    const old=execution.find(p,lead.id,lead.generation,workKey);
    if(old&&!['reserved','cancelled'].includes(old.state))return summary(p,old);
+   if(!old&&execution.active(p,lead.id))return {state:'blocked',reason:'employee_response_busy'};
    if(!validLead(lead)||isReady(p,lead)!==true||!await transport.ready(scope,stores))return {state:'blocked'};
    const lane=execution.reserve({projectKey:p,memberId:lead.id,generation:lead.generation,kind:'instruction',workKey});
    if(lane.state!=='reserved')return summary(p,lane);

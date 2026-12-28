@@ -16,6 +16,7 @@ export function createPlanInvitationService({plans,members,execution,transport,s
    const workKey=key(args),scope=plans.inviteScope(p,args),m=scope.member, s=bound(p,m);
    const prior=execution.find(p,m.id,m.generation,workKey);
    if(prior&&!['reserved','cancelled'].includes(prior.state))return result(prior);
+   if(!prior&&execution.active(p,m.id))return {state:'blocked',reason:'employee_response_busy'};
    if(!idle(m)||isReady(p,m)!==true||await transport.ready(s,stores)!==true)return {state:'blocked'};
    const lane=execution.reserve({projectKey:p,memberId:m.id,generation:m.generation,kind:'instruction',workKey});
    if(lane.state!=='reserved')return result(lane);

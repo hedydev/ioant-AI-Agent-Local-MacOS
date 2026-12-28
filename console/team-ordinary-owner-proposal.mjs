@@ -3,15 +3,20 @@
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
 const same=(a,b)=>!!a&&!!b&&['projectKey','memberId','generation','conversationId','accountId','projectId','writerNodeId','creationRequestId','creationPayloadHash'].every(k=>a[k]===b[k]);
 const nativeTurn=(id,source)=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,180}$/.test(id)&&['document_turn','platform_message'].includes(source);
-export function createOrdinaryOwnerProposalTransport({route,resolveScope,observeCreated,execution,allowed}){
+export function createOrdinaryOwnerProposalTransport({route,resolveScope,observeCreated,execution,allowed,purpose='owner-proposal'}){
  if(!route||typeof resolveScope!=='function'||typeof observeCreated!=='function'||!execution||typeof allowed!=='function')throw Error('ordinary_owner_proposal_not_configured');
+ if(!['owner-proposal','plan-review'].includes(purpose))throw Error('ordinary_planning_purpose_invalid');
+ const requestId='[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',rev='[1-9][0-9]*';
+ const proposalKey=new RegExp('^owner-proposal:'+requestId+':'+rev+'$');
+ const reviewKey=new RegExp('^(?:lead-plan:'+requestId+':'+rev+'(?::revise:'+rev+')?|lead-lock:'+requestId+':'+rev+':'+rev+':[A-Za-z0-9_-]{43}|plan-review:'+requestId+':'+rev+':'+rev+')$');
+ const keyAllowed=k=>(purpose==='owner-proposal'?proposalKey:reviewKey).test(k??'');
  const current=s=>{
   const b=resolveScope(s);
   return b?.route==='ordinary_chrome'&&b.projectKey===s.projectKey&&b.memberId===s.memberId&&b.generation===s.generation&&b.conversationId===s.sessionKey&&uuid(b.conversationId)&&uuid(b.accountId)&&uuid(b.creationRequestId)&&/^sha256:[a-f0-9]{64}$/.test(b.creationPayloadHash??'')&&typeof b.writerNodeId==='string'&&route.available(b)?b:null;
  };
  const lane=(s,states)=>{
   const row=uuid(s.operationId)?execution.get(s.projectKey,s.operationId):null;
-  return row?.id===s.operationId&&row.project===s.projectKey&&row.member===s.memberId&&row.generation===s.generation&&row.kind==='instruction'&&/^owner-proposal:[a-f0-9-]{36}:[1-9][0-9]*$/.test(row.work_key)&&states.includes(row.state);
+  return row?.id===s.operationId&&row.project===s.projectKey&&row.member===s.memberId&&row.generation===s.generation&&row.kind==='instruction'&&keyAllowed(row.work_key)&&states.includes(row.state);
  };
  async function ready(s){const b=current(s);return !!b&&await allowed(s.projectKey)===true&&await observeCreated(b)===true&&same(b,current(s))&&await allowed(s.projectKey)===true;}
  return Object.freeze({

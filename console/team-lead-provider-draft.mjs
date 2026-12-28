@@ -29,7 +29,7 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
  }
  const getLead=p=>members.list(p).find(m=>m.role==='lead');
  const eligible=(p,m)=>ready(m)&&isReady(p,m)===true;
- const roster=p=>members.list(p).filter(m=>eligible(p,m)).map(m=>({id:m.id,name:m.name,role:m.role,generation:m.generation}));
+ const roster=(p,leadId)=>members.list(p).filter(m=>eligible(p,m)&&(m.id===leadId||!execution.active(p,m.id))).map(m=>({id:m.id,name:m.name,role:m.role,generation:m.generation}));
  function approved(p,id,revision){
   const r=requests.get(p,id);
   if(r?.state!=='approved'||r.revision!==revision||r.task_plan)throw Error('approved_request_required');
@@ -74,6 +74,7 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
    const s=binding(p,lead);
    const prior=execution.find(p,lead.id,lead.generation,k);
    if(prior&&!['reserved','cancelled'].includes(prior.state))return summary(p,prior);
+   if(!prior&&execution.active(p,lead.id))return {state:'blocked',reason:'employee_response_busy'};
    const baseline=plans.get(p,{id,requestRevision},s);
    if(expectedVersion)revisionInput(baseline,expectedVersion);
    else if(baseline)throw Error('lead_draft_exists');
@@ -89,7 +90,7 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
     const fresh=plans.get(p,{id,requestRevision},s);
     if(!expectedVersion&&fresh)throw Error('lead_draft_scope_changed');
     const review=expectedVersion?revisionInput(fresh,expectedVersion):null;
-    const op=operations.save(p,lane.id,{members:roster(p),leadId:lead.id,generation:lead.generation,
+    const op=operations.save(p,lane.id,{members:roster(p,lead.id),leadId:lead.id,generation:lead.generation,
      ...(review?{expectedVersion,revisionDigest:review.digest}:{})});
     text=payload(r,lead,op.snapshot.members,lane.id,review);
    }catch(e){shift(p,lane,'cancelled');throw e;}
@@ -131,7 +132,7 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
        const invited=new Map(op.snapshot.members.map(m=>[m.id,m]));
        for(const id of new Set(parsed.nodes.filter(n=>n.kind==='task').map(n=>n.memberId))){
         const now=members.get(p,id),old=invited.get(id);
-        if(now.generation!==old.generation||now.role!==old.role||!eligible(p,now))throw Error('lead_draft_assignee_changed');
+        if(now.generation!==old.generation||now.role!==old.role||!eligible(p,now)||now.id!==lead.id&&execution.active(p,now.id))throw Error('lead_draft_assignee_changed');
        }
        plans.propose(p,{id,requestRevision,expectedVersion,nodes:parsed.nodes,sourceOperationId:operationId},s);
       }
