@@ -64,13 +64,13 @@ function createBridgeRouteClient({baseUrl,tokenFile,nodeId,profileIds,registryCl
 /** Explicit ordinary message job client. No default scheduling or CDP fallback.
  * Exact independently granted route; a lost submit is never silently retried.
  */
-export function createBridgeMessageJobClient({baseUrl,tokenFile,nodeId,profileIds,preparationClient,accountProofClient,created=false,fetchImpl=fetch,now=Date.now}){
+export function createBridgeMessageJobClient({baseUrl,tokenFile,nodeId,profileIds,preparationClient,accountProofClient,created=false,reconcileTokenFile=null,fetchImpl=fetch,now=Date.now}){
  const root=new URL(baseUrl);if(root.protocol!=='http:'||!['127.0.0.1','[::1]','localhost'].includes(root.hostname)||root.pathname!=='/'||root.username||root.password||root.search||root.hash)throw Error('ordinary_job_loopback_required');
  if(!KEY.test(nodeId||'')||!Array.isArray(profileIds)||!profileIds.length||profileIds.length>100||profileIds.some(id=>!UUID.test(id))||new Set(profileIds).size!==profileIds.length||typeof preparationClient?.prepare!=='function'||typeof accountProofClient?.verifyAccount!=='function')throw Error('ordinary_job_scope_required');
  const profiles=new Set(profileIds),inFlight=new Set();
  const scoped=(pin,id)=>pin?.nodeId===nodeId&&profiles.has(pin.profileId)&&pin.accountId===pin.profileId&&PROJECT.test(pin.providerProjectId||'')&&UUID.test(pin.conversationId||'')&&UUID.test(id||'')&&created===!!pin.creationRequestId&&(!created||UUID.test(pin.creationRequestId))?{profileId:pin.profileId,projectId:pin.providerProjectId,conversationId:pin.conversationId,requestId:id,...(created?{creationRequestId:pin.creationRequestId}:{})}:null;
- const call=async(route,body)=>{
-  try{const token=privateText(tokenFile);if(!/^[a-f0-9]{64}$/.test(token))return null;
+ const call=async(route,body,credential=tokenFile)=>{
+  try{const token=privateText(credential);if(!/^[a-f0-9]{64}$/.test(token))return null;
    const res=await fetchImpl(new URL(route,root),{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(10000)});
    const result=await res.json();if(res.status===409&&result?.error==='JOB_NOT_FOUND')return {absent:true};if(!res.ok)return null;return result;
   }catch{return null;}
@@ -85,6 +85,21 @@ export function createBridgeMessageJobClient({baseUrl,tokenFile,nodeId,profileId
  };
  return Object.freeze({
   async inspect(pin,requestId){const scope=scoped(pin,requestId);if(!scope)return null;return receipt(scope,await call('/v1/provider/'+(created?'created-':'')+'ordinary-job-state',scope));},
+  async reconcileVisible(pin,requestId){
+   const scope=scoped(pin,requestId);if(!created||!scope||!reconcileTokenFile||inFlight.has(requestId))return null;
+   inFlight.add(requestId);
+   try{
+    const prior=receipt(scope,await call('/v1/provider/created-ordinary-job-state',scope));
+    if(prior?.state==='complete'&&prior.userTurnSource==='observed_ui'&&prior.replyTurnSource==='observed_ui')return prior;
+    if(prior?.state!=='uncertain'||prior.submitted!==true||prior.modelVerified!==true)return null;
+    const prepared=await preparationClient.prepare(pin);
+    if(!prepared?.pageReady||prepared.dispatchAuthorized!==false||prepared.profileId!==scope.profileId||prepared.projectId!==scope.projectId||prepared.conversationId!==scope.conversationId)return null;
+    const proof=await accountProofClient.verifyAccount(pin);
+    if(proof?.accountVerified!==true||proof.dispatchAuthorized!==false||proof.profileId!==scope.profileId||proof.projectId!==scope.projectId||proof.conversationId!==scope.conversationId||!UUID.test(proof.actionId||'')||proof.expiresAt<=now())return null;
+    const result=receipt(scope,await call('/v1/provider/created-ordinary-job-reconcile-visible',{...scope,proofId:proof.actionId},reconcileTokenFile));
+    return result?.payloadFingerprint===prior.payloadFingerprint&&result.userTurnSource==='observed_ui'&&result.replyTurnSource==='observed_ui'?result:null;
+   }finally{inFlight.delete(requestId);}
+  },
   async submit(pin,{requestId,text,modelMode='instant'}={}){
    const scope=scoped(pin,requestId);if(!scope||typeof text!=='string'||!text.trim()||Buffer.byteLength(text.trim())>40000||!['instant','default'].includes(modelMode)||inFlight.has(requestId))return null;
    const body=text.trim(),hash=createHash('sha256').update(JSON.stringify([body,modelMode])).digest('hex');inFlight.add(requestId);

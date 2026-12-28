@@ -48,3 +48,16 @@ test('two different conversations can reserve independently, and only never-star
   assert.equal(reserve(store,'c').state,'reserved');
  }finally{store.close();}
 });
+
+test('observed completion is explicit, original linked request only, and never native eligible',()=>{
+ const store=openProviderNodeLeases(':memory:');try{
+  const id=guid(99),pin={...scope,creationRequestId:guid(42),creationPayloadHash:'sha256:'+'a'.repeat(64)},hash='f'.repeat(64);
+  const reserved=store.reserve({requestId:id,scope:pin,transport:'ordinary_chrome',payloadHash:hash});
+  assert.equal(reserved.state,'reserved');const fence=reserved.lease.leaseId;store.markStarting(id,fence);store.markUncertain(id,fence);
+  const r={requestId:id,profileId:pin.profileId,projectId:pin.providerProjectId,conversationId:pin.conversationId,payloadFingerprint:hash,state:'complete',submitted:true,verifiedCompletion:true,eligibleForAutomation:false,modelMode:'instant',modelVerified:true,userTurnId:'observed-user',replyTurnId:'observed-reply',userTurnSource:'observed_ui',replyTurnSource:'observed_ui',reply:'exact reply'};
+  assert.throws(()=>store.settleOrdinary(id,fence,r),/not_verified/);
+  assert.throws(()=>store.settleOrdinaryObserved(id,fence,{...r,conversationId:guid(7)}),/scope_mismatch/);
+  assert.throws(()=>store.settleOrdinaryObserved(id,fence,{...r,eligibleForAutomation:true}),/not_verified/);
+  assert.equal(store.settleOrdinaryObserved(id,fence,r).state,'settled');
+ }finally{store.close();}
+});

@@ -43,6 +43,15 @@ export function createOrdinaryChromeEmployeeRoute({resolvePin,clientFor,registry
     if(!r||r.payloadFingerprint!==fingerprint(text))return await finish(pin,requestId,null);
     return await finish(pin,requestId,r);
    }catch{const row=leases.inspect(requestId);if(row?.state==='started')leases.markUncertain(requestId,row.leaseId);return {state:'uncertain',receipt:null};}
-  },inspect
+  },inspect,
+  async reconcileObserved(s,requestId){
+   const row=leases.inspect(requestId),pin=bound(s);
+   if(!row||row.transport!=='ordinary_chrome'||!pin?.creationRequestId||!same(pin,row.scope)||!['needs_reconciliation','settled'].includes(row.state)||typeof leases.settleOrdinaryObserved!=='function')return null;
+   const c=clientFor(pin);if(typeof c?.reconcileVisible!=='function'||await observeCreated?.(pin)!==true||!same(pin,bound(s)))return null;
+   const r=receipt(pin,requestId,await c.reconcileVisible(pin,requestId));
+   if(!r||!same(pin,bound(s))||r.payloadFingerprint!==row.payloadHash||r.state!=='complete'||r.eligibleForAutomation!==false||r.userTurnSource!=='observed_ui'||r.replyTurnSource!=='observed_ui')return null;
+   if(row.state!=='settled')leases.settleOrdinaryObserved(requestId,row.leaseId,r);
+   return {state:'observed_complete',receipt:r};
+  }
  });
 }

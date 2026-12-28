@@ -1132,7 +1132,8 @@ function renderOwnerDirectMessages(root,member,rows){
     catch(e){$('#workChatStatus').textContent='暂时无法核对：'+e.message;}
     finally{check.disabled=false;}
    };actions.append(check);
-  }else if(row.state==='complete'&&!row.attachments?.length&&member.role==='lead'&&board.ownerLeadProposalEnabled){
+   if(row.state==='uncertain'){const recover=node('button','核对原网页');recover.type='button';recover.onclick=async()=>{if(!directContact()||directKey(member)!==directKey(directContact()))return;if(!await confirmTeamAction('只读取并核对原会话已完成的回复，不重发消息，也不把网页观察当成原生自动任务回执。',{title:'核对原网页',approveLabel:'确认核对'}))return;if(!directContact()||directKey(member)!==directKey(directContact()))return;recover.disabled=true;try{await api('reconcileOwnerWorkChat',{memberId:member.id,expectedGeneration:member.generation,messageId:row.id,observeCompleted:true});await syncOwnerChat();}catch(e){$('#workChatStatus').textContent='暂时无法核对：'+e.message;}finally{recover.disabled=false;}};actions.append(recover);}
+  }else if(row.state==='complete'&&row.replySource?.adapter!=='chatdock-observed'&&!row.attachments?.length&&member.role==='lead'&&board.ownerLeadProposalEnabled){
    const promote=node('button','登记为需求');
    promote.type='button';promote.onclick=()=>run(async()=>{
     if(!directContact()||directKey(member)!==directKey(directContact()))throw Error('项目或会话已切换');

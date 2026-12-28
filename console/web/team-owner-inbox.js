@@ -87,6 +87,7 @@ export function renderThreadMessage(root,{who,body,kind,at,recorded=false,role,r
  if(kind==='employee'&&avatar&&role)line.append(avatar(role));
  const entry=node('article',undefined,'work-chat-bubble '+kind);
  entry.append(node('strong',who));
+ if(replySource?.provider==='chatgpt'&&replySource.adapter==='chatdock-observed'){entry.append(node('small','ChatGPT · 原网页已核对（非原生回执）','work-chat-reply-source'));}
  if(replySource?.provider==='chatgpt'&&replySource.adapter==='chatdock'){
   entry.append(node('small','ChatGPT · ChatDock'+(replySource.model?' · '+replySource.model:''),'work-chat-reply-source'));
  }
