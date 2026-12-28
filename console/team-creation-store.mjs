@@ -2,7 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 
 // Durable creation journal. No provider calls or employee authorization.
-export function openTeamCreationStore(file){
+export function openTeamCreationStore(file,{allowNew=()=>true}={}){
  const db=new DatabaseSync(file);
  db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS team_chat_creations(request_id TEXT PRIMARY KEY,project_key TEXT NOT NULL,member_id TEXT NOT NULL,generation INTEGER NOT NULL,account_id TEXT NOT NULL,project_id TEXT NOT NULL,payload_digest TEXT NOT NULL,state TEXT NOT NULL,job_id TEXT,conversation_id TEXT,updated_at INTEGER NOT NULL,UNIQUE(project_key,member_id,generation));");
  db.exec('CREATE TABLE IF NOT EXISTS team_chat_creation_retry_history AS SELECT * FROM team_chat_creations WHERE 0');
@@ -30,6 +30,7 @@ export function openTeamCreationStore(file){
     if(old){const saved=route(old.request_id);if(!!saved!==!!transport||saved&&(saved.kind!==transport.kind||saved.node_id!==transport.nodeId||saved.profile_id!==transport.profileId||saved.payload_hash!==transport.payloadHash))throw Error('creation_transport_conflict');if(old.account_id!==accountId||old.project_id!==projectId||old.payload_digest!==payloadDigest)throw Error('creation_scope_conflict');if(continueEnrollment===true)db.prepare('INSERT OR IGNORE INTO team_chat_enrollment_continuations(request_id) VALUES (?)').run(old.request_id);return get(projectKey,old.request_id);}
     const pending=db.prepare("SELECT request_id FROM team_chat_creations WHERE project_key=? AND member_id=? AND state IN ('reserved','submitting','uncertain','acknowledged')").get(projectKey,memberId);
     if(pending)throw Error('creation_pending_reconciliation');
+    if(!allowNew(projectKey))throw Error("project_work_not_open");
     const id=randomUUID();
     db.prepare('INSERT INTO team_chat_creations VALUES (?,?,?,?,?,?,?,?,NULL,NULL,?)').run(id,projectKey,memberId,generation,accountId,projectId,payloadDigest,'reserved',Date.now());
     if(transport)db.prepare('INSERT INTO team_chat_creation_transport VALUES(?,?,?,?,?)').run(id,transport.kind,transport.nodeId,transport.profileId,transport.payloadHash);

@@ -50,6 +50,7 @@ export function openProviderNodeLeases(file,{now=Date.now}={}){
  return Object.freeze({
   inspect(requestId){return safeView(byId.get(requestId));},
   activeForConversation(id){return uuid(id)&&!!byLane.get(id);},
+  activeForProject(p){if(!key(p))throw Error("invalid_project");return db.prepare("SELECT request_id,state FROM provider_node_leases WHERE json_extract(scope,'$.projectKey')=? AND state IN ('held','started','needs_reconciliation')").all(p);},
   reserve({requestId,scope,transport='cdp',payloadHash=''}){
    if(!['cdp','ordinary_chrome'].includes(transport))throw Error('invalid_provider_lease_transport');
    if(transport==='ordinary_chrome'&&!/^[a-f0-9]{64}$/.test(payloadHash)||transport==='cdp'&&payloadHash!=='')throw Error('invalid_provider_lease_payload');

@@ -20,7 +20,7 @@ export function writeSecretaryWorkerGrant(root,projects,{requireSettings=false}=
  writeFileSync(temporary,JSON.stringify({schemaVersion:1,workerId:WORKER_ID,projects:stable,requireSettings:requireSettings===true})+'\n',{mode:0o600,flag:'wx'});
  renameSync(temporary,file);return stable;
 }
-export function openTeamSecretaryIngress({root,projects,policy,members,tasks,verifyEvidence,requireBoundText=false}={}){
+export function openTeamSecretaryIngress({root,projects,policy,members,tasks,verifyEvidence,requireBoundText=false,allowNew=()=>true}={}){
  if(!Array.isArray(projects)||!projects.length||typeof policy!=='function'||!members||!tasks)throw Error('secretary_ingress_dependencies_required');
  const allowed=new Set(projects),cap=Symbol('secretary-internal-actor');
  const inScope=async project=>allowed.has(project)&&(await policy(project))?.authorized===true;
@@ -36,7 +36,7 @@ export function openTeamSecretaryIngress({root,projects,policy,members,tasks,ver
  };
  const validRef=(p,ref)=>{if(ref==='project:'+p)return true;try{return !!tasks.get(p,ref);}catch{return false;}};
  const queue=openTeamSecretaryQueue(join(root,'secretary.sqlite'),{
-  settingsRequired:requireBoundText,
+  settingsRequired:requireBoundText,allowNew,
   resolveActor:async p=>current(p),authorize:async actor=>inScope(actor.project),
   verifyTaskRef:async (actor,r)=>{
    if(!COMPLEX.has(r.action)||!validRef(actor.project,r.taskRef)||requireBoundText&&(r.action!=='reason.text'||typeof r.inputText!=='string'))return false;
@@ -65,6 +65,7 @@ export function openTeamSecretaryIngress({root,projects,policy,members,tasks,ver
   ownerAccept:(p,id,input)=>queue.accept(owner(p),p,id,input),
   employeeSubmit:(identity,r,channel='team')=>queue.submit(employeeActor(identity),identity.projectKey,r,{channel}),
   employeeStatus:(identity,id)=>queue.status(employeeActor(identity),identity.projectKey,id),
+  activeCount:p=>queue.activeCount(p),
   isEnabled:p=>allowed.has(p),
   close:()=>queue.close()
  };

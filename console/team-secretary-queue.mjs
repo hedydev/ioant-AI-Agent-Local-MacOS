@@ -14,7 +14,7 @@ const sameSecret=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.l
 // A single private queue; authority is derived by the caller's independently
 // authenticated transport. No request field may designate an actor or grant.
 // Employee requests are proposals, never executable instructions.
-export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRef,verifyEvidence,now=Date.now,settingsRequired=false,allowAutomaticMcpText=async()=>false}={}){
+export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRef,verifyEvidence,now=Date.now,settingsRequired=false,allowAutomaticMcpText=async()=>false,allowNew=()=>true}={}){
  if([resolveActor,authorize,verifyTaskRef,verifyEvidence,now,allowAutomaticMcpText].some(f=>typeof f!=='function'))throw Error('secretary_dependencies_required');
  const db=new DatabaseSync(file);
  db.exec(`PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;PRAGMA busy_timeout=5000;
@@ -79,11 +79,13 @@ export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRe
     const old=db.prepare('SELECT * FROM secretary_jobs WHERE project=? AND actor_kind=? AND actor_id=? AND generation=? AND request_key=?').get(project,actor.kind,actor.id,actor.generation,normalized.requestKey);
     if(old){if(old.request_digest!==requestDigest)throw Error('secretary_request_id_conflict');return {created:false,row:view(old)};}
     if(actor.kind==='mcp_client'&&db.prepare("SELECT count(*) AS n FROM secretary_jobs WHERE project=? AND actor_kind='mcp_client' AND actor_id=? AND generation=? AND state IN ('awaiting_review','queued','running','uncertain')").get(project,actor.id,actor.generation).n>=20)throw Error('secretary_connection_queue_full');
+    if(!allowNew(project))throw Error("project_work_not_open");
     const id=randomUUID(),t=now(),state=actor.kind==='owner'||autoText?'queued':'awaiting_review';
     db.prepare('INSERT INTO secretary_jobs (project,id,request_key,actor_kind,actor_id,generation,action,task_ref,summary,input_digest,request_digest,revision,state,worker_id,claim_digest,report,evidence_digest,created_at,updated_at,input_text,channel) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?,NULL,NULL,NULL,NULL,?,?,?,?)').run(project,id,normalized.requestKey,actor.kind,actor.id,actor.generation,normalized.action,normalized.taskRef,normalized.summary,normalized.inputDigest,requestDigest,state,t,t,normalized.inputText??null,channel);
     const row=get(project,id);event(row,autoText?'auto_queued_text':'submitted',actor);return {created:true,row:view(row)};
    });
   },
+  activeCount(project){return db.prepare("SELECT count(*) AS n FROM secretary_jobs WHERE project=? AND state IN ('queued','running','uncertain','reported')").get(project).n;},
   async list(principal,project,{limit=100}={}){
    const actor=await actorFor(principal,project,'list',['owner','secretary']);
    if(!Number.isSafeInteger(limit)||limit<1||limit>100)throw Error('secretary_limit_invalid');
@@ -106,6 +108,7 @@ export function openTeamSecretaryQueue(file,{resolveActor,authorize,verifyTaskRe
    const actor=await actorFor(principal,project,'review',['owner']);
    if(typeof approve!=='boolean'||typeof requestDigest!=='string'||!DIGEST.test(requestDigest))throw Error('secretary_review_invalid');
    return tx(()=>{const old=checked(project,id,expectedRevision,['awaiting_review']);if(old.request_digest!==requestDigest)throw Error('secretary_review_digest_conflict');
+    if(approve&&!allowNew(project))throw Error("project_work_not_open");
     db.prepare('UPDATE secretary_jobs SET state=?,revision=revision+1,updated_at=? WHERE project=? AND id=? AND revision=?').run(approve?'queued':'declined',now(),project,id,expectedRevision);
     const row=get(project,id);event(row,approve?'owner_approved':'owner_declined',actor);return view(row);});
   },

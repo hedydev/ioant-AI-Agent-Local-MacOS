@@ -72,6 +72,7 @@ async function refresh(){
  if(selected&&Object.hasOwn(b,'projectChatBinding'))selected.chatProjectLinked=Boolean(b.projectChatBinding?.providerProjectId);
  $('#currentName').replaceChildren(projectIdentity(picker.selectedOptions[0]?.textContent??p,{linked:selected?.chatProjectLinked===true}));
  renderProjectPickerIcon();
+ renderProjectWorkState(b);
  fillRoles('#role',b.roles??[]);loadProfile();
  permissionSettings.render();
  skillReader.list($('#skillInventory'),b.skills,{enable:b.operatorControls?.approveSkill===true&&!document.body.classList.contains('lab-preview')?item=>run(async()=>{
@@ -105,6 +106,29 @@ async function run(fn,quiet=false){
  catch(e){$('#status').dataset.state='error';$('#status').textContent=({team_service_not_connected:'团队服务尚未连接',team_operator_unavailable:'团队管理服务未启动',operator_access_denied:'当前环境未授权此操作',team_session_renewed_retry_manually:'会话已恢复，本次操作未提交，输入内容已保留',team_browser_origin_required:'当前浏览器无法确认同源，请从 Tailscale 完整链接直接打开 AI Team，不要嵌在其他页面中',team_session_unavailable:'无法恢复页面会话，请通过原入口重新打开',tailnet_owner_required:'请使用被授权的 Tailscale 账号访问'}[e.message]??e.message)+'；请核对状态后再操作。';}
  finally{busy=false;$('#project').disabled=false;buttons.forEach((b,i)=>b.disabled=previous[i]);if(board)renderHire(board);$('#newTalent').disabled=!talentAvailable;showView();if(workChatVisible()){if(location.hash==='#leader'&&!chatMember){const lead=board?.members.find(m=>m.role==='lead');if(lead)chooseWorkMember(lead.id);else void refreshWorkChat();}else void refreshWorkChat();planRoomUI.tick();}}
 }
+function renderProjectWorkState(b){
+ const el=$('#projectWorkState'),state=b?.projectWorkState,can=b?.operatorControls?.setProjectWorkState===true;
+ el.hidden=!state||!can||$('#projectScopeBar').hidden;
+ if(!state)return;
+ const names={open:'开工中',draining:'收尾中',stopped:'已停工'},kind={employee:'员工任务',dispatch:'任务派发',provider:'通信回执',enrollment:'入职',succession:'交接',delivery:'交付',scheduler:'调度',projectSetup:'项目初始化',assistant:'助理任务'};
+ const reasons=(state.blockers??[]).map(r=>(kind[r.kind]??r.kind)+' '+r.count).join('、');
+ el.dataset.state=state.state;el.textContent=names[state.state]??'状态未知';
+ el.title=state.state==='draining'?'等待现有工作和回执：'+(reasons||'正在核对'):state.state==='stopped'?'点击恢复开工，保留原人员、任务和权限。':'点击安排停工；先完成在途工作。';
+ el.setAttribute('aria-label',el.textContent+' · '+el.title);
+}
+let projectStatePolling=false;
+setInterval(async()=>{
+ if(projectStatePolling||busy||document.hidden||$('#projectWorkState').hidden||board?.projectWorkState?.state!=='draining')return;
+ const p=boardProject;projectStatePolling=true;
+ try{const state=await api('getProjectWorkState');if(!busy&&boardProject===p&&picker.value===p){board.projectWorkState=state;renderProjectWorkState(board);}}catch{}finally{projectStatePolling=false;}
+},5000);
+$('#projectWorkState').onclick=()=>run(async()=>{
+ const p=boardProject,state=board?.projectWorkState;if(!p||!state||board?.operatorControls?.setProjectWorkState!==true)return;
+ const desired=state.state==='open'?'stop':'open';
+ if(!await confirmTeamAction(desired==='stop'?'项目进入收尾中，停止新任务、保留在途工作及所有回执，完成后自动停工。继续？':'恢复开工？仅恢复项目接收新工作，不自动扩大原有权限。'))return;
+ if(boardProject!==p||$('#project').value!==p)throw Error('项目已改变，请刷新');
+ await api('setProjectWorkState',{expectedRevision:state.revision,desired});await refresh();
+});
 $('#refresh').onclick=()=>run(async()=>{await refreshTalent();await refresh();});
 const settingsContext=()=>({view:view(),project:boardProject===$('#project').value?boardProject:null,board});
 const executionSettings=createExecutionSettings({$,node,api,run,refresh,context:settingsContext});
@@ -1703,7 +1727,7 @@ function showView(){
  document.body.dataset.consoleView=key;syncChatViewport();
  renderProjectPickerIcon();
  const current=$('#activeProjectName');current.hidden=true;current.textContent='';
- $('#projectScopeBar').hidden=global;
+ $('#projectScopeBar').hidden=global;renderProjectWorkState(boardProject===$('#project').value?board:null);
  if(key==='people'&&board&&boardProject===picker.value){void updateEmployeeBindingHealth(board);void refreshProjectSecretary();}
  $('#projectListHeadingText').textContent=home?'全部项目概况':'项目列表';
  $('#leaderShortcut').hidden=true;
@@ -1836,7 +1860,7 @@ function renderProjects(){
   const name=node('strong');name.append(projectIdentity(label(p),{linked:p.chatProjectLinked===true}));
   head.append(name,node('span','↗','arrow'))
   const unavailable=p.teamState==='not_connected'?'未连接团队服务':'状态不可用'
-  const state=p.unavailable?unavailable:!staff.length?'未组建团队':count?'工作中':p.scheduler?.automatic?'调度中':'调度已停'
+  const state=p.unavailable?unavailable:p.projectWorkState?.state==='stopped'?'已停工':p.projectWorkState?.state==='draining'?'收尾中':!staff.length?'未组建团队':count?'工作中':p.scheduler?.automatic?'调度中':'待命'
   const line=node('div',undefined,'line')
   line.append(node('span',state,'pill'+(count?' live':'')),node('small',p.unavailable?'—':staff.length+' 名员工 · '+count+' 人工作中'))
   card.append(head,line)

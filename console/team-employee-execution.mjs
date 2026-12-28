@@ -1,6 +1,6 @@
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
-export function openEmployeeExecution(file){
+export function openEmployeeExecution(file,{allowNew=()=>true}={}){
  const db=new DatabaseSync(file);
  db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS employee_execution(id TEXT PRIMARY KEY,project TEXT NOT NULL,member TEXT NOT NULL,generation INTEGER NOT NULL,kind TEXT NOT NULL,work_key TEXT NOT NULL,state TEXT NOT NULL,updated_at INTEGER NOT NULL,UNIQUE(project,member,generation,work_key)); CREATE UNIQUE INDEX IF NOT EXISTS employee_active_lane ON employee_execution(project,member) WHERE state IN ('reserved','running','uncertain')");
  const get=(p,id)=>db.prepare('SELECT * FROM employee_execution WHERE project=? AND id=?').get(p,id);
@@ -16,6 +16,7 @@ export function openEmployeeExecution(file){
     const old=db.prepare('SELECT * FROM employee_execution WHERE project=? AND member=? AND generation=? AND work_key=?').get(projectKey,memberId,generation,workKey);
     if(old){if(old.kind!==kind)throw Error('execution_key_conflict');if(old.state!=='cancelled'||!(kind==='message'||kind==='instruction'&&(workKey.startsWith('product:')||workKey.startsWith('plan-review:')||workKey.startsWith('lead-plan:')||workKey.startsWith('lead-lock:')||workKey.startsWith('lead-round:')))){db.exec('COMMIT');return old;}}
     if(db.prepare("SELECT id FROM employee_execution WHERE project=? AND member=? AND state IN ('reserved','running','uncertain')").get(projectKey,memberId))throw Error('employee_response_busy');
+    if(!allowNew({projectKey,memberId,generation,kind,workKey}))throw Error("project_work_not_open");
     if(old){db.prepare("UPDATE employee_execution SET state='reserved',updated_at=? WHERE id=? AND state='cancelled'").run(Date.now(),old.id);const row=get(projectKey,old.id);db.exec('COMMIT');return row;}
     const id=randomUUID();
     db.prepare("INSERT INTO employee_execution VALUES(?,?,?,?,?,?,'reserved',?)").run(id,projectKey,memberId,generation,kind,workKey,Date.now());
@@ -31,6 +32,7 @@ export function openEmployeeExecution(file){
     const prior=get(projectKey,previousId);
     if(!prior||prior.member!==memberId||prior.generation!==generation||prior.kind!=='instruction'||!(prior.work_key===workKey||prior.work_key.startsWith(workKey+':retry:'))||!['running','uncertain'].includes(prior.state))throw Error('onboarding_retry_stale');
     const nextKey=workKey+':retry:'+prior.id,id=randomUUID();
+    if(!allowNew({projectKey,memberId,generation,kind:"instruction",workKey:nextKey}))throw Error("project_work_not_open");
     if(db.prepare("UPDATE employee_execution SET state='not_submitted',updated_at=? WHERE project=? AND id=? AND generation=? AND state=?").run(Date.now(),projectKey,prior.id,generation,prior.state).changes!==1)throw Error('onboarding_retry_stale');
     db.prepare("INSERT INTO employee_execution VALUES(?,?,?,?,?,?,'reserved',?)").run(id,projectKey,memberId,generation,'instruction',nextKey,Date.now());
     const row=get(projectKey,id);db.exec('COMMIT');return row;

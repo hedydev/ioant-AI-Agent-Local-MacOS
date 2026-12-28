@@ -624,3 +624,5 @@ summary.team-module-title>.team-module-icon{margin-inline:.3rem .35rem}
 .host-metrics-item small{font-size:11px;overflow-wrap:anywhere}
 .host-metrics-note{font-size:11px;margin-top:10px}
 @media(max-width:700px){.host-metrics-grid{grid-template-columns:minmax(0,1fr);gap:8px}.host-metrics-card{padding:10px}}
+
+.project-work-state{flex:none;min-width:0;white-space:nowrap;font-size:12px;padding:4px 8px;border:1px solid var(--line,#cbd5e1);border-radius:6px;line-height:1.2}.project-work-state[data-state='open']{color:var(--success,#15803d)}.project-work-state[data-state='draining']{color:#b45309}.project-work-state[data-state='stopped']{color:var(--muted,#64748b)}.project-work-state[hidden]{display:none}@media(max-width:540px){.project-work-state{font-size:11px;padding:3px 5px}}
