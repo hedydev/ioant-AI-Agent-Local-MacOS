@@ -33,3 +33,16 @@ test('bridge no-submit proof binds exact packet, account, project, job, conversa
  for(const [key,bad] of [['submitted',null],['userTurnId','unexpected'],['payloadFingerprint','f'.repeat(64)],['projectId','g-p-'+'d'.repeat(32)],['requestId',randomUUID()],['state','uncertain']]){const old=receipt[key];receipt[key]=bad;assert.equal(await adapter.inspectNotSubmitted(s),false,key);receipt[key]=old;}
  assert.equal(await adapter.inspectNotSubmitted({...s,packet:{...s.packet,changed:true}}),false);
 });
+
+test('pending ordinary ACK polling does not activate the browser or race explicit recovery',async t=>{
+ const execution=openEmployeeExecution(':memory:');t.after(()=>execution.close());const sessionKey=randomUUID(),digest='d'.repeat(64),member={state:'idle',generation:1,session_key:sessionKey,task_id:null};
+ const packet={digest,employee:{projectKey:'cv',memberId:'lead',generation:1,profileRevision:1}};
+ let verifications=0,ready=false,accepted=false,peek=0,release,entered;
+ const gate=new Promise(r=>release=r),started=new Promise(r=>entered=r);const sent=[];
+ const service=createTeamEmployeeInitialization({members:{get:()=>member},execution,receipts:{get:()=>null,ready:()=>ready,issue:()=>{},acknowledge:()=>{ready=true;}},verifyBinding:async()=>{verifications++;return true;},createPacket:async()=>packet,transport:{send:async s=>{sent.push(s);if(!accepted)throw Error('not submitted');},inspect:async s=>accepted?{...s,verified:true,completed:true,acknowledged:true}:null,peekAcknowledgement:async()=>{peek++;return false;},inspectNotSubmitted:async()=>{entered();await gate;return true;}}});
+ const args={memberId:'lead',generation:1};const first=await service.start('cv',args),baseline=verifications;
+ assert.equal((await service.reconcile('cv',args)).ready,false);assert.equal(peek,1);assert.equal(verifications,baseline);
+ const retry=service.retryUnsubmitted('cv',{...args,expectedOperationId:first.executionId});await started;
+ const during=verifications;assert.equal((await service.reconcile('cv',args)).ready,false);assert.equal(verifications,during);assert.equal(peek,1);
+ accepted=true;release();assert.equal((await retry).ready,true);assert.equal(sent.length,2);assert.equal(execution.get('cv',first.executionId).state,'not_submitted');
+});

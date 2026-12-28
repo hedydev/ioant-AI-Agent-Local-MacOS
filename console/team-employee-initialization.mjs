@@ -63,7 +63,8 @@ export function createTeamEmployeeInitialization({members,execution,receipts,ver
   }
   return verifyAndSettle(c,lane);
  }
- return {
+ const operations=new Map();
+ const methods={
   async start(projectKey,{memberId,generation}){
    const c=await current(projectKey,memberId,generation),{s,packet,digest,workKey}=c;
    const known=latest(c);
@@ -85,6 +86,17 @@ export function createTeamEmployeeInitialization({members,execution,receipts,ver
    return sendReserved(now,next);
   },
   async reconcile(projectKey,{memberId,generation,recoverUnsubmitted=false}){
+   // Ordinary transport can inspect its immutable job receipt without activating
+   // the browser. An incomplete/no-submit receipt is not a reason to perform
+   // repeated interactive account verification on every polling tick.
+   if(!recoverUnsubmitted&&typeof transport.peekAcknowledgement==='function'){
+    const m=members.get(projectKey,memberId),pending=execution.active(projectKey,memberId);
+    const digest=pending?.work_key.match(/^onboard:([a-f0-9]{64})(?::retry:[a-f0-9-]{36})?$/)?.[1];
+    if(m?.state==='idle'&&m.generation===generation&&m.session_key&&m.task_id===null&&pending?.generation===generation&&pending.kind==='instruction'&&['running','uncertain'].includes(pending.state)&&digest){
+     const s={projectKey,memberId,generation,sessionKey:m.session_key};
+     if(await transport.peekAcknowledgement(descriptor(s,pending,digest))===false)return result(pending,'reconciliation_required');
+    }
+   }
    const c=await current(projectKey,memberId,generation);
    const lane=latest(c);
    if(!lane)throw Error('employee_initialization_receipt_missing');
@@ -100,4 +112,15 @@ export function createTeamEmployeeInitialization({members,execution,receipts,ver
    return verifyAndSettle(now,live);
   }
  };
+ // Foreground explicit recovery waits for an existing operation. Read-only
+ // continuation polling never queues behind it or contends for the same tab.
+ function run(name,projectKey,args){
+  const key=JSON.stringify([projectKey,args.memberId,args.generation]);
+  const prior=operations.get(key);
+  if(prior&&name==='reconcile'&&!args.recoverUnsubmitted)return Promise.resolve(result(execution.active(projectKey,args.memberId),'reconciliation_required'));
+  const next=(prior?prior.catch(()=>{}):Promise.resolve()).then(()=>methods[name](projectKey,args));
+  operations.set(key,next);
+  return next.finally(()=>{if(operations.get(key)===next)operations.delete(key);});
+ }
+ return {start:(p,a)=>run('start',p,a),retryUnsubmitted:(p,a)=>run('retryUnsubmitted',p,a),reconcile:(p,a)=>run('reconcile',p,a)};
 }

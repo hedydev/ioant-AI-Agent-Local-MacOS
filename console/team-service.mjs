@@ -527,6 +527,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    members,execution,receipts:onboardingReceipts,verifyBinding:sessionBindingVerifier,transport:{
     send:s=>{if(ordinaryAssigned(s))return ordinaryOnboarding.send(s);const pin=enrollmentPin(s);return (pin?nodeEnrollment(s.projectKey,pin).employeeOnboardingTransport:onboardingTransport).send(s,stores);},
     inspectNotSubmitted:s=>ordinaryAssigned(s)?ordinaryOnboarding.inspectNotSubmitted(s):false,
+    peekAcknowledgement:async s=>ordinaryAssigned(s)?!!(await ordinaryOnboarding.inspect(s)):null,
     inspect:s=>{if(ordinaryAssigned(s))return ordinaryOnboarding.inspect(s);const pin=enrollmentPin(s);return (pin?nodeEnrollment(s.projectKey,pin).employeeOnboardingTransport:onboardingTransport).inspect(s,stores);},
     ...(typeof onboardingTransport?.recoverUnsubmitted==='function'?{recoverUnsubmitted:s=>ordinaryAssigned(s)||enrollmentPin(s)?false:onboardingTransport.recoverUnsubmitted(s,stores)}:{})
    },
