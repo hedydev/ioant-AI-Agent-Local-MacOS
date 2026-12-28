@@ -513,7 +513,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    resolveScope:s=>chatRegistryScope(s.projectKey,s.memberId,s.generation),observeCreated:async s=>{const pin=createdPin(s);return !!pin&&await ordinaryConfig.observeCreated(pin);}}):null;
   const proposalTransportFor=s=>ordinaryAssigned(s)?ordinaryProposalTransport:adapters.planReviewTransport;
   const ownerLeadProposal=adapters.planReviewTransport||ordinaryProposalTransport?createOwnerLeadProposal({
-   requests:productRequests,members,execution,transport:{ready:(s,st)=>proposalTransportFor(s)?.ready(s,st)??false,send:(s,st)=>{const tr=proposalTransportFor(s);if(!tr)throw Error('lead_provider_not_configured');return tr.send(s,st);},inspect:(s,st)=>proposalTransportFor(s)?.inspect(s,st)??null},stores,allowed:ownerLeadAllowed,
+   requests:productRequests,members,execution,transport:{ready:(s,st)=>proposalTransportFor(s)?.ready(s,st)??false,send:(s,st)=>{const tr=proposalTransportFor(s);if(!tr)throw Error('lead_provider_not_configured');return tr.send(s,st);},inspect:(s,st)=>proposalTransportFor(s)?.inspect(s,st)??null,reviewObserved:(s,st)=>proposalTransportFor(s)?.reviewObserved?.(s,st)??null},stores,allowed:ownerLeadAllowed,readObservedDocument:(p,args)=>projectDocuments.read(p,args),
    isReady:(p,m)=>(ordinaryAssigned({projectKey:p,memberId:m.id,generation:m.generation})?!!ordinaryProposalTransport:!!adapters.planReviewTransport)&&onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0)
   }):null;
   const ordinaryPlanAllowed=async p=>{const v=await adapters.policy(p);return v?.authorized===true&&v.allowOwnerWorkChat===true&&v.allowOrdinaryOwnerLeadProposal===true&&v.allowOrdinaryPlanInvitations===true&&adapters.ordinaryPlanReviewEnabled?.(p)===true;};
@@ -1052,6 +1052,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     return productRequests.promoteChat(p,input.messageId,body);
    },
    async sendOwnerLeadProposal(p,args){ensure();if(!ownerLeadProposal)throw Error('lead_provider_not_configured');return ownerLeadProposal.send(p,args);},
+   async reviewOwnerLeadProposal(p,args){ensure();if(!ownerLeadProposal)throw Error('lead_provider_not_configured');return ownerLeadProposal.reviewObserved(p,args);},
    async reconcileOwnerLeadProposal(p,args){ensure();if(!ownerLeadProposal)throw Error('lead_provider_not_configured');return ownerLeadProposal.reconcile(p,args);},
    async answerOwnerLeadClarification(p,{id,expectedRevision,body}){
     ensure();if(await ownerLeadAllowed(p)!==true)throw Error('owner_proposal_denied');

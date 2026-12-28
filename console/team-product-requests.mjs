@@ -11,7 +11,8 @@ export function openTeamProductRequests(file){
  db.exec("CREATE TABLE IF NOT EXISTS product_chat_promotions(project TEXT NOT NULL,message_id TEXT NOT NULL,request_id TEXT NOT NULL,PRIMARY KEY(project,message_id))");
  // Keep recorded times separate so a previous binary can still write the original tables after rollback.
  db.exec("CREATE TABLE IF NOT EXISTS product_message_times(project TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,kind TEXT NOT NULL,recorded_at INTEGER NOT NULL,PRIMARY KEY(project,id,revision,kind))");
- const projection="r.*, (SELECT recorded_at FROM product_message_times t WHERE t.project=r.project AND t.id=r.id AND t.kind='proposal' AND t.revision=CASE WHEN r.state='proposed' THEN r.revision WHEN r.state IN ('approved','revision_requested') THEN r.revision-1 ELSE -1 END) AS proposal_at";
+ db.exec("CREATE TABLE IF NOT EXISTS product_observed_proposals(project TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,operation_id TEXT NOT NULL,reply_digest TEXT NOT NULL,document_path TEXT NOT NULL,document_commit TEXT NOT NULL,PRIMARY KEY(project,id,revision))");
+ const projection="r.*,(SELECT 'observed_owner_review' FROM product_observed_proposals o WHERE o.project=r.project AND o.id=r.id AND o.revision=CASE WHEN r.state='proposed' THEN r.revision WHEN r.state IN ('approved','revision_requested') THEN r.revision-1 ELSE -1 END) AS proposal_source, (SELECT recorded_at FROM product_message_times t WHERE t.project=r.project AND t.id=r.id AND t.kind='proposal' AND t.revision=CASE WHEN r.state='proposed' THEN r.revision WHEN r.state IN ('approved','revision_requested') THEN r.revision-1 ELSE -1 END) AS proposal_at";
  const record=db.prepare('INSERT INTO product_message_times VALUES (?,?,?,?,?)');
  const valid=p=>typeof p==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(p);
  const bounded=s=>typeof s==='string'&&s.trim()&&Buffer.byteLength(s)<=16000;
@@ -60,6 +61,19 @@ export function openTeamProductRequests(file){
     const r=db.prepare("UPDATE product_requests SET proposal=?,task_plan=?,state='proposed',revision=revision+1,updated_at=? WHERE project=? AND id=? AND revision=? AND state IN ('submitted','revision_requested')").run(proposal,plan,now,p,id,expectedRevision);
     if(r.changes!==1)throw Error('product_request_conflict');
     record.run(p,id,expectedRevision+1,'proposal',now);
+    const result=get(p,id);db.exec('COMMIT');return result;
+   }catch(e){db.exec('ROLLBACK');throw e;}
+  },
+  observedProposal(p,id,revision){return db.prepare('SELECT operation_id,reply_digest,document_path,document_commit FROM product_observed_proposals WHERE project=? AND id=? AND revision=?').get(p,id,revision)??null;},
+  proposeObserved(p,id,{expectedRevision,proposal,operationId,replyDigest,documentPath,documentCommit}={}){
+   if(!bounded(proposal)||!Number.isSafeInteger(expectedRevision)||!(/^[a-f0-9-]{36}$/.test(operationId??''))||!(/^[a-f0-9]{64}$/.test(replyDigest??''))||typeof documentPath!=='string'||!documentPath.startsWith('docs/')||documentPath.length>360||!(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(documentCommit??'')))throw Error('invalid_observed_proposal');
+   db.exec('BEGIN IMMEDIATE');try{
+    const row=get(p,id),prior=db.prepare('SELECT operation_id,reply_digest,document_path,document_commit FROM product_observed_proposals WHERE project=? AND id=? AND revision=?').get(p,id,expectedRevision+1);
+    if(prior){if(prior.operation_id!==operationId||prior.reply_digest!==replyDigest||prior.document_path!==documentPath||prior.document_commit!==documentCommit||row.proposal!==proposal)throw Error('observed_proposal_conflict');db.exec('COMMIT');return row;}
+    if(!row||row.revision!==expectedRevision||!['submitted','revision_requested'].includes(row.state))throw Error('product_request_conflict');
+    const now=Date.now();const r=db.prepare("UPDATE product_requests SET proposal=?,task_plan=NULL,state='proposed',revision=revision+1,updated_at=? WHERE project=? AND id=? AND revision=?").run(proposal,now,p,id,expectedRevision);
+    if(r.changes!==1)throw Error('product_request_conflict');record.run(p,id,expectedRevision+1,'proposal',now);
+    db.prepare('INSERT INTO product_observed_proposals VALUES (?,?,?,?,?,?,?)').run(p,id,expectedRevision+1,operationId,replyDigest,documentPath,documentCommit);
     const result=get(p,id);db.exec('COMMIT');return result;
    }catch(e){db.exec('ROLLBACK');throw e;}
   },

@@ -109,7 +109,7 @@ export function renderFormalConversation(root,board,lead,{node,renderBody,onAppr
   for(const msg of row.dialogue??[]){
    bubble(msg.kind==='question'?lead.name+' · 技术负责人':'我 · 项目负责人',msg.body,msg.kind==='question'?'employee':'owner',msg.at??msg.created_at);
   }
-  bubble(lead.name+' · 技术负责人',row.proposal,'employee',row.proposal_at);
+  bubble(lead.name+' · 技术负责人'+(row.proposal_source==='observed_owner_review'?' · 人工核对的原网页回复（模型未证实）':''),row.proposal,'employee',row.proposal_at);
   root.append(onApproval(row,'proposal'));
  }
  if(!records.length)root.append(node('p','暂无与 Leader 相关的正式需求记录。','muted'));

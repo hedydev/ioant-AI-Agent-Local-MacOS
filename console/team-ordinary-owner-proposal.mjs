@@ -29,6 +29,12 @@ export function createOrdinaryOwnerProposalTransport({route,resolveScope,observe
    if(!result||['not_started','not_submitted','uncertain'].includes(result.state))throw Error('ordinary_owner_proposal_submission_unverified');
    return result;
   },
+  async reviewObserved(s){
+   const b=current(s);if(purpose!=='owner-proposal'||!b||!lane(s,['running','uncertain'])||await allowed(s.projectKey)!==true||typeof route.reviewObserved!=='function')return null;
+   const out=await route.reviewObserved(b,s.operationId),r=out?.receipt;
+   if(!same(b,current(s))||await allowed(s.projectKey)!==true||!lane(s,['running','uncertain'])||out?.state!=='observed_reviewed'||r?.eligibleForAutomation!==false||r.verifiedCompletion!==true||r.submitted!==true||r.modelVerified!==false||r.modelMode!=='instant'||r.requestId!==s.operationId||r.profileId!==b.accountId||r.projectId!==b.projectId||r.conversationId!==b.conversationId||r.userTurnSource!=='observed_ui'||r.replyTurnSource!=='observed_ui'||typeof r.reply!=='string'||!r.reply.trim()||Buffer.byteLength(r.reply)>120000||r.reply.includes('\0'))return null;
+   return {projectKey:s.projectKey,memberId:s.memberId,generation:s.generation,sessionKey:s.sessionKey,operationId:s.operationId,source:'observed_owner_review',reply:r.reply};
+  },
   async inspect(s){
    const b=current(s);if(!b||!lane(s,['running','uncertain'])||await allowed(s.projectKey)!==true)return null;
    const out=await route.inspect(b,s.operationId),r=out?.receipt;

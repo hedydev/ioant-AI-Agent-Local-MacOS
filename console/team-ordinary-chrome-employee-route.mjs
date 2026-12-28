@@ -57,7 +57,7 @@ export function createOrdinaryChromeEmployeeRoute({resolvePin,clientFor,registry
    const row=leases.inspect(requestId),pin=bound(s);
    if(!row||row.transport!=='ordinary_chrome'||!pin?.creationRequestId||!same(pin,row.scope)||!['needs_reconciliation','settled'].includes(row.state)||typeof leases.settleOrdinaryObservedReview!=='function')return null;
    const c=clientFor(pin);if(typeof c?.reviewVisible!=='function'||await observeCreated?.(pin)!==true||!same(pin,bound(s)))return null;
-   const r=receipt(pin,requestId,await c.reviewVisible(pin,requestId));
+   const r=receipt(pin,requestId,await (row.state==='settled'?c.inspect(pin,requestId):c.reviewVisible(pin,requestId)));
    if(!r||!same(pin,bound(s))||r.payloadFingerprint!==row.payloadHash||r.state!=='complete'||r.modelMode!=='instant'||r.modelVerified!==false||r.submitted!==true||r.verifiedCompletion!==true||r.eligibleForAutomation!==false||r.userTurnSource!=='observed_ui'||r.replyTurnSource!=='observed_ui')return null;
    if(row.state!=='settled')leases.settleOrdinaryObservedReview(requestId,row.leaseId,r);
    return {state:'observed_reviewed',receipt:r};

@@ -138,7 +138,7 @@ export async function createTeamConfiguration(){
  const ordinaryProposalProjects=new Set((process.env.OPENCLAW_TEAM_ORDINARY_OWNER_PROPOSAL_PROJECTS??'').split(',').map(v=>v.trim()).filter(Boolean));
  if([...ordinaryProposalProjects].some(p=>!(/^[A-Za-z0-9_-]{1,128}$/.test(p))||!ordinaryChromeConfig?.hasCreationScope(p)))throw Error('ordinary_owner_proposal_project_denied');
  const ordinaryProposalAllowed=p=>ordinaryProposalProjects.has(p)&&!!managedOwnerScope(p)&&ordinaryChromeConfig?.hasCreationScope(p)===true;
- const ordinaryProposalActions=new Set(['sendOwnerLeadProposal','reconcileOwnerLeadProposal','answerOwnerLeadClarification']);
+ const ordinaryProposalActions=new Set(['sendOwnerLeadProposal','reconcileOwnerLeadProposal','reviewOwnerLeadProposal','answerOwnerLeadClarification']);
  const ordinaryPlanProjects=new Set((process.env.OPENCLAW_TEAM_ORDINARY_PLAN_REVIEW_PROJECTS??'').split(',').map(v=>v.trim()).filter(Boolean));
  if([...ordinaryPlanProjects].some(p=>!ordinaryProposalProjects.has(p)))throw Error('ordinary_plan_review_project_denied');
  const ordinaryPlanAllowed=p=>ordinaryPlanProjects.has(p)&&ordinaryProposalAllowed(p);

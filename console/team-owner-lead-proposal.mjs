@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {readProposalEnvelope} from './web/team-proposal-envelope.js';
 const keyOf=(id,revision)=>'owner-proposal:'+id+':'+revision;
 const validId=s=>typeof s==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s);
@@ -9,7 +10,7 @@ function parse(text,correlation){
  if(!v)throw Error('owner_proposal_format_invalid');
  return {kind:v.kind,text:v.text};
 }
-export function createOwnerLeadProposal({requests,members,execution,transport,stores,allowed,isReady}){
+export function createOwnerLeadProposal({requests,members,execution,transport,stores,allowed,isReady,readObservedDocument=null}){
  if(!requests||!members||!execution||!transport||typeof allowed!=='function'||typeof isReady!=='function')throw Error('owner_proposal_not_configured');
  const findLead=p=>{
   const leads=members.list(p).filter(m=>m.role==='lead'&&!['retired','removed'].includes(m.state));
@@ -62,6 +63,29 @@ export function createOwnerLeadProposal({requests,members,execution,transport,st
    try{await transport.send({...bound,operationId:lane.id,text},stores);}
    catch{execution.transition(p,lane.id,{generation:m.generation,expectedState:'running',state:'uncertain'});}
    return status(p,id,expectedRevision);
+  },
+  async reviewObserved(p,{id,expectedRevision,operationId,replyDigest,documentPath,documentCommit,confirm}={}){
+   if(confirm!==true||!validId(id)||!validId(operationId)||!Number.isSafeInteger(expectedRevision)||expectedRevision<1||!(/^[a-f0-9]{64}$/.test(replyDigest??''))||typeof readObservedDocument!=='function'||typeof transport.reviewObserved!=='function'||await allowed(p)!==true)throw Error('owner_observed_proposal_denied');
+   const row=requests.get(p,id),m=findLead(p),lane=execution.get(p,operationId);
+   if(!row||!m||!lane||lane.member!==m.id||lane.generation!==m.generation||lane.kind!=='instruction'||!(lane.work_key===keyOf(id,expectedRevision)||lane.work_key.startsWith(keyOf(id,expectedRevision)+':retry:')))throw Error('owner_proposal_scope_changed');
+   const prior=requests.observedProposal(p,id,expectedRevision+1);
+   if(!present(row)&&!(row.state==='proposed'&&row.revision===expectedRevision+1&&prior?.operation_id===operationId&&prior.reply_digest===replyDigest))throw Error('product_request_conflict');
+   if(lane.state==='settled'&&prior?.operation_id===operationId&&prior.reply_digest===replyDigest)return {state:'settled',source:'observed_owner_review',operationId,revision:row.revision};
+   if(!['running','uncertain'].includes(lane.state))throw Error('owner_observed_proposal_not_pending');
+   const doc=await readObservedDocument(p,{path:documentPath,expectedCommit:documentCommit});
+   if(doc?.commit!==documentCommit||doc.path!==documentPath||doc.redacted||!doc.content.includes(replyDigest))throw Error('observed_proposal_document_unverified');
+   const v=await transport.reviewObserved({...scope(p,m),operationId},stores);
+   if(await allowed(p)!==true)throw Error('owner_observed_proposal_denied');
+   const latest=findLead(p);
+   if(!v||v.source!=='observed_owner_review'||v.operationId!==operationId||v.projectKey!==p||v.memberId!==m.id||v.generation!==m.generation||v.sessionKey!==m.session_key||
+     latest?.id!==m.id||latest.generation!==m.generation||latest.session_key!==m.session_key||createHash('sha256').update(v.reply).digest('hex')!==replyDigest)throw Error('observed_proposal_reply_unverified');
+   const parsed=readProposalEnvelope(v.reply,{correlation:operationId,maxBody:16000});
+   if(parsed?.kind!=='proposal'||Buffer.byteLength(parsed.text)>16000||!doc.content.includes(parsed.text))throw Error('observed_proposal_document_mismatch');
+   const next=requests.proposeObserved(p,id,{expectedRevision,proposal:parsed.text,operationId,replyDigest,documentPath,documentCommit});
+   const currentLane=execution.get(p,operationId);
+   if(['running','uncertain'].includes(currentLane.state))execution.transition(p,operationId,{generation:m.generation,expectedState:currentLane.state,state:'settled',verified:true});
+   else if(currentLane.state!=='settled')throw Error('owner_proposal_scope_changed');
+   return {state:'settled',source:'observed_owner_review',operationId,revision:next.revision};
   },
   async reconcile(p,{id,expectedRevision,operationId}){
    if(!validId(id)||!validId(operationId)||!Number.isSafeInteger(expectedRevision)||expectedRevision<1||await allowed(p)!==true)throw Error('owner_proposal_denied');

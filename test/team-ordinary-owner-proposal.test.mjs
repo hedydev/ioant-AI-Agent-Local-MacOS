@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';
+import test from 'node:test';import assert from 'node:assert/strict';import {randomUUID,createHash} from 'node:crypto';
 import {createOwnerLeadProposal} from '../console/team-owner-lead-proposal.mjs';
 import {createOrdinaryOwnerProposalTransport} from '../console/team-ordinary-owner-proposal.mjs';
 import {openTeamProductRequests} from '../console/team-product-requests.mjs';
@@ -8,11 +8,11 @@ function fixture(t){
  const member={id,role:'lead',state:'idle',generation:g,session_key:session},scope={projectKey:p,memberId:id,generation:g,sessionKey:session};
  const base={...scope,route:'ordinary_chrome',conversationId:session,accountId:account,projectId:project,writerNodeId:'node1',creationRequestId:creation,creationPayloadHash:'sha256:'+'a'.repeat(64)};
  const requests=openTeamProductRequests(':memory:'),execution=openEmployeeExecution(':memory:');t.after(()=>{requests.close();execution.close()});
- const f={requests,execution,scope,base,member,b:{...base},allowed:true,observed:true,calls:[],inspects:0,output:null};
- const route={available:()=>true,submit:async(b,args)=>{assert.equal(b.creationRequestId,creation);f.calls.push(args);return {state:'sent'};},inspect:async()=>{f.inspects++;return f.output;}};
+ const f={requests,execution,scope,base,member,b:{...base},allowed:true,observed:true,calls:[],inspects:0,output:null,reviewOutput:null,reviewCalls:0,doc:null};
+ const route={available:()=>true,submit:async(b,args)=>{assert.equal(b.creationRequestId,creation);f.calls.push(args);return {state:'sent'};},inspect:async()=>{f.inspects++;return f.output;},reviewObserved:async()=>{f.reviewCalls++;return f.reviewOutput;}};
  f.transport=createOrdinaryOwnerProposalTransport({route,resolveScope:()=>f.b,allowed:async k=>k===p&&f.allowed,observeCreated:async()=>f.observed,execution});
  f.planTransport=createOrdinaryOwnerProposalTransport({route,resolveScope:()=>f.b,allowed:async k=>k===p&&f.allowed,observeCreated:async()=>f.observed,execution,purpose:'plan-review'});
- f.owner=createOwnerLeadProposal({requests,members:{list:()=>[member]},execution,transport:f.transport,stores:{},isReady:()=>true,allowed:async k=>k===p&&f.allowed});
+ f.owner=createOwnerLeadProposal({requests,members:{list:()=>[member]},execution,transport:f.transport,stores:{},isReady:()=>true,allowed:async k=>k===p&&f.allowed,readObservedDocument:async()=>f.doc});
  f.args={id:requests.create(p,'Build offline game').id,expectedRevision:1};
  f.complete=(op,extra={})=>({state:'complete',receipt:{requestId:op,profileId:account,projectId:project,conversationId:session,eligibleForAutomation:true,submitted:true,verifiedCompletion:true,modelMode:'instant',modelVerified:true,userTurnId:'user1',userTurnSource:'document_turn',replyTurnId:'reply1',replyTurnSource:'document_turn',reply:JSON.stringify({operationId:op,kind:'proposal',text:'Scope and tests'}),...extra}});
  return f;
@@ -60,4 +60,31 @@ test('formal plain Markdown protocol keeps human-readable text and exact correla
 test('wrong markdown envelope correlation never becomes a proposal',async t=>{
  const f=fixture(t),p=f.scope.projectKey;const a=await f.owner.send(p,f.args);f.output=f.complete(a.operationId,{reply:'BR-PROPOSAL '+randomUUID()+' proposal\n\n## Wrong'});
  await assert.rejects(f.owner.reconcile(p,{...f.args,operationId:a.operationId}),/format_invalid/);assert.equal(f.requests.get(p,f.args.id).state,'submitted');
+});
+
+test('explicit human-reviewed observed proposal remains separate from native evidence and requires exact committed artifact',async t=>{
+ const f=fixture(t),p=f.scope.projectKey,a=await f.owner.send(p,f.args);
+ const text='## Original proposal\n\n'+('Plan and independently verify. '.repeat(180)).trim();
+ assert.ok(text.length>3800);
+ const reply=JSON.stringify({operationId:a.operationId,kind:'proposal',text}),replyDigest=createHash('sha256').update(reply).digest('hex');
+ const documentPath='docs/leader/observed.md',documentCommit='a'.repeat(40),args={...f.args,operationId:a.operationId,replyDigest,documentPath,documentCommit,confirm:true};
+ f.reviewOutput={...f.complete(a.operationId,{eligibleForAutomation:false,modelVerified:false,userTurnSource:'observed_ui',replyTurnSource:'observed_ui',reply}),state:'observed_reviewed'};
+ f.output={...f.reviewOutput,state:'uncertain'};
+ f.doc={path:documentPath,commit:documentCommit,content:'SHA256 '+replyDigest+'\n'+text,redacted:false};
+ assert.equal((await f.owner.reconcile(p,{...f.args,operationId:a.operationId})).state,'running');
+ await assert.rejects(f.owner.reviewObserved(p,{...args,confirm:false}),/denied/);
+ assert.equal(f.reviewCalls,0);
+ await assert.rejects(f.owner.reviewObserved(p,{...args,replyDigest:'b'.repeat(64)}),/document_unverified/);
+ assert.equal(f.reviewCalls,0);
+ f.reviewOutput.receipt.modelVerified=true;
+ await assert.rejects(f.owner.reviewObserved(p,args),/reply_unverified/);
+ f.reviewOutput.receipt.modelVerified=false;f.doc.content='SHA256 '+replyDigest+'\nwrong';
+ await assert.rejects(f.owner.reviewObserved(p,args),/document_mismatch/);
+ assert.equal(f.requests.get(p,f.args.id).state,'submitted');
+ f.doc.content='SHA256 '+replyDigest+'\n'+text;
+ assert.equal((await f.owner.reviewObserved(p,args)).source,'observed_owner_review');
+ const row=f.requests.get(p,f.args.id);assert.equal(row.state,'proposed');assert.equal(row.task_plan,null);assert.equal(row.proposal,text);assert.equal(row.proposal_source,'observed_owner_review');
+ assert.equal(f.requests.observedProposal(p,f.args.id,2).reply_digest,replyDigest);
+ assert.equal(f.execution.get(p,a.operationId).state,'settled');assert.equal((await f.owner.reviewObserved(p,args)).source,'observed_owner_review');assert.equal(f.calls.length,1);
+ assert.equal(f.requests.decide(p,f.args.id,{expectedRevision:2,approve:true}).proposal_source,'observed_owner_review');
 });

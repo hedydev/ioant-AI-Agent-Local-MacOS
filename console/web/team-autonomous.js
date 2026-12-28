@@ -908,6 +908,14 @@ $('#submitProductRequest').onclick=()=>run(async()=>{
  const saved=await api('submitProductRequest',{body});$('#leaderDraft').value='';await refresh();
  if(saved?.id)$('#status').textContent='';
 });
+let observedProposalContext=null;
+$('#closeObservedProposal').onclick=()=>$('#observedProposalDialog').close();
+$('#confirmObservedProposal').onclick=()=>run(async()=>{
+ const ctx=observedProposalContext,path=$('#observedProposalDocument').value,replyDigest=$('#observedProposalDigest').value.trim();
+ if(!ctx||ctx.project!==boardProject||ctx.project!==picker.value||!path||!(/^[a-f0-9]{64}$/.test(replyDigest)))throw Error('请核对原始回复证据');
+ if(!await confirmTeamAction('仅人工核对这一条原网页回复，保留未核验模型的来源，并登记为待审批方案。不会重发或派工。确认？'))return;
+ await api('reviewOwnerLeadProposal',{id:ctx.id,expectedRevision:ctx.revision,operationId:ctx.operationId,replyDigest,documentPath:path,documentCommit:ctx.commit,confirm:true});$('#observedProposalDialog').close();await refresh();
+});
 function appendOwnerProposalAction(root,b,r,cssClass){
  if(!b.ownerLeadProposalEnabled)return;
  const pending=b.ownerLeadPending?.find(x=>x.id===r.id&&x.revision===r.revision);
@@ -920,6 +928,14 @@ function appendOwnerProposalAction(root,b,r,cssClass){
   if(!scopedProject||boardProject!==scopedProject||$('#project').value!==scopedProject)throw Error('项目已切换，请重新选择需求');
   await api(check?'reconcileOwnerLeadProposal':'sendOwnerLeadProposal',{id:r.id,expectedRevision:r.revision,...(check?{operationId:pending.operationId}:{})});await refresh();
  });root.append(button);
+ if(check){const manual=node('button','人工核对原网页回复',cssClass);manual.type='button';manual.onclick=()=>run(async()=>{
+  if(boardProject!==scopedProject||picker.value!==scopedProject)throw Error('项目已切换，请重新选择需求');
+  const list=await api('listProjectDocuments'),select=$('#observedProposalDocument');select.replaceChildren();
+  for(const d of list.documents??[]){if(!d.path.startsWith('docs/')||!d.previewable)continue;const option=node('option',d.path);option.value=d.path;select.append(option);}
+  if(!list.commit||!select.options.length)throw Error('请先归档原网页观察稿到 docs 并提交 Git');
+  observedProposalContext={project:scopedProject,id:r.id,revision:r.revision,operationId:pending.operationId,commit:list.commit};
+  $('#observedProposalCommit').textContent='Git '+list.commit;$('#observedProposalDigest').value='';$('#observedProposalDialog').showModal();
+ });root.append(manual);}
 }
 function renderProductRequests(b,root=$('#productRequests')){
  root.replaceChildren();
@@ -932,6 +948,7 @@ function renderProductRequests(b,root=$('#productRequests')){
  const ordered=[...requests.filter(r=>ownerIds.has(r.id)),...requests.filter(r=>!ownerIds.has(r.id))];
  for(const r of ordered){
   const card=node('article',undefined,'team-task-card');card.append(node('small',new Date(r.created_at).toLocaleString()+' · '+labels[r.state]),node('p',r.body));
+  if(r.proposal_source==='observed_owner_review')card.append(node('small','人工核对的原网页回复 · 历史模型未证实 · 不作自动执行凭据','muted'));
   const pending=q?.pending.find(x=>x.id===r.id&&x.revision===r.revision);
   if(pending){const labels={pending:'待投递',reserved:'已预约响应通道',running:'正在处理，等待完成确认',uncertain:'投递结果不确定，禁止自动重发',settled:'响应已结束，尚未提交方案',cancelled:'发送前取消，待恢复'};card.append(node('small',labels[pending.deliveryState]??'未知状态'));if(pending.executionId)card.append(node('small','执行记录：'+pending.executionId));}
   if(b.ownerLeadProposalEnabled){
