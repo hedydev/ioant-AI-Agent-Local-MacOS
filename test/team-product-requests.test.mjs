@@ -20,3 +20,19 @@ test('product decisions require a current proposal and remain project scoped',()
   assert.throws(()=>store.create('alpha',' '),/invalid/);
  }finally{store.close();}
 });
+
+test('explicit requirement intake has an idempotent project-scoped operation ID and never approves on save',()=>{
+ const store=openTeamProductRequests(':memory:');
+ try{
+  const id='0d83a957-1b45-4dd6-b5aa-4c9a8b1a251f';
+  const first=store.create('alpha','Scoped requirement',id);
+  assert.equal(first.id,id);assert.equal(first.state,'submitted');
+  assert.deepEqual(store.create('alpha','Scoped requirement',id),first);
+  assert.equal(store.list('alpha').length,1);assert.throws(()=>store.create('alpha','changed requirement',id),/conflict/);
+  const other=store.create('beta','Separate owner scope',id);assert.equal(other.state,'submitted');assert.equal(store.list('beta').length,1);
+  assert.throws(()=>store.create('alpha','text','bad-id'),/invalid/);
+  const proposed=store.propose('alpha',id,{expectedRevision:1,proposal:'Plan'});
+  assert.equal(store.create('alpha','Scoped requirement',id).revision,proposed.revision);
+  assert.equal(store.create('alpha','Scoped requirement',id).state,'proposed');
+ }finally{store.close();}
+});

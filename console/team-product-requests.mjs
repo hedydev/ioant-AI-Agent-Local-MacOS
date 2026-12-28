@@ -35,7 +35,7 @@ export function openTeamProductRequests(file){
   }catch(e){db.exec('ROLLBACK');throw e;}
  };
  return {
-  create(p,body){if(!valid(p)||!bounded(body))throw Error('invalid_product_request');const id=randomUUID(),now=Date.now();db.prepare("INSERT INTO product_requests(project,id,revision,state,body,proposal,created_at,updated_at) VALUES(?,?,1,'submitted',?,NULL,?,?)").run(p,id,body,now,now);return get(p,id);},
+  create(p,body,requestId=null){if(!valid(p)||!bounded(body)||requestId!==null&&(typeof requestId!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requestId)))throw Error('invalid_product_request');const id=requestId??randomUUID(),now=Date.now();db.exec('BEGIN IMMEDIATE');try{db.prepare("INSERT OR IGNORE INTO product_requests(project,id,revision,state,body,proposal,created_at,updated_at) VALUES(?,?,1,'submitted',?,NULL,?,?)").run(p,id,body,now,now);const row=get(p,id);if(!row||row.body!==body)throw Error('product_request_conflict');db.exec('COMMIT');return row;}catch(e){db.exec('ROLLBACK');throw e;}},
   promoteChat(p,messageId,body){
    if(!valid(p)||!valid(messageId)||!bounded(body))throw Error('invalid_product_request');
    db.exec('BEGIN IMMEDIATE');

@@ -279,7 +279,7 @@
      <div class="task-filters"><input id="taskSearch" type="search" placeholder="搜任务名" aria-label="搜索任务"><select id="taskState" aria-label="任务状态"><option value="">全部状态</option><option value="held">等待开工</option><option value="ready">待处理</option><option value="assigned">已分配</option><option value="running">进行中</option><option value="review">待验收</option><option value="completed">已完成</option><option value="blocked">阻塞</option><option value="cancelled">已取消</option></select></div>
      <p id="taskResultCount" role="status"></p><p id="validationArchiveSummary" class="muted" hidden></p><div id="tasks"></div>
     </div>
-    <div id="taskPlanningPanel" hidden><p id="taskIntakeStatus"></p><details class="lobby-panel" id="openclawExecutionWatch" open><summary>OpenClaw 执行状态</summary><p data-watch-summary role="status"></p><div data-watch-rows></div></details><div id="taskPlanReviews"></div></div>
+    <div id="taskPlanningPanel" hidden><p id="taskIntakeStatus"></p><details class="lobby-panel" id="taskFormalIntake"><summary>登记正式产品需求</summary><p class="muted">保存正式需求，不等于批准、派发或开始执行。调度未开启时仍可登记。</p><label for="taskFormalDraft">需求内容</label><textarea id="taskFormalDraft" maxlength="16000" rows="5" placeholder="描述目标、范围和验收标准"></textarea><button id="taskFormalSave" type="button">保存正式需求</button><p id="taskFormalSaveStatus" role="status"></p></details><div id="taskRegisteredRequests"></div><details class="lobby-panel" id="openclawExecutionWatch" open><summary>OpenClaw 执行状态</summary><p data-watch-summary role="status"></p><div data-watch-rows></div></details><div id="taskPlanReviews"></div></div>
    </section>
    <section hidden data-panel="knowledge">
     <div class="projects-head"><h2 data-module-icon="knowledge" data-icon-tone="accent">项目文档</h2></div>

@@ -588,6 +588,26 @@ function showTaskTab(kind){
 }
 $('#taskExecutionTab').onclick=()=>showTaskTab('execution');
 $('#taskPlanningTab').onclick=()=>showTaskTab('planning');
+// Requirement intake is a local owner registration, independent from the
+// deliberately disabled dispatch policy. Keep the same operation ID on a
+// retry after a lost acknowledgement, and reject edited in-flight drafts.
+const formalIntakePending=new Map(),formalIntakeDrafts=new Map();
+let formalIntakeProject=null;
+$('#taskFormalDraft').oninput=()=>{if(formalIntakeProject)formalIntakeDrafts.set(formalIntakeProject,$('#taskFormalDraft').value);};
+$('#taskFormalSave').onclick=()=>run(async()=>{
+ const project=$('#project').value.trim(),draft=$('#taskFormalDraft'),status=$('#taskFormalSaveStatus'),body=draft.value.trim();
+ if(!project||boardProject!==project||formalIntakeProject!==project||!body)throw Error('请选择项目并填写正式需求');
+ let pending=formalIntakePending.get(project);
+ if(pending&&pending.body!==body){status.textContent='上次保存结果尚未核实，请恢复原需求文本后以同一编号核对。';return;}
+ if(!pending){pending={body,id:crypto.randomUUID()};formalIntakePending.set(project,pending);}
+ try{
+  const saved=await api('submitProductRequest',{body,requestId:pending.id});
+  if(saved?.id!==pending.id)throw Error('保存未确认');
+  formalIntakePending.delete(project);formalIntakeDrafts.delete(project);
+  if($('#project').value.trim()===project){draft.value='';status.textContent='已登记正式需求，尚未批准或派发。';}
+  await refresh();
+ }catch(e){status.textContent='保存结果待核对。保留原需求与编号，可安全再次核对；不会重复登记。';}
+});
 const taskLabels={held:'等待开工',ready:'待处理',assigned:'已分配',running:'进行中',review:'待验收',completed:'已完成',blocked:'阻塞',cancelled:'已取消'};
 $('#taskSearch').oninput=$('#taskState').onchange=()=>{if(board)renderTaskBoard(board);};
 function renderTaskBoard(b){
@@ -602,6 +622,16 @@ function renderTaskBoard(b){
  }});
  const pending=(b.productRequests??[]).filter(r=>['submitted','proposed','revision_requested','clarification_requested'].includes(r.state)).length;
  $('#taskIntakeStatus').textContent=pending?pending+' 条需求仍在 Leader 办公室等待方案或批准。需求确认后，Lead 才能发起分工讨论。':'工作计划与已创建的执行任务分开显示。';
+ const intakeProject=$('#project').value.trim();
+ if(formalIntakeProject!==intakeProject){formalIntakeProject=intakeProject;$('#taskFormalDraft').value=formalIntakeDrafts.get(intakeProject)??'';$('#taskFormalSaveStatus').textContent='';}
+ const savedPending=formalIntakePending.get(intakeProject);
+ if(savedPending&&(b.productRequests??[]).some(r=>r.id===savedPending.id&&r.body===savedPending.body)){
+  formalIntakePending.delete(intakeProject);formalIntakeDrafts.delete(intakeProject);$('#taskFormalDraft').value='';$('#taskFormalSaveStatus').textContent='原需求已登记，尚未批准或派发。';
+ }
+ const registered=$('#taskRegisteredRequests');registered.replaceChildren(node('h3','已登记需求'));
+ for(const r of b.productRequests??[]){const card=node('article',undefined,'team-task-card');card.append(node('strong',displayRequestTitle(r.body)),node('small',r.state==='submitted'?'已保存 · 未确认派发':r.state),node('p',r.body));registered.append(card);}
+ if(!(b.productRequests??[]).length)registered.append(node('p','暂无已登记正式需求。'));
+
 
  const metrics=$('#taskMetrics'),root=$('#tasks');metrics.replaceChildren();root.replaceChildren();
  const query=$('#taskSearch').value.trim().toLowerCase(),state=$('#taskState').value;
