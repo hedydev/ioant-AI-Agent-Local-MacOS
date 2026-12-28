@@ -103,6 +103,7 @@ import {mkdirSync,existsSync} from 'node:fs';
 import {join,isAbsolute} from 'node:path';
 import {openTeamMembers} from './team-members.mjs';
 import {openProjectWorkState,newProjectWorkActions} from './team-project-work-state.mjs';
+import {openRoleMerge,createTeamRoleMerge} from './team-role-merge.mjs';
 import {openTeamTaskPlan} from './team-task-plan.mjs';
 import {openTeamDispatchStore} from './team-dispatch-store.mjs';
 import {openTeamEvents} from './team-events.mjs';
@@ -862,6 +863,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    add('enrollment',chatCreations.list(p).filter(r=>['reserved','submitting','uncertain','acknowledged'].includes(r.state)).length);
    add('succession',succession.list(p).filter(r=>!['received','cancelled','failed'].includes(r.state)).length);
    add('delivery',delivery?.active().filter(r=>r.projectKey===p).length??0);
+   add('roleMerge',roleMergeStore.active(p)?1:0);
    add('scheduler',runtime.status(p).inFlight?1:0);
    add('projectSetup',Number(localProjectSetupPending.has(p))+Number(chatProjectProvisionPending.has(p)));
    if(secretary?.isEnabled(p))add('assistant',secretary.activeCount(p));
@@ -877,8 +879,29 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   let workStateSweeping=false;
   const workStateTimer=setInterval(async()=>{if(closed||workStateSweeping)return;workStateSweeping=true;
    try{for(const p of workState.draining())await settleWorkState(p);}catch(e){adapters.onError?.(e);}finally{workStateSweeping=false;}},Math.min(5000,intervalMs));workStateTimer.unref?.();
+  const roleMergeStore=open(openRoleMerge,'role-merge');
+  const roleMerge=ownerWorkChat?createTeamRoleMerge({store:roleMergeStore,members,tasks,documents:projectDocuments,chat:ownerWorkChat,policy:adapters.policy,allowNew:workState.allowsNew,
+   ready:async(p,m)=>onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0)&&await ownerWorkChat.availability(p,m.id,m.generation)===true,
+   localBlockers:(p,o)=>{const rows=[];for(const source of o.sources){
+    const m=members.get(p,source.id);
+    if(!['idle','unbound'].includes(m.state)||m.task_id||m.dispatch_id||execution.active(p,m.id)||dispatches.unsettled(p).some(d=>d.member_id===m.id))rows.push({memberId:m.id,reason:'active_task_or_response'});
+    if(tasks.list(p).some(t=>!['completed','cancelled'].includes(t.state)&&(t.memberId===m.id||t.hierarchicalPlan?.memberId===m.id))||planReview.list(p).some(plan=>(plan.nodes??[]).some(n=>n.memberId===m.id)))rows.push({memberId:m.id,reason:'plan_reassignment_required'});
+    if(mailbox.inbox(p,m.id,{limit:1}).length||waits.list(p).some(w=>w.waiter===m.id&&w.generation===m.generation&&w.state==='waiting'))rows.push({memberId:m.id,reason:'pending_messages'});
+    if(workspaces.list(p).some(w=>w.member_id===m.id&&w.generation===m.generation&&!['released','cancelled'].includes(w.state))||logical.hasLiveEmployeeEnvironment(p,m.id,m.generation)||grants.list(p).some(g=>g.kind==='session'&&g.subject===m.id+':'+m.generation&&g.capabilities?.length))rows.push({memberId:m.id,reason:'workspace_or_capability'});
+    if(m.session_key&&nodeLeases?.activeForConversation(m.session_key))rows.push({memberId:m.id,reason:'provider_receipt_pending'});
+   }return rows;},
+   verifyRevoked:typeof adapters.verifyEmployeeAccessRevoked==='function'?async(p,m,signoffId)=>m.session_key===null||await adapters.verifyEmployeeAccessRevoked({projectKey:p,memberId:m.id,generation:m.generation,sessionKey:m.session_key,signoffId},stores)===true:undefined,
+   retireBatch:(p,args)=>members.retireMergeBatch(p,args),readRetirementReceipt:(p,id)=>members.mergeReceipt(p,id)
+  }):null;
+  const requireRoleMerge=()=>{ensure();if(!roleMerge)throw Error('role_merge_unavailable');return roleMerge;};
   const service={
    stores,authorizeCapability,
+   async roleMergePreview(p,args){return requireRoleMerge().preview(p,args);},
+   async roleMergeStatus(p){return requireRoleMerge().status(p);},
+   async prepareRoleMerge(p,args){return requireRoleMerge().prepare(p,args);},
+   async sendRoleMerge(p,args){return requireRoleMerge().send(p,args);},
+   async finishRoleMerge(p,args){return requireRoleMerge().finalize(p,args);},
+   async cancelRoleMerge(p,args){return requireRoleMerge().cancel(p,args);},
    assertProjectActionAllowed(p,action){ensure();if(newProjectWorkActions.has(action)&&!workState.allowsNew(p))throw Error('project_work_not_open');},
    async getProjectWorkState(p){ensure();if((await adapters.policy(p))?.authorized!==true)throw Error('project_not_authorized');ensure();return readWorkState(p);},
    async setProjectWorkState(p,input){ensure();if((await adapters.policy(p))?.authorized!==true)throw Error('project_not_authorized');ensure();
@@ -1689,7 +1712,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     const creationRows=chatCreations.list(projectKey);
     const creationByMember=new Map(creationRows.map(r=>[r.member_id+':'+r.generation,r]));
     const boundModels=Object.fromEntries(currentMembers.filter(m=>m.session_key&&m.state!=='retired').map(m=>[m.id,boundEmployeeModelEvidence(projectKey,m,creationByMember.get(m.id+':'+m.generation))]));
-    return {projectWorkState:await readWorkState(projectKey),boundModels,leadSuccessionAvailable:projectTypes.typeOf(projectKey)==='development'&&successionEnabled(policy),
+    return {roleMergeAvailable:!!roleMerge&&policy.allowRoleMerge===true,projectWorkState:await readWorkState(projectKey),boundModels,leadSuccessionAvailable:projectTypes.typeOf(projectKey)==='development'&&successionEnabled(policy),
      successions:succession.list(projectKey),signedChatSwitches:currentMembers.flatMap(m=>{
       const row=m.state==='replacement_pending'?members.signedStage(projectKey,m.id,m.generation-1):
        m.state==='idle'?members.signedStage(projectKey,m.id,m.generation-2):null;

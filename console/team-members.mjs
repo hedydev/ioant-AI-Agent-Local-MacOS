@@ -12,6 +12,7 @@ export function openTeamMembers(file,{hasRole=(_p,r)=>['lead','developer','revie
  db.exec('CREATE TABLE IF NOT EXISTS team_idle_replacements(project_key TEXT NOT NULL,member_id TEXT NOT NULL,generation INTEGER NOT NULL,PRIMARY KEY(project_key,member_id,generation))');
  db.exec('CREATE TABLE IF NOT EXISTS team_signed_chat_replacements(project_key TEXT NOT NULL,member_id TEXT NOT NULL,source_generation INTEGER NOT NULL,signoff_id TEXT NOT NULL UNIQUE,source_chat TEXT NOT NULL,target_chat TEXT NOT NULL UNIQUE,package_digest TEXT NOT NULL,lease_id TEXT NOT NULL,staged_at INTEGER NOT NULL,PRIMARY KEY(project_key,member_id,source_generation))');
  db.exec('CREATE TABLE IF NOT EXISTS team_employee_enrollment_nodes(project_key TEXT NOT NULL,member_id TEXT NOT NULL,generation INTEGER NOT NULL,node_id TEXT NOT NULL,account_id TEXT NOT NULL,profile_id TEXT NOT NULL,provider_project_id TEXT NOT NULL,PRIMARY KEY(project_key,member_id,generation))');
+ db.exec('CREATE TABLE IF NOT EXISTS team_role_merge_retirements(project_key TEXT NOT NULL,operation_id TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(project_key,operation_id))');
  const enrollmentNode=(p,id,g)=>db.prepare('SELECT node_id AS nodeId,account_id AS accountId,profile_id AS profileId,provider_project_id AS projectId FROM team_employee_enrollment_nodes WHERE project_key=? AND member_id=? AND generation=?').get(p,id,g)??null;
  const signedStage=(p,id,g)=>db.prepare('SELECT * FROM team_signed_chat_replacements WHERE project_key=? AND member_id=? AND source_generation=?').get(p,id,g)??null;
  const hasIdleReplacement=(p,id,g)=>!!db.prepare('SELECT 1 FROM team_idle_replacements WHERE project_key=? AND member_id=? AND generation=?').get(p,id,g);
@@ -97,6 +98,18 @@ export function openTeamMembers(file,{hasRole=(_p,r)=>['lead','developer','revie
     if(row.session_key!==null&&oldAccessRevoked!==true)throw Error('retirement_access_revocation_required');
     db.prepare("UPDATE team_members SET session_key=NULL,generation=generation+1,state='retired',updated_at=? WHERE project_key=? AND id=?").run(Date.now(),project,id);
     return get(project,id);
+   });
+  },
+  mergeReceipt(p,id){return db.prepare('SELECT digest FROM team_role_merge_retirements WHERE project_key=? AND operation_id=?').get(p,id)?.digest??null;},
+  retireMergeBatch(p,{operationId,packageDigest,keep,sources}){
+   if(!valid(operationId)||!(/^[a-f0-9]{64}$/.test(packageDigest??''))||!valid(keep?.id)||!Number.isSafeInteger(keep.generation)||!Array.isArray(sources)||!sources.length||sources.length>10||new Set(sources.map(s=>s.id)).size!==sources.length)throw Error('invalid_role_merge_retirement');
+   return tx(()=>{
+    const previous=db.prepare('SELECT digest FROM team_role_merge_retirements WHERE project_key=? AND operation_id=?').get(p,operationId);
+    if(previous){if(previous.digest!==packageDigest)throw Error('role_merge_retirement_conflict');return true;}
+    const retained=get(p,keep.id);if(retained.generation!==keep.generation||retained.role!==keep.role||!retained.session_key||retained.state==='retired')throw Error('role_merge_scope_changed');
+    for(const s of sources){const row=get(p,s.id);if(s.id===keep.id||row.role!==retained.role||row.generation!==s.generation||s.oldAccessRevoked!==true||!['idle','unbound'].includes(row.state)||row.task_id!==null||row.dispatch_id!==null)throw Error('role_merge_retirement_blocked');}
+    for(const s of sources)db.prepare("UPDATE team_members SET session_key=NULL,generation=generation+1,state='retired',updated_at=? WHERE project_key=? AND id=?").run(Date.now(),p,s.id);
+    db.prepare('INSERT INTO team_role_merge_retirements VALUES (?,?,?)').run(p,operationId,packageDigest);return true;
    });
   },
   hasIdleReplacement,

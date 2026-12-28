@@ -82,7 +82,7 @@ async function refresh(){
  $('#skillRegisterEditor').hidden=b.operatorControls?.registerSkill!==true||document.body.classList.contains('lab-preview');
  $('#advancedRoleDefaults').hidden=view()!=='permissions'||b.operatorControls?.saveRoleProfile!==true;
  fillRoles('#bindMemberId',(b.members??[]).filter(m=>['unbound','idle'].includes(m.state)&&!m.task_id).map(m=>({role:m.id,label:m.name+' / g'+m.generation})));
- renderMembers(b);renderHire(b);
+ renderMembers(b);renderHire(b);$('#openRoleMerge').hidden=b.roleMergeAvailable!==true;
  if(view()==='people'){void updateEmployeeBindingHealth(b);void refreshProjectSecretary();}
  renderOpenEnrollmentIssues({container:$('#enrollmentIssues'),members:b.members??[],node});
  const memberName=id=>b.members?.find(m=>m.id===id)?.name??id;
@@ -110,7 +110,7 @@ function renderProjectWorkState(b){
  const el=$('#projectWorkState'),state=b?.projectWorkState,can=b?.operatorControls?.setProjectWorkState===true;
  el.hidden=!state||!can||$('#projectScopeBar').hidden;
  if(!state)return;
- const names={open:'开工中',draining:'收尾中',stopped:'已停工'},kind={employee:'员工任务',dispatch:'任务派发',provider:'通信回执',enrollment:'入职',succession:'交接',delivery:'交付',scheduler:'调度',projectSetup:'项目初始化',assistant:'助理任务'};
+ const names={open:'开工中',draining:'收尾中',stopped:'已停工'},kind={employee:'员工任务',dispatch:'任务派发',provider:'通信回执',enrollment:'入职',succession:'交接',delivery:'交付',scheduler:'调度',projectSetup:'项目初始化',assistant:'助理任务',roleMerge:'岗位合并'};
  const reasons=(state.blockers??[]).map(r=>(kind[r.kind]??r.kind)+' '+r.count).join('、');
  el.dataset.state=state.state;el.textContent=names[state.state]??'状态未知';
  el.title=state.state==='draining'?'等待现有工作和回执：'+(reasons||'正在核对'):state.state==='stopped'?'点击恢复开工，保留原人员、任务和权限。':'点击安排停工；先完成在途工作。';
@@ -129,6 +129,53 @@ $('#projectWorkState').onclick=()=>run(async()=>{
  if(boardProject!==p||$('#project').value!==p)throw Error('项目已改变，请刷新');
  await api('setProjectWorkState',{expectedRevision:state.revision,desired});await refresh();
 });
+const roleMergeDialog=$('#roleMergeDialog'),roleMergeContent=$('#roleMergeContent');
+$('#closeRoleMerge').onclick=()=>roleMergeDialog.close();
+function mergeLabel(value){return {not_started:'未发送',queued:'等待发送',sending:'发送中',uncertain:'待核对原回执',complete:'已回复',not_sent:'已确认未发送'}[value]??value;}
+function mergeButton(root,label,fn,disabled=false){const button=node('button',label);button.type='button';button.disabled=disabled;button.onclick=()=>run(fn);root.append(button);return button;}
+async function renderRoleMerge(){
+ const p=boardProject;if(!p||board?.roleMergeAvailable!==true)throw Error('岗位合并不可用');
+ const item=await api('roleMergeStatus');if(boardProject!==p||picker.value!==p)throw Error('项目已改变，请刷新');
+ roleMergeContent.replaceChildren();
+ if(item?.state==='prepared'){
+  roleMergeContent.append(node('h3',item.sources.map(s=>s.name).join('、')+' → '+item.keep.name),node('p','交接编号 '+item.id),node('p','文档：'+item.documents.join('、')),node('p','待交接任务：'+item.tasks.length+' 项'));
+  const states=item.receipts??{};
+  for(const [k,title] of [['keep','保留员工签收'],['lead','Leader 已重新分工确认']]){
+   const r=states[k]??{},row=node('div');row.className='role-merge-row';row.append(node('span',title+' · '+(r.verified?'已核实':mergeLabel(r.state??'not_started'))));
+   mergeButton(row,'发送签收请求',async()=>{if(!await confirmTeamAction('发送该项目的交接文档与签收请求？'))return;await api('sendRoleMerge',{id:item.id,packageDigest:item.packageDigest,recipient:k,confirm:true});await renderRoleMerge();},
+    r.state!=='not_started'||k==='lead'&&!states.keep?.verified);
+   roleMergeContent.append(row);
+  }
+  const reasons={active_task_or_response:'仍有工作或回执',plan_reassignment_required:'待 Leader 重新分工',pending_messages:'消息待处理',workspace_or_capability:'工作区或权限未释放',provider_receipt_pending:'Provider 回执待核实'};
+  for(const b of item.blockers??[])roleMergeContent.append(node('p',(item.sources.find(m=>m.id===b.memberId)?.name??b.memberId)+' · '+(reasons[b.reason]??b.reason)));
+  if(!item.retirementVerificationAvailable)roleMergeContent.append(node('p','当前项目尚未配置可验证的旧会话权限释放。交接可准备和签收，但无法退出旧员工。'));
+  const actions=node('div');actions.className='actions';
+  mergeButton(actions,'刷新签收',renderRoleMerge);
+  mergeButton(actions,'完成合并并退出原员工',async()=>{if(!await confirmTeamAction('仅在所有签收、权限及工作均核实后退出所选员工；不删除 Chat 和历史。确认？'))return;await api('finishRoleMerge',{id:item.id,packageDigest:item.packageDigest,confirm:true});await refresh();await renderRoleMerge();},!item.readyToCheckRetirement);
+  mergeButton(actions,'取消合并',async()=>{if(!await confirmTeamAction('取消该交接流程？保留已有聊天和记录。'))return;await api('cancelRoleMerge',{id:item.id,packageDigest:item.packageDigest,confirm:true});await renderRoleMerge();});
+  roleMergeContent.append(actions);return;
+ }
+ if(item?.state==='completed')roleMergeContent.append(node('p','上次岗位合并已完成，历史保留。'));
+ const roster=board.members.filter(m=>m.role!=='lead'&&m.state!=='retired');
+ const choice=document.createElement('select');choice.setAttribute('aria-label','保留员工');
+ for(const m of roster){if(!['idle','working','waiting'].includes(m.state)||!roster.some(x=>x.id!==m.id&&x.role===m.role))continue;const o=node('option',m.name+' · '+m.role);o.value=m.id;choice.append(o);}
+ if(!choice.options.length){roleMergeContent.append(node('p','暂无可合并的重复岗位。'));return;}
+ const sourceBox=node('div'),previewBox=node('div');function sources(){sourceBox.replaceChildren();previewBox.replaceChildren();const keep=roster.find(m=>m.id===choice.value);for(const m of roster.filter(m=>m.role===keep?.role&&m.id!==keep.id)){const l=node('label');l.className='role-merge-row';const c=document.createElement('input');c.type='checkbox';c.value=m.id;l.append(c,node('span',m.name));sourceBox.append(l);}}
+ choice.onchange=sources;sources();roleMergeContent.append(node('p','保留员工'),choice,node('p','合并退出员工（完成交接后）'),sourceBox);
+ mergeButton(roleMergeContent,'预览交接范围',async()=>{
+  const sourceIds=[...sourceBox.querySelectorAll('input:checked')].map(e=>e.value),keepId=choice.value;
+  if(!sourceIds.length)throw Error('请选择至少一位需要交接的员工');
+  const plan=await api('roleMergePreview',{keepId,sourceIds});previewBox.replaceChildren();
+  previewBox.append(node('p','关联未完成任务 '+plan.tasks.length+' 项 · Git '+plan.commit.slice(0,8)));
+  for(const t of plan.tasks)previewBox.append(node('p',t.title+' · '+t.state));
+  const summary=document.createElement('textarea');summary.maxLength=600;summary.placeholder='简短交接摘要；详细内容放 docs';summary.setAttribute('aria-label','交接摘要');
+  const docs=document.createElement('select');docs.multiple=true;docs.size=4;docs.setAttribute('aria-label','选择已提交的交接文档（最多四份）');
+  for(const file of plan.documents){const o=node('option',file);o.value=file;docs.append(o);}
+  previewBox.append(node('p','选择 docs 交接文档（最多四份）'),docs,summary);
+  mergeButton(previewBox,'准备交接',async()=>{if(!summary.value.trim()||!docs.selectedOptions.length)throw Error('请选择交接文档并填写摘要');if(!await confirmTeamAction('只准备交接，不退出员工。继续？'))return;await api('prepareRoleMerge',{keepId,sourceIds,previewDigest:plan.previewDigest,summary:summary.value,documents:[...docs.selectedOptions].map(x=>x.value),confirm:true});await renderRoleMerge();});
+ });roleMergeContent.append(previewBox);
+}
+$('#openRoleMerge').onclick=()=>run(async()=>{await renderRoleMerge();roleMergeDialog.showModal();});
 $('#refresh').onclick=()=>run(async()=>{await refreshTalent();await refresh();});
 const settingsContext=()=>({view:view(),project:boardProject===$('#project').value?boardProject:null,board});
 const executionSettings=createExecutionSettings({$,node,api,run,refresh,context:settingsContext});
