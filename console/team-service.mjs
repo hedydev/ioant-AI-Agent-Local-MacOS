@@ -1016,11 +1016,13 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
      const m=members.get(projectKey,row.memberId);
      if(ordinaryCreationRow({projectKey,memberId:row.memberId,generation:row.generation})){
       const scope=chatRegistryScope(projectKey,row.memberId,row.generation),pin=scope&&createdPin(scope);
-      const verified=pin&&await ordinaryConfig?.inspectCreatedMembership?.(pin)===true;
+      const observation=pin&&ordinaryConfig?.inspectCreatedBinding?await ordinaryConfig.inspectCreatedBinding(pin):{verified:!!pin&&await ordinaryConfig?.inspectCreatedMembership?.(pin)===true,observedTitle:null};
+      const verified=observation?.verified===true;
       ensure();const fresh=chatRegistryScope(projectKey,row.memberId,row.generation),again=fresh&&createdPin(fresh);
       if(!fresh||fresh.conversationId!==m.session_key||fresh.generation!==row.generation)return null;
       const exact=pin&&again&&Object.keys(pin).every(k=>pin[k]===again[k]);
-      return {...row,state:verified&&exact?'verified':'unverified',sessionTitle:{state:'unverified',desired:chatRegistry.get(projectKey,m.session_key)?.desired_title??null,observed:null}};
+      const desired=chatRegistry.get(projectKey,m.session_key)?.desired_title??null,observed=verified&&exact?observation.observedTitle??null:null;
+      return {...row,state:verified&&exact?'verified':'unverified',sessionTitle:{state:desired&&observed?(desired===observed?'confirmed':'differs'):'unverified',desired,observed}};
      }
      const pin=members.enrollmentNode(projectKey,row.memberId,row.generation);
      if(!pin)return row;
