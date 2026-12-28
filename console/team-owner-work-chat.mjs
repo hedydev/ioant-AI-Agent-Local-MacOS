@@ -83,7 +83,7 @@ export function createOwnerWorkChat({client,scopes,store,members,chatRegistry,ex
  const laneKey=id=>'owner-chat:'+id;
  const ordinaryComplete=(s,r,l,outcome)=>{
   const receipt=outcome?.receipt,live=execution.get(s.projectKey,l.id);
-  if(outcome?.state==='complete'&&receipt?.eligibleForAutomation===true&&receipt.modelVerified===true&&receipt.requestId===r.request&&receipt.projectId===s.projectId&&receipt.conversationId===s.conversationId&&receipt.profileId===s.accountId&&typeof receipt.reply==='string'&&receipt.reply.trim()&&receipt.reply.length<=16000&&!receipt.reply.includes('\0')){
+  if(outcome?.state==='complete'&&receipt?.eligibleForAutomation===true&&receipt.modelVerified===true&&receipt.requestId===r.request&&receipt.projectId===s.projectId&&receipt.conversationId===s.conversationId&&receipt.profileId===s.accountId&&typeof receipt.reply==='string'&&receipt.reply.trim()&&Buffer.byteLength(receipt.reply,'utf8')<=120000&&!receipt.reply.includes('\0')){
    if(['running','uncertain'].includes(live?.state))execution.transition(s.projectKey,l.id,{generation:s.generation,expectedState:live.state,state:'settled',verified:true});else if(live?.state!=='settled')return rowView(r);
    return rowView(store.set(s.projectKey,r.id,r.state,'complete',receipt.reply,null,timestamp(receipt.updatedAt),{adapter:'chatdock'}));
   }

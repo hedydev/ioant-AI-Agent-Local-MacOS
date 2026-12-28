@@ -35,12 +35,12 @@ function fixture(t,{delay=false,busy=false,attachmentScope=false,attachmentCapab
  };
  const chatRegistry={get:(p,id)=>p===projectKey&&id===conversationId?{member_id:member.id,generation:1,state:'pending_verification'}:null,
   verification:()=>({account_id:accountId,generation:1}),listProjects:()=>[{project_key:projectKey,provider_project_id:projectId}]};
- let ordinaryState='sent',ordinaryCalls=0,ordinaryReads=0,ordinarySelected=ordinary;
- const ordinaryResult=(s,requestId)=>({state:ordinaryState,receipt:{requestId,profileId:s.accountId,conversationId:s.conversationId,projectId:s.projectId,eligibleForAutomation:ordinaryState==='complete',modelVerified:true,reply:'ordinary exact reply',updatedAt:2000,submitted:ordinaryState!=='not_submitted'}});
+ let ordinaryState='sent',ordinaryCalls=0,ordinaryReads=0,ordinarySelected=ordinary,ordinaryReply='ordinary exact reply';
+ const ordinaryResult=(s,requestId)=>({state:ordinaryState,receipt:{requestId,profileId:s.accountId,conversationId:s.conversationId,projectId:s.projectId,eligibleForAutomation:ordinaryState==='complete',modelVerified:true,reply:ordinaryReply,updatedAt:2000,submitted:ordinaryState!=='not_submitted'}});
  const ordinaryNodeRoute={available:()=>true,submit:async(s,{requestId})=>{ordinaryCalls++;return ordinaryResult(s,requestId);},inspect:async(s,requestId)=>{ordinaryReads++;return ordinaryResult(s,requestId);}};
  const api=createOwnerWorkChat({ordinaryNodeRoute,selectOrdinaryForScope:()=>ordinarySelected,client,scopes:[scope],store,chatRegistry,members:{get:()=>member},execution,allowAttachments:async()=>attachmentScope&&allowed,allowed:async p=>p===projectKey&&allowed});
  const input={memberId:member.id,expectedGeneration:1,messageId:randomUUID(),body:'你负责哪个模块？'};
- return {api,input,member,projectKey,requests,execution,store,scope,conversationId,ordinaryState:v=>{ordinaryState=v;},ordinarySelected:v=>{ordinarySelected=v;},ordinaryCalls:()=>ordinaryCalls,ordinaryReads:()=>ordinaryReads,lost:v=>{lost=v;},mismatch:v=>{mismatch=v;},allowed:v=>{allowed=v;},attachmentProof:v=>{attachmentProof=v;}};
+ return {api,input,member,projectKey,requests,execution,store,scope,conversationId,ordinaryState:v=>{ordinaryState=v;},ordinaryReply:v=>{ordinaryReply=v;},ordinarySelected:v=>{ordinarySelected=v;},ordinaryCalls:()=>ordinaryCalls,ordinaryReads:()=>ordinaryReads,lost:v=>{lost=v;},mismatch:v=>{mismatch=v;},allowed:v=>{allowed=v;},attachmentProof:v=>{attachmentProof=v;}};
 }
 test('formal employee DM verifies real registry shape, sends once, and records provider times',async t=>{
  const f=fixture(t);
@@ -171,3 +171,14 @@ test('exact registered closed chat uses guarded target navigation, not guessed i
 
 test('ordinary Profile owner DM keeps route immutable and never falls back to CDP on readback',async t=>{const f=fixture(t,{ordinary:true});assert.equal((await f.api.send(f.projectKey,f.input)).state,'sending');assert.equal(f.ordinaryCalls(),1);assert.equal(f.requests.length,0);assert.equal(f.store.get(f.projectKey,f.input.messageId).ordinary_route,1);f.ordinarySelected(false);f.ordinaryState('complete');const r=await f.api.reconcile(f.projectKey,f.input);assert.equal(r.state,'complete');assert.equal(r.reply,'ordinary exact reply');assert.equal(f.ordinaryReads(),1);assert.equal(f.requests.length,0);assert.equal((await f.api.send(f.projectKey,f.input)).state,'complete');assert.equal(f.ordinaryCalls(),1);});
 test('ordinary verified no submission does not leave employee busy',async t=>{const f=fixture(t,{ordinary:true});f.ordinaryState('not_submitted');assert.equal((await f.api.send(f.projectKey,f.input)).state,'not_sent');assert.equal(f.execution.active(f.projectKey,f.member.id),null);assert.equal(f.requests.length,0);});
+
+test('ordinary owner chat stores the complete long verified response, with no retransmission',async t=>{
+ const f=fixture(t,{ordinary:true});assert.equal((await f.api.send(f.projectKey,f.input)).state,'sending');
+ const reply='方案'.repeat(12096);f.ordinaryReply(reply);f.ordinaryState('complete');
+ const r=await f.api.reconcile(f.projectKey,f.input);assert.equal(r.state,'complete');assert.equal(r.reply,reply);assert.equal(f.ordinaryCalls(),1);
+});
+test('ordinary owner chat does not settle a response exceeding the bounded byte limit',async t=>{
+ const f=fixture(t,{ordinary:true});await f.api.send(f.projectKey,f.input);
+ f.ordinaryReply('超'.repeat(40001));f.ordinaryState('complete');
+ assert.equal((await f.api.reconcile(f.projectKey,f.input)).state,'uncertain');assert.equal(f.ordinaryCalls(),1);
+});
