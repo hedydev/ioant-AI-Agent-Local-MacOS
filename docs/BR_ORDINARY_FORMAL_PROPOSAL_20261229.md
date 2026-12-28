@@ -16,3 +16,14 @@ The Tasks → Requirements and Plans cards now expose the same permitted send/re
 The optional `OPENCLAW_TEAM_ORDINARY_PLAN_REVIEW_PROJECTS` is a subset of the proposal opt-in and must pass the same existing managed owner-chat authorization. It enables only reviewed-plan textual exchanges: Leader draft/revision, assigned member invitation, and exact digest-bound Lead finalization. Proposal and plan-review lane families are separated, and attempts to send via an unrelated ordinary-chat lane are denied. All use the same actual native verified receipt rules. Team roster excludes members with unrelated unresolved response lanes, and plan review still requires existing approval, authorized owner initiation, exact plan version, assigned employees' feedback, and current digest. The regular Alpha scheduler remains paused; the finalization itself creates neither task nor execution workspace.
 
 Verification: 39 focused tests passed; full team suite 643 passed / one skipped (644 total); an additional real TeamService integration fixture created and onboarded three simulated ordinary-Profile members, denied both unconfigured routes, then exercised proposal → explicit owner approval → draft → assigned feedback → exact finalization. The unrelated in-flight employee was excluded; four scoped text exchanges occurred, no legacy provider calls, tasks or dispatches. This is a simulated isolated integration, not approval or execution of any CV work. Configuration stays disabled in the formal environment.
+
+## Explicit retry after proven pre-submit failure
+A native ordinary Provider result such as PRE_SUBMIT_PERMIT_EXPIRED can
+positively establish not_submitted. Reconciliation verifies the exact
+request scope, native receipt negative submission, no user/reply turn, no
+completion, and durable provider lease/fingerprint through existing route
+inspection; then the original distinct instruction lane is retired as
+not_submitted. A separate explicit BR owner click can issue a new,
+correlated operation for the same demand revision, at most three attempts.
+No resend of an uncertain or already-submitted message, no automatic
+retry, no change to demand body/revision, execution grant, or task release.

@@ -36,6 +36,15 @@ export function openEmployeeExecution(file){
     const row=get(projectKey,id);db.exec('COMMIT');return row;
    }catch(e){db.exec('ROLLBACK');throw e;}
   },
+  // Only a scoped formal proposal's positively unsubmitted original receipt
+  // may release its response lane. No generic uncertain-state override.
+  recordOwnerProposalNotSubmitted(p,id,{memberId,generation,workKey,verified=false}={}){
+   if(verified!==true||!/^owner-proposal:[a-f0-9-]{36}:[1-9][0-9]*(?::retry:[a-f0-9-]{36})?$/.test(workKey??''))throw Error('proposal_retry_proof_required');
+   const prior=get(p,id);
+   if(!prior||prior.member!==memberId||prior.generation!==generation||prior.kind!=='instruction'||prior.work_key!==workKey||!['running','uncertain'].includes(prior.state))throw Error('proposal_retry_stale');
+   if(db.prepare("UPDATE employee_execution SET state='not_submitted',updated_at=? WHERE project=? AND id=? AND generation=? AND state=?").run(Date.now(),p,id,generation,prior.state).changes!==1)throw Error('proposal_retry_stale');
+   return get(p,id);
+  },
   transition(p,id,{generation,expectedState,state,verified=false}={}){
    const allowed={reserved:['running','cancelled'],running:['settled','uncertain'],uncertain:['settled']};
    if(!allowed[expectedState]?.includes(state)||(state!=='uncertain'&&verified!==true))throw Error('employee_execution_transition_denied');

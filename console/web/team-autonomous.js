@@ -842,9 +842,9 @@ function appendOwnerProposalAction(root,b,r,cssClass){
  const pending=b.ownerLeadPending?.find(x=>x.id===r.id&&x.revision===r.revision);
  if(!pending)return;
  if(pending.state==='blocked'){root.append(node('small','Lead 尚有未结案的原始响应，先核对原回执，不能重复发送。','muted'));return;}
- const send=['ready','reserved'].includes(pending.state),check=!!pending.operationId&&['running','uncertain'].includes(pending.state);
- if(!send&&!check){root.append(node('small','响应状态待核对，不会再次发送。','muted'));return;}
- const scopedProject=boardProject,button=node('button',check?'核对 Lead 回执':'送给 Lead',cssClass);
+ const send=['ready','reserved','not_submitted'].includes(pending.state),check=!!pending.operationId&&['running','uncertain'].includes(pending.state);
+ if(!send&&!check){root.append(node('small',pending.state==='retry_limit'?'已达到明确未提交重试次数，请检查浏览器后重新评估需求。':'响应状态待核对，不会再次发送。','muted'));return;}
+ const scopedProject=boardProject,button=node('button',check?'核对 Lead 回执':pending.state==='not_submitted'?'已确认未发送 · 重试 Lead':'送给 Lead',cssClass);
  button.type='button';button.onclick=()=>run(async()=>{
   if(!scopedProject||boardProject!==scopedProject||$('#project').value!==scopedProject)throw Error('项目已切换，请重新选择需求');
   await api(check?'reconcileOwnerLeadProposal':'sendOwnerLeadProposal',{id:r.id,expectedRevision:r.revision,...(check?{operationId:pending.operationId}:{})});await refresh();

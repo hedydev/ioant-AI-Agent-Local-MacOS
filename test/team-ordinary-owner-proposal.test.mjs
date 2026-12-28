@@ -24,3 +24,28 @@ test('unrelated historical active lane leaves formal request visibly blocked and
 test('arbitrary lane, stale scope and revoked authorization cannot use the proposal route',async t=>{const f=fixture(t);await assert.rejects(f.transport.send({...f.scope,operationId:randomUUID(),text:'wrong'}),/send_denied/);const a=await f.owner.send(f.scope.projectKey,f.args);f.output=f.complete(a.operationId);f.b.conversationId=randomUUID();assert.equal(await f.transport.inspect({...f.scope,operationId:a.operationId}),null);f.b={...f.base};f.allowed=false;assert.equal(await f.transport.inspect({...f.scope,operationId:a.operationId}),null);assert.equal(f.calls.length,1);});
 
 test('proposal and review purposes cannot cross lanes; three exact native review operations allowed as text only',async t=>{const f=fixture(t),p=f.scope.projectKey,id=f.args.id;assert.equal(f.requests.get(p,id).state,'submitted');for(const k of ['lead-plan:'+id+':2','plan-review:'+id+':2:1','lead-lock:'+id+':2:1:'+'a'.repeat(43)]){const lane=f.execution.reserve({...f.scope,kind:'instruction',workKey:k});f.execution.transition(p,lane.id,{generation:1,expectedState:'reserved',state:'running',verified:true});const s={...f.scope,operationId:lane.id,text:'Scoped review text'};await assert.rejects(f.transport.send(s),/send_denied/);await f.planTransport.send(s);f.output=f.complete(lane.id);assert.equal((await f.planTransport.inspect(s)).verified,true);assert.equal(await f.transport.inspect(s),null);f.execution.transition(p,lane.id,{generation:1,expectedState:'running',state:'settled',verified:true});}assert.equal(f.calls.length,3);assert.equal(f.requests.get(p,id).state,'submitted');const wrong=f.execution.reserve({...f.scope,kind:'instruction',workKey:'owner-chat:'+randomUUID()});f.execution.transition(p,wrong.id,{generation:1,expectedState:'reserved',state:'running',verified:true});await assert.rejects(f.planTransport.send({...f.scope,operationId:wrong.id,text:'no'}),/send_denied/);});
+
+function unsubmitted(f,op,extra={}){
+ return {state:'not_submitted',receipt:{state:'not_submitted',requestId:op,profileId:f.base.accountId,projectId:f.base.projectId,conversationId:f.base.conversationId,eligibleForAutomation:false,submitted:false,verifiedCompletion:false,modelMode:'instant',modelVerified:false,userTurnId:'',replyTurnId:'',reply:null,...extra}};
+}
+test('positive no-submit unlocks formal proposal, retries only on explicit owner send with new id',async t=>{
+ const f=fixture(t),p=f.scope.projectKey;const a=await f.owner.send(p,f.args);f.output=unsubmitted(f,a.operationId);
+ const first=await f.owner.reconcile(p,{...f.args,operationId:a.operationId});assert.equal(first.state,'not_submitted');assert.equal(f.calls.length,1);assert.equal(f.execution.active(p,f.member.id),null);assert.equal(f.requests.get(p,f.args.id).revision,1);
+ const [b,c]=await Promise.all([f.owner.send(p,f.args),f.owner.send(p,f.args)]);assert.equal(b.operationId,c.operationId);assert.notEqual(b.operationId,a.operationId);assert.equal(f.calls.length,2);
+ assert.equal(f.execution.get(p,a.operationId).state,'not_submitted');
+ f.output=f.complete(b.operationId);assert.equal((await f.owner.reconcile(p,{...f.args,operationId:b.operationId})).state,'settled');
+ assert.equal(f.requests.get(p,f.args.id).state,'proposed');assert.equal(f.requests.get(p,f.args.id).task_plan,null);
+});
+test('ambiguous or mismatching no-submit evidence never releases/permits retry',async t=>{
+ const f=fixture(t),p=f.scope.projectKey;const a=await f.owner.send(p,f.args);
+ for(const extra of [{submitted:null},{submitted:true},{requestId:randomUUID()},{projectId:'g-p-wrong'},{profileId:randomUUID()},{conversationId:randomUUID()},{userTurnId:'already-submitted'},{verifiedCompletion:true},{eligibleForAutomation:true},{reply:'unexpected'}]){
+  f.output=unsubmitted(f,a.operationId,extra);assert.equal((await f.owner.reconcile(p,{...f.args,operationId:a.operationId})).state,'running');
+  assert.equal((await f.owner.send(p,f.args)).operationId,a.operationId);
+ }
+ assert.equal(f.calls.length,1);
+});
+test('retry limit bounds fresh unsubmitted attempts, no automatic operation',async t=>{
+ const f=fixture(t),p=f.scope.projectKey;let previous;
+ for(let i=0;i<3;i++){const a=await f.owner.send(p,f.args);assert.notEqual(a.operationId,previous);previous=a.operationId;f.output=unsubmitted(f,a.operationId);const x=await f.owner.reconcile(p,{...f.args,operationId:a.operationId});assert.equal(x.state,i===2?'retry_limit':'not_submitted');}
+ assert.equal((await f.owner.send(p,f.args)).state,'retry_limit');assert.equal(f.calls.length,3);assert.equal(f.requests.get(p,f.args.id).revision,1);
+});

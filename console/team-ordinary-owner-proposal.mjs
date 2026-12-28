@@ -7,7 +7,7 @@ export function createOrdinaryOwnerProposalTransport({route,resolveScope,observe
  if(!route||typeof resolveScope!=='function'||typeof observeCreated!=='function'||!execution||typeof allowed!=='function')throw Error('ordinary_owner_proposal_not_configured');
  if(!['owner-proposal','plan-review'].includes(purpose))throw Error('ordinary_planning_purpose_invalid');
  const requestId='[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',rev='[1-9][0-9]*';
- const proposalKey=new RegExp('^owner-proposal:'+requestId+':'+rev+'$');
+ const proposalKey=new RegExp('^owner-proposal:'+requestId+':'+rev+'(?::retry:'+requestId+')?$');
  const reviewKey=new RegExp('^(?:lead-plan:'+requestId+':'+rev+'(?::revise:'+rev+')?|lead-lock:'+requestId+':'+rev+':'+rev+':[A-Za-z0-9_-]{43}|plan-review:'+requestId+':'+rev+':'+rev+')$');
  const keyAllowed=k=>(purpose==='owner-proposal'?proposalKey:reviewKey).test(k??'');
  const current=s=>{
@@ -32,7 +32,10 @@ export function createOrdinaryOwnerProposalTransport({route,resolveScope,observe
   async inspect(s){
    const b=current(s);if(!b||!lane(s,['running','uncertain'])||await allowed(s.projectKey)!==true)return null;
    const out=await route.inspect(b,s.operationId),r=out?.receipt;
-   if(!same(b,current(s))||await allowed(s.projectKey)!==true||!lane(s,['running','uncertain'])||out?.state!=='complete'||r?.eligibleForAutomation!==true||r.verifiedCompletion!==true||r.submitted!==true||r.modelVerified!==true||r.modelMode!=='instant'||r.requestId!==s.operationId||r.profileId!==b.accountId||r.projectId!==b.projectId||r.conversationId!==b.conversationId||!nativeTurn(r.userTurnId,r.userTurnSource)||!nativeTurn(r.replyTurnId,r.replyTurnSource)||r.userTurnId===r.replyTurnId||typeof r.reply!=='string'||!r.reply.trim()||Buffer.byteLength(r.reply)>40000||r.reply.includes('\0'))return null;
+   if(!same(b,current(s))||await allowed(s.projectKey)!==true||!lane(s,['running','uncertain']))return null;
+   if(purpose==='owner-proposal'&&out?.state==='not_submitted'&&r?.state==='not_submitted'&&r.requestId===s.operationId&&r.profileId===b.accountId&&r.projectId===b.projectId&&r.conversationId===b.conversationId&&r.submitted===false&&r.verifiedCompletion===false&&r.eligibleForAutomation===false&&!r.userTurnId&&!r.replyTurnId&&r.reply===null)
+    return {projectKey:s.projectKey,memberId:s.memberId,generation:s.generation,sessionKey:s.sessionKey,operationId:s.operationId,verified:true,notSubmitted:true};
+   if(out?.state!=='complete'||r?.eligibleForAutomation!==true||r.verifiedCompletion!==true||r.submitted!==true||r.modelVerified!==true||r.modelMode!=='instant'||r.requestId!==s.operationId||r.profileId!==b.accountId||r.projectId!==b.projectId||r.conversationId!==b.conversationId||!nativeTurn(r.userTurnId,r.userTurnSource)||!nativeTurn(r.replyTurnId,r.replyTurnSource)||r.userTurnId===r.replyTurnId||typeof r.reply!=='string'||!r.reply.trim()||Buffer.byteLength(r.reply)>40000||r.reply.includes('\0'))return null;
    return {projectKey:s.projectKey,memberId:s.memberId,generation:s.generation,sessionKey:s.sessionKey,operationId:s.operationId,verified:true,reply:r.reply};
   }
  });
