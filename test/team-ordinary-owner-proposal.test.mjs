@@ -49,3 +49,15 @@ test('retry limit bounds fresh unsubmitted attempts, no automatic operation',asy
  for(let i=0;i<3;i++){const a=await f.owner.send(p,f.args);assert.notEqual(a.operationId,previous);previous=a.operationId;f.output=unsubmitted(f,a.operationId);const x=await f.owner.reconcile(p,{...f.args,operationId:a.operationId});assert.equal(x.state,i===2?'retry_limit':'not_submitted');}
  assert.equal((await f.owner.send(p,f.args)).state,'retry_limit');assert.equal(f.calls.length,3);assert.equal(f.requests.get(p,f.args.id).revision,1);
 });
+
+test('formal plain Markdown protocol keeps human-readable text and exact correlation',async t=>{
+ const f=fixture(t),p=f.scope.projectKey;const a=await f.owner.send(p,f.args);
+ assert.match(f.calls[0].text,new RegExp('BR-PROPOSAL '+a.operationId+' proposal'));assert.match(f.calls[0].text,/正文不超过1800中文字符/);
+ const md='## Scope\n\n- Build offline\n- Test save/load';
+ f.output=f.complete(a.operationId,{reply:'BR-PROPOSAL '+a.operationId+' proposal\n\n'+md});
+ assert.equal((await f.owner.reconcile(p,{...f.args,operationId:a.operationId})).state,'settled');assert.equal(f.requests.get(p,f.args.id).proposal,md);
+});
+test('wrong markdown envelope correlation never becomes a proposal',async t=>{
+ const f=fixture(t),p=f.scope.projectKey;const a=await f.owner.send(p,f.args);f.output=f.complete(a.operationId,{reply:'BR-PROPOSAL '+randomUUID()+' proposal\n\n## Wrong'});
+ await assert.rejects(f.owner.reconcile(p,{...f.args,operationId:a.operationId}),/format_invalid/);assert.equal(f.requests.get(p,f.args.id).state,'submitted');
+});

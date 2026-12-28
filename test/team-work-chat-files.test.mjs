@@ -81,3 +81,16 @@ test('employee envelope has authentic role fields and preserves non-Chinese body
   refs:[{kind:'file',url:screenshot,status:'unverified'}]});
  assert.match(replyInstructions,/handoff-17/);
 });
+
+test('legacy formal JSON renders Markdown text with preserved newlines and raw audit details',()=>{
+ const id='11111111-2222-4333-8444-555555555555',md='## Scope\n\n- First\n- Second';
+ const original=JSON.stringify({operationId:id,kind:'proposal',text:md});
+ for(const body of [original,'BR-PROPOSAL '+id+' proposal\n\n'+md]){
+  const root=node('article');renderWorkChatMessageBody(root,body,node,{format:'markdown'});
+  assert.equal(root.children[0].children[0].tag,'h4');
+  assert(root.children[0].children.some(n=>n.tag==='ul'));
+  assert.equal(root.children.at(-1).tag,'details');assert.equal(root.children.at(-1).children.at(-1).children[0].text,body);
+ }
+ const unrelated=node('article');renderWorkChatMessageBody(unrelated,JSON.stringify({text:'## arbitrary'}),node,{format:'markdown'});
+ assert(!unrelated.children.some(n=>n.tag==='details'));
+});

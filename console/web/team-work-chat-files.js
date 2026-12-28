@@ -1,3 +1,4 @@
+import {readProposalEnvelope} from './team-proposal-envelope.js';
 import {renderChatMarkdown} from './team-chat-markdown.js';
 import {splitDriveReferences} from './team-drive-references.js';
 
@@ -69,8 +70,9 @@ function driveImageGallery(images,node){
 }
 export function renderWorkChatMessageBody(container,body,node,{format='plain'}={}){
  if(format==='markdown'){
+  const structured=readProposalEnvelope(body);
   const seen=new Set();
-  renderChatMarkdown(container,body,node,{extractImage:driveImage,renderGallery:images=>driveImageGallery(images,node),extractReference:line=>{
+  renderChatMarkdown(container,structured?.text??body,node,{extractImage:driveImage,renderGallery:images=>driveImageGallery(images,node),extractReference:line=>{
    if(/[`]|\]\(/.test(line))return null;
    const {text,references}=splitDriveReferences(line),cards=[];
    for(const ref of references){
@@ -79,6 +81,11 @@ export function renderWorkChatMessageBody(container,body,node,{format='plain'}={
    }
    return cards.length?{text,cards}:null;
   }});
+  if(structured){
+   const detail=node('details',undefined,'work-chat-raw-receipt');
+   const pre=node('pre'),code=node('code',String(body));pre.append(code);
+   detail.append(node('summary','原始通信回执（仅查看）'),pre);container.append(detail);
+  }
   return;
  }
  const {text,references}=splitDriveReferences(body);

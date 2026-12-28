@@ -27,3 +27,13 @@ not_submitted. A separate explicit BR owner click can issue a new,
 correlated operation for the same demand revision, at most three attempts.
 No resend of an uncertain or already-submitted message, no automatic
 retry, no change to demand body/revision, execution grant, or task release.
+
+## Markdown-first human and machine-readable replies (BR-27)
+The first line is a strict correlated BR-PROPOSAL operation ID and result
+kind, then a blank line and native Markdown. ChatGPT renders the body as
+Markdown rather than an escaped JSON string. Legacy exact JSON remains
+readable, with the raw payload retained for audit. Parsing is display and
+correlation only, and never upgrades a receipt or grants task approval.
+Keep proposal messages concise (target <=1800 Chinese characters), with
+long project documents in versioned docs and authorized Drive transport
+only when needed. Drive is never the separate canonical document source.
