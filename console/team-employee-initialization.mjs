@@ -23,6 +23,18 @@ export function createTeamEmployeeInitialization({members,execution,receipts,ver
   return {s,packet,digest,workKey:'onboard:'+digest};
  }
  const descriptor=(s,lane,digest)=>({...s,operationId:lane.id,digest});
+ function latest(c){
+  const {s,workKey}=c;let lane=execution.find(s.projectKey,s.memberId,s.generation,workKey);
+  // Every successor has a distinct immutable operation ID. The original
+  // semantic packet digest and old proof are preserved; no retry by guessing.
+  for(let i=0;lane&&i<16;i++){
+   const next=execution.find(s.projectKey,s.memberId,s.generation,workKey+':retry:'+lane.id);
+   if(!next)return lane;
+   lane=next;
+  }
+  if(lane)throw Error('onboarding_retry_limit');
+  return lane;
+ }
  async function verifyAndSettle({s,packet,digest},lane){
   let proof;
   try{proof=await transport.inspect(descriptor(s,lane,digest));}catch{return result(lane,'reconciliation_required');}
@@ -36,31 +48,45 @@ export function createTeamEmployeeInitialization({members,execution,receipts,ver
   if(live?.state!=='settled')execution.transition(s.projectKey,lane.id,{generation:s.generation,expectedState:live?.state,state:'settled',verified:true});
   return {...result(lane,'ready',true),...(proof.verifiedInstant?{verifiedInstant:true,actualModel:proof.actualModel??null}:{})};
  }
+ async function sendReserved(c,lane){
+  const {s,packet,digest}=c,{projectKey,memberId,generation}=s;
+  if(lane?.state!=='reserved')return result(lane,'reconciliation_required');
+  const now=await current(projectKey,memberId,generation);
+  if(now.digest!==digest||now.s.sessionKey!==s.sessionKey||latest(now)?.id!==lane.id)throw Error('employee_initialization_context_changed');
+  receipts.issue(packet.employee,digest);
+  execution.transition(projectKey,lane.id,{generation,expectedState:'reserved',state:'running',verified:true});
+  try{await transport.send({...descriptor(s,lane,digest),packet});}
+  catch{
+   const live=execution.get(projectKey,lane.id);
+   if(live?.state==='running')execution.transition(projectKey,lane.id,{generation,expectedState:'running',state:'uncertain'});
+   return result(lane,'reconciliation_required');
+  }
+  return verifyAndSettle(c,lane);
+ }
  return {
   async start(projectKey,{memberId,generation}){
    const c=await current(projectKey,memberId,generation),{s,packet,digest,workKey}=c;
-   const known=execution.find(projectKey,memberId,generation,workKey);
+   const known=latest(c);
    if(known?.state==='settled'&&receipts.ready(projectKey,memberId,generation,packet.employee.profileRevision))return result(known,'ready',true);
    if(known&&known.state!=='reserved')return result(known,'reconciliation_required');
    if(!known&&receipts.get(projectKey,memberId,generation)?.digest===digest&&
       receipts.ready(projectKey,memberId,generation,packet.employee.profileRevision))return result(null,'ready',true);
-   const lane=execution.reserve({projectKey,memberId,generation,kind:'instruction',workKey});
-   if(lane.state!=='reserved')return result(lane,'reconciliation_required');
+   const lane=known??execution.reserve({projectKey,memberId,generation,kind:'instruction',workKey});
+   return sendReserved(c,lane);
+  },
+  async retryUnsubmitted(projectKey,{memberId,generation,expectedOperationId}){
+   const c=await current(projectKey,memberId,generation),lane=latest(c);
+   if(!lane||lane.id!==expectedOperationId||!['running','uncertain'].includes(lane.state)||typeof transport.inspectNotSubmitted!=='function')throw Error('onboarding_retry_stale');
+   const proof=await transport.inspectNotSubmitted({...descriptor(c.s,lane,c.digest),packet:c.packet});
+   if(proof!==true)throw Error('onboarding_retry_not_verified');
    const now=await current(projectKey,memberId,generation);
-   if(now.digest!==digest||now.s.sessionKey!==s.sessionKey)throw Error('employee_initialization_context_changed');
-   receipts.issue(packet.employee,digest);
-   execution.transition(projectKey,lane.id,{generation,expectedState:'reserved',state:'running',verified:true});
-   try{await transport.send({...descriptor(s,lane,digest),packet});}
-   catch{
-    const live=execution.get(projectKey,lane.id);
-    if(live?.state==='running')execution.transition(projectKey,lane.id,{generation,expectedState:'running',state:'uncertain'});
-    return result(lane,'reconciliation_required');
-   }
-   return verifyAndSettle(c,lane);
+   if(now.digest!==c.digest||now.s.sessionKey!==c.s.sessionKey||latest(now)?.id!==lane.id||receipts.ready(projectKey,memberId,generation,c.packet.employee.profileRevision))throw Error('employee_initialization_context_changed');
+   const next=execution.retryOnboarding({projectKey,memberId,generation,workKey:c.workKey,previousId:lane.id,verified:true});
+   return sendReserved(now,next);
   },
   async reconcile(projectKey,{memberId,generation,recoverUnsubmitted=false}){
    const c=await current(projectKey,memberId,generation);
-   const lane=execution.find(projectKey,memberId,generation,c.workKey);
+   const lane=latest(c);
    if(!lane)throw Error('employee_initialization_receipt_missing');
    if(lane.state==='settled'&&receipts.ready(projectKey,memberId,generation,c.packet.employee.profileRevision))return result(lane,'ready',true);
    if(!['running','uncertain'].includes(lane.state))throw Error('employee_initialization_not_reconcilable');

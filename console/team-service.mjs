@@ -526,6 +526,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const employeeInitialization=(onboardingTransport||ordinaryOnboarding)&&sessionBindingVerifier?createTeamEmployeeInitialization({
    members,execution,receipts:onboardingReceipts,verifyBinding:sessionBindingVerifier,transport:{
     send:s=>{if(ordinaryAssigned(s))return ordinaryOnboarding.send(s);const pin=enrollmentPin(s);return (pin?nodeEnrollment(s.projectKey,pin).employeeOnboardingTransport:onboardingTransport).send(s,stores);},
+    inspectNotSubmitted:s=>ordinaryAssigned(s)?ordinaryOnboarding.inspectNotSubmitted(s):false,
     inspect:s=>{if(ordinaryAssigned(s))return ordinaryOnboarding.inspect(s);const pin=enrollmentPin(s);return (pin?nodeEnrollment(s.projectKey,pin).employeeOnboardingTransport:onboardingTransport).inspect(s,stores);},
     ...(typeof onboardingTransport?.recoverUnsubmitted==='function'?{recoverUnsubmitted:s=>ordinaryAssigned(s)||enrollmentPin(s)?false:onboardingTransport.recoverUnsubmitted(s,stores)}:{})
    },
@@ -1476,6 +1477,11 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     }
     if(row.session_key!==chatId||row.generation!==intended||row.state!=='idle')throw Error('employee_initialization_binding_invalid');
     return employeeInitialization.start(projectKey,{memberId,generation:intended});
+   },
+   async retryUnsubmittedEmployeeInitialization(projectKey,{memberId,generation,expectedOperationId}){
+    ensure();const policy=await adapters.policy(projectKey);ensure();
+    if(policy?.authorized!==true||policy.requireOnboarding!==true||policy.allowEmployeeInitialization!==true||!employeeInitialization||!ordinaryAssigned({projectKey,memberId,generation}))throw Error('employee_initialization_recovery_disabled');
+    return employeeInitialization.retryUnsubmitted(projectKey,{memberId,generation,expectedOperationId});
    },
    async reconcileEmployeeInitialization(projectKey,{memberId,generation,recoverUnsubmitted=false}){
     ensure();const policy=await adapters.policy(projectKey);ensure();

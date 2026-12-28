@@ -131,7 +131,7 @@ export async function createTeamConfiguration(){
  const enrollment=process.env.OPENCLAW_ENABLE_MANAGED_PROJECT_STAFFING==='1'?managedRoutes.enrollment(legacyEnrollment):legacyEnrollment;
  const scopeFor=p=>scopes.find(s=>s.projectKey===p)??managedRoutes.scope(p);
  const managedOwnerScope=p=>process.env.OPENCLAW_ENABLE_OWNER_WORK_CHAT==='1'?managedRoutes.scope(p):null;
- const enrollmentActions=new Set(['retryUnsubmittedEmployeeChat','lostEmployeeChatNodeOptions','prepareLostEmployeeChatReplacement','createEmployeeChat','reconcileEmployeeChatCreation','advanceEmployeeChatEnrollment','initializeEmployeeChat','reconcileEmployeeInitialization']);
+ const enrollmentActions=new Set(['retryUnsubmittedEmployeeChat','lostEmployeeChatNodeOptions','prepareLostEmployeeChatReplacement','createEmployeeChat','reconcileEmployeeChatCreation','advanceEmployeeChatEnrollment','initializeEmployeeChat','reconcileEmployeeInitialization','retryUnsubmittedEmployeeInitialization']);
  const bridgePath=process.env.OPENCLAW_SCREENSHOT_BRIDGE_CONFIG;
  if(transferEnabled&&(!bridgePath||!token||!chatdock))throw Error('screenshot_local_bridge_not_configured');
  const screenshotPoster=transferEnabled?createTeamLocalScreenshotPoster({configPath:bridgePath,baseUrl:process.env.OPENCLAW_CHATDOCK_URL,token}):null;

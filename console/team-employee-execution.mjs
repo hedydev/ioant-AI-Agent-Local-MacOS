@@ -22,6 +22,20 @@ export function openEmployeeExecution(file){
     const row=get(projectKey,id);db.exec('COMMIT');return row;
    }catch(e){db.exec('ROLLBACK');throw e;}
   },
+  // Only the positively verified original ordinary job may retire an
+  // unsubmitted onboarding attempt. Reserve its successor atomically.
+  retryOnboarding({projectKey,memberId,generation,workKey,previousId,verified=false}){
+   if(verified!==true||!/^onboard:[a-f0-9]{64}$/.test(workKey??'')||typeof previousId!=='string')throw Error('onboarding_retry_proof_required');
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    const prior=get(projectKey,previousId);
+    if(!prior||prior.member!==memberId||prior.generation!==generation||prior.kind!=='instruction'||!(prior.work_key===workKey||prior.work_key.startsWith(workKey+':retry:'))||!['running','uncertain'].includes(prior.state))throw Error('onboarding_retry_stale');
+    const nextKey=workKey+':retry:'+prior.id,id=randomUUID();
+    if(db.prepare("UPDATE employee_execution SET state='not_submitted',updated_at=? WHERE project=? AND id=? AND generation=? AND state=?").run(Date.now(),projectKey,prior.id,generation,prior.state).changes!==1)throw Error('onboarding_retry_stale');
+    db.prepare("INSERT INTO employee_execution VALUES(?,?,?,?,?,?,'reserved',?)").run(id,projectKey,memberId,generation,'instruction',nextKey,Date.now());
+    const row=get(projectKey,id);db.exec('COMMIT');return row;
+   }catch(e){db.exec('ROLLBACK');throw e;}
+  },
   transition(p,id,{generation,expectedState,state,verified=false}={}){
    const allowed={reserved:['running','cancelled'],running:['settled','uncertain'],uncertain:['settled']};
    if(!allowed[expectedState]?.includes(state)||(state!=='uncertain'&&verified!==true))throw Error('employee_execution_transition_denied');

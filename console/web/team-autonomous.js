@@ -1369,6 +1369,21 @@ function renderEmployeeDetail(b,id){
  const project=boardProject;
  const current=()=>dialog.open&&dialog.dataset.memberId===id&&boardProject===project&&$('#project').value===project&&body.contains(work);
  const reload=async()=>{await refresh();if(current())renderEmployeeDetail(board,id);};
+ const ordinaryOnboarding=b.chatCreations?.some(c=>c.memberId===m.id&&c.generation===m.generation&&c.transport==='ordinary_chrome'&&c.verifiedInstant===true&&c.state==='complete');
+ const priorOperation=m.enrollmentStatus?.operationId;
+ if(ordinaryOnboarding&&m.state==='idle'&&m.chatBinding?.state==='bound'&&['onboarding_running','onboarding_unknown'].includes(m.enrollmentStatus?.state)&&priorOperation){
+  const recovery=node('section',undefined,'employee-chat-detail'),retry=node('button','核对未提交并重试入职'),out=node('p','只在 Provider 明确证明该条入职说明未提交时，才在同一会话重新发送。不会创建新会话或重放待核对请求。');
+  retry.type='button';out.setAttribute('role','status');recovery.append(retry,out);body.append(recovery);
+  retry.onclick=async()=>{if(!current()||busy||retry.disabled)return;retry.disabled=true;
+   try{
+    if(!await confirmTeamAction('核对原入职回执。仅已明确未提交时在同一会话创建新的入职操作，保留原回执。',{title:'确认核对并恢复入职',approveLabel:'核对并重试'}))return;
+    if(!current())return;
+    const r=await api('retryUnsubmittedEmployeeInitialization',{memberId:m.id,generation:m.generation,expectedOperationId:priorOperation,confirm:true});
+    out.textContent=r.ready?'入职已确认。':'等待新入职操作回执。';await reload();
+   }catch(e){if(current())out.textContent=e.message==='onboarding_retry_not_verified'?'未确认原操作未提交，没有重试。':'入职恢复未完成；请刷新核对原操作。';}
+   finally{retry.disabled=false;}
+  };
+ }
  renderSuccession({node,body,b,m,confirm:confirmTeamAction,current,refresh:()=>run(reload),
   submit:(input,status)=>run(async()=>{
    if(!current())return;
