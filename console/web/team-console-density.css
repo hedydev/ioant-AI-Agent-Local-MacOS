@@ -272,6 +272,16 @@ html:has(body.autonomous){overflow:hidden;overscroll-behavior:none}
 .personnel-card-body{display:grid;gap:6px;min-width:0}
 .personnel-card-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .personnel-card-actions button{margin:0;min-height:36px;padding:4px 9px}
+/* Global templates: title and subtitle get the whole remaining width, with the badge
+   on a separate row. Long custom descriptions are available in the details dialog. */
+.autonomous #talentCards{grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr))}
+.autonomous #talentCards .personnel-card-heading{grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;gap:4px 8px;align-items:center}
+.autonomous #talentCards .personnel-card-icons{grid-row:1 / 3;align-self:start}
+.autonomous #talentCards .personnel-card-identity{grid-column:2;grid-row:1;min-width:0}
+.autonomous #talentCards .personnel-card-identity strong,.autonomous #talentCards .personnel-card-identity small{overflow-wrap:normal;word-break:normal;white-space:normal}
+.autonomous #talentCards .personnel-card-status{grid-column:2;grid-row:2;justify-self:start;align-self:center;max-width:100%;text-align:left;white-space:nowrap}
+.autonomous #talentCards .personnel-card-body>p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
+.autonomous #talentCards .personnel-card-actions{align-items:center}
 @media(max-width:700px){
  .autonomous .talent-grid{gap:8px;margin:10px 0}
  .autonomous .talent-grid .personnel-card{grid-template-rows:auto auto auto;gap:7px;padding:10px}

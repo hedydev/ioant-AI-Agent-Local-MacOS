@@ -236,7 +236,8 @@ function showTalent(t){
  if(t?.builtin){
   body.append(node('small',t.english+' · '+t.role),node('p',t.responsibilities,'employee-intro'));
   if(t.outputs)roleSkillsUI.describe(body,{outputs:t.outputs,methods:t.specialties});
-  if(t.readinessNote)body.append(node('p',t.readinessNote));
+  if(t.recruitment==='consultation_only')body.append(node('p','全局模板仅供咨询；经授权的项目可在招聘面板启用并核验七项固定版本产品技能，之后仅该项目可招聘。其他项目仍不可招聘。'));
+  else if(t.readinessNote)body.append(node('p',t.readinessNote));
   for(const s of t.outputs?[]:t.specialties??[]){
    const row=node('p',s.label+'：'+s.description),d=s.draft;
    if(d?.status==='draft'&&d.repository==='hedydev/hero-skills'&&/^[a-f0-9]{40}$/.test(d.revision)&&
@@ -256,9 +257,9 @@ function renderTalent(){
  const root=$('#talentCards');root.replaceChildren();
  for(const t of talent){
   const {card,body,actions}=createPersonnelCard({kind:'template',title:t.label,subtitle:t.english??'职业模板',roleLabel:t.label,
-   status:t.recruitment==='consultation_only'?'仅咨询 · 暂不可招募':'职业模板',
+   status:t.recruitment==='consultation_only'?'按项目启用':'职业模板',
    robot:employeeAvatar(t.role),occupation:navIcon(t.icon??'roles')});
-  body.append(node('p',t.responsibilities));
+  const intro=node('p',t.responsibilities);intro.title=t.responsibilities;body.append(intro);
   const detail=node('button',t.builtin?'职业详情':'查看 / 编辑'),edit=node('button',t.builtin?'复制为自定义模板':'编辑模板');
   detail.type=edit.type='button';detail.onclick=()=>showTalent(t);edit.disabled=!talentAvailable;edit.onclick=()=>editTeamTemplate(t);
   actions.append(detail);
