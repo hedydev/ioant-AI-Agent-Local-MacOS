@@ -32,6 +32,7 @@ import {renderTaskPlanReviews} from './team-plan-review-ui.js';
 import {renderEnrollmentStatus,renderOpenEnrollmentIssues,showEmployeePersona,employeeEnrollmentAction,advanceProjectEmployeeEnrollment,checkEmployeeEnrollmentReceipt,createEnrollmentReceiptPolling,createAsyncFeedback,paintAsyncFeedback,enrollmentFeedbackLocked,enrollmentInitialFeedback} from './team-enrollment-status-ui.js';
 import {createBehaviorView,bindExecutionWatchDisplay} from './team-behavior-ui.js';
 import {renderWorkChatMessageBody} from './team-work-chat-files.js';
+import {renderChatMarkdown} from './team-chat-markdown.js';
 import {displayRequestTitle,listOwnerActions,listLeadPlanningNext,renderOwnerInbox,orderWorkContacts,formalChatRoster,renderFormalConversation,renderThreadMessage} from './team-owner-inbox.js';
 import {renderAutonomousDelivery} from './team-delivery-ui.js';
 const $=s=>document.querySelector(s);
@@ -682,6 +683,13 @@ $('#taskFormalSave').onclick=()=>run(async()=>{
 });
 const taskLabels={held:'等待开工',ready:'待处理',assigned:'已分配',running:'进行中',review:'待验收',completed:'已完成',blocked:'阻塞',cancelled:'已取消'};
 $('#taskSearch').oninput=$('#taskState').onchange=()=>{if(board)renderTaskBoard(board);};
+function formalMarkdown(text){
+ const root=node('div',undefined,'formal-record-markdown');
+ renderChatMarkdown(root,String(text??''),node);return root;
+}
+function formalProposalSource(r){
+ return r.proposal_source==='observed_owner_review'?node('small','人工核对的原网页回复 · 历史模型未证实 · 不作自动执行凭据','muted'):null;
+}
 function renderTaskBoard(b){
  const archive=$('#validationArchiveSummary'),summary=b.archiveSummary;
  archive.hidden=!summary?.requests;
@@ -701,7 +709,19 @@ function renderTaskBoard(b){
   formalIntakePending.delete(intakeProject);formalIntakeDrafts.delete(intakeProject);$('#taskFormalDraft').value='';$('#taskFormalSaveStatus').textContent='原需求已登记，尚未批准或派发。';
  }
  const registered=$('#taskRegisteredRequests');registered.replaceChildren(node('h3','已登记需求'));
- for(const r of b.productRequests??[]){const card=node('article',undefined,'team-task-card');const labels={submitted:'已保存 · 未确认派发',proposed:'待审批',approved:'已确认方案',revision_requested:'待修改',clarification_requested:'待补充'};card.append(node('strong',displayRequestTitle(r.body)),node('small',labels[r.state]??r.state),node('p',r.body));appendOwnerProposalAction(card,b,r);if(r.state==='proposed'&&r.proposal){card.append(node('strong','Lead 方案'),node('p',r.proposal));const link=node('a','前往待我处理');link.href='#approvals';card.append(link);}registered.append(card);}
+ for(const r of b.productRequests??[]){
+  const card=node('article',undefined,'team-task-card'),labels={submitted:'已保存 · 未确认派发',proposed:'待审批',approved:'已确认方案',revision_requested:'待修改',clarification_requested:'待补充'};
+  card.append(node('strong',displayRequestTitle(r.body)),node('small',labels[r.state]??r.state),formalMarkdown(r.body));
+  const source=formalProposalSource(r);if(source)card.append(source);
+  appendOwnerProposalAction(card,b,r);
+  if(r.proposal){
+   const detail=node('details',undefined,'formal-proposal-details');detail.open=r.state==='proposed';
+   detail.append(node('summary','Lead 方案'),formalMarkdown(r.proposal));card.append(detail);
+   if(r.state==='proposed'){const link=node('a','前往待我处理');link.href='#approvals';card.append(link);}
+  }
+  if(r.state==='approved')renderLeadDraftAction(card,r,b,{api,run,refresh});
+  registered.append(card);
+ }
  if(!(b.productRequests??[]).length)registered.append(node('p','暂无已登记正式需求。'));
 
 
@@ -948,13 +968,13 @@ function renderProductRequests(b,root=$('#productRequests')){
  const ownerIds=new Set(listOwnerActions(b,memberRole).filter(x=>x.kind==='proposal').map(x=>x.row.id));
  const ordered=[...requests.filter(r=>ownerIds.has(r.id)),...requests.filter(r=>!ownerIds.has(r.id))];
  for(const r of ordered){
-  const card=node('article',undefined,'team-task-card');card.append(node('small',new Date(r.created_at).toLocaleString()+' · '+labels[r.state]),node('p',r.body));
-  if(r.proposal_source==='observed_owner_review')card.append(node('small','人工核对的原网页回复 · 历史模型未证实 · 不作自动执行凭据','muted'));
+  const card=node('article',undefined,'team-task-card');card.append(node('small',new Date(r.created_at).toLocaleString()+' · '+labels[r.state]),formalMarkdown(r.body));
+  const source=formalProposalSource(r);if(source)card.append(source);
   const pending=q?.pending.find(x=>x.id===r.id&&x.revision===r.revision);
   if(pending){const labels={pending:'待投递',reserved:'已预约响应通道',running:'正在处理，等待完成确认',uncertain:'投递结果不确定，禁止自动重发',settled:'响应已结束，尚未提交方案',cancelled:'发送前取消，待恢复'};card.append(node('small',labels[pending.deliveryState]??'未知状态'));if(pending.executionId)card.append(node('small','执行记录：'+pending.executionId));}
   if(b.ownerLeadProposalEnabled){
    appendOwnerProposalAction(card,b,r);
-   if(!b.manualLeadReview)for(const d of r.dialogue??[])card.append(node('strong',d.kind==='question'?'Lead 追问':'你的补充'),node('p',d.body));
+   if(!b.manualLeadReview)for(const d of r.dialogue??[])card.append(node('strong',d.kind==='question'?'Lead 追问':'你的补充'),formalMarkdown(d.body));
    if(!b.manualLeadReview&&r.state==='clarification_requested'){
     const input=node('textarea'),response=node('button','保存补充');
     input.maxLength=4000;input.setAttribute('aria-label','回答 Lead 追问');
@@ -966,7 +986,7 @@ function renderProductRequests(b,root=$('#productRequests')){
    }
   }
   if(b.manualLeadReview){
-   for(const d of r.dialogue??[])card.append(node('strong',d.kind==='question'?'Leader 追问':'你的补充'),node('p',d.body));
+   for(const d of r.dialogue??[])card.append(node('strong',d.kind==='question'?'Leader 追问':'你的补充'),formalMarkdown(d.body));
    if(r.state==='clarification_requested'){
     const input=node('textarea');input.maxLength=4000;input.setAttribute('aria-label','回答 Leader 的追问');
     const reply=node('button','保存补充');reply.onclick=()=>run(async()=>{
@@ -1009,7 +1029,7 @@ function renderProductRequests(b,root=$('#productRequests')){
    }
    if(st.coverage.length)card.append(node('p',st.coverage.every(x=>!x.absent&&!x.unavailable)?'岗位可覆盖；仍未派单。':'缺岗或不可用的步骤仍阻塞；未创建执行任务。'));
   }
-  if(r.proposal)card.append(node('strong','Leader 方案'),node('p',r.proposal));
+  if(r.proposal)card.append(node('strong','Leader 方案'),formalMarkdown(r.proposal));
   const progress=b.productProgress?.find(p=>p.requestId===r.id&&p.revision===r.revision);
   if(progress&&r.state==='approved'){const labels={execution_on_hold:'已生成任务，等待开工',awaiting_dispatch:'已开放调度，等待首项任务开始',no_task_plan:'无可执行任务',activation_pending:'等待任务创建',tasks_completed:'关联任务已完成（不代表已部署）',attention_required:'需要处理阻塞或取消任务',in_progress:'执行中'};card.append(node('strong',labels[progress.state]??progress.state),node('p','完成 '+progress.counts.completed+' / '+progress.planned+' · 审查 '+progress.counts.review+' · 阻塞 '+progress.counts.blocked));for(const t of progress.tasks)card.append(node('small',t.title+' · '+t.state+(t.evidenceId?' · 验收证据 '+t.evidenceId:'')));}
   renderLeadDraftAction(card,r,b,{api,run,refresh});

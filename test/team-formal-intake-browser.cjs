@@ -16,7 +16,7 @@ const server=http.createServer(async(req,res)=>{
    if(dropFirst){dropFirst=false;res.writeHead(503,{'content-type':'application/json'});return res.end(JSON.stringify({error:'synthetic lost acknowledgement'}));}
    data=records.get(q.requestId);
   }
-  if(q.action==='sendOwnerLeadProposal'||q.action==='reconcileOwnerLeadProposal'){assert.equal(q.projectKey,projectKey);const r=records.get(q.id);assert.equal(r.revision,q.expectedRevision);proposalCalls.push(q);if(q.action==='sendOwnerLeadProposal'){assert.equal(proposalState,'ready');proposalState='running';data={state:'running',operationId};}else{assert.equal(q.operationId,operationId);r.state='proposed';r.revision=2;r.proposal='Fixture scoped proposal';data={state:'settled',operationId};}}
+  if(q.action==='sendOwnerLeadProposal'||q.action==='reconcileOwnerLeadProposal'){assert.equal(q.projectKey,projectKey);const r=records.get(q.id);assert.equal(r.revision,q.expectedRevision);proposalCalls.push(q);if(q.action==='sendOwnerLeadProposal'){assert.equal(proposalState,'ready');proposalState='running';data={state:'running',operationId};}else{assert.equal(q.operationId,operationId);r.state='proposed';r.revision=2;r.proposal='## Fixture scoped proposal\n\n- **First step**\n- Verify\n\n| Item | Result |\n| --- | --- |\n| Scope | Ready |\n\n<script>alert(1)</script>';r.proposal_source='observed_owner_review';data={state:'settled',operationId};}}
   res.writeHead(200,{'content-type':'application/json'});return res.end(JSON.stringify(data));
  }
  const file=u.pathname==='/autonomous'?'team-autonomous.html':path.basename(u.pathname);if(!fs.existsSync(path.join(base,file)))return res.writeHead(404).end();
@@ -45,7 +45,11 @@ const server=http.createServer(async(req,res)=>{
   proposalState='ready';await page.reload();await page.getByRole('button',{name:'需求与计划',exact:true}).click();
   await registered.getByRole('button',{name:'送给 Lead',exact:true}).click();
   await registered.getByRole('button',{name:'核对 Lead 回执',exact:true}).click();
-  await registered.getByText('Fixture scoped proposal',{exact:true}).waitFor();
+  await registered.getByRole('heading',{name:'Fixture scoped proposal',exact:true}).waitFor();
+  await registered.getByRole('columnheader',{name:'Item',exact:true}).waitFor();
+  await registered.getByText('人工核对的原网页回复 · 历史模型未证实 · 不作自动执行凭据',{exact:true}).waitFor();
+  assert.equal(await registered.locator('script').count(),0);
+  assert.equal(await registered.locator('.formal-record-markdown').evaluateAll(nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth+1)),true);
   assert.equal(proposalCalls.length,2);assert.equal(proposalCalls[0].id,proposalCalls[1].id);assert.equal(proposalCalls[1].operationId,operationId);
   assert(!all.some(a=>['decideProductRequest','releaseFinalizedTaskPlan','start'].includes(a)));
   assert.deepEqual(errors,[]);await page.close();

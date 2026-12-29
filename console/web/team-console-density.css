@@ -640,3 +640,7 @@ summary.team-module-title>.team-module-icon{margin-inline:.3rem .35rem}
 #roleMergeDialog{max-width:560px;width:calc(100% - 24px)}#roleMergeContent select,#roleMergeContent textarea{width:100%;max-width:100%;margin:6px 0}#roleMergeContent textarea{min-height:72px;resize:vertical}.role-merge-row{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:6px 0}.role-merge-row span{min-width:0;overflow-wrap:anywhere}#roleMergeContent p{overflow-wrap:anywhere;font-size:13px;margin:8px 0}
 
 #observedProposalDialog{max-width:520px;width:calc(100% - 24px)}#observedProposalDialog label{display:block;margin:10px 0}#observedProposalDialog input,#observedProposalDialog select{display:block;width:100%;max-width:100%;margin-top:4px}#observedProposalCommit{overflow-wrap:anywhere}
+
+/* Formal requirement and proposal cards reuse the safe chat Markdown renderer. */
+.formal-record-markdown{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.formal-proposal-details{width:100%;min-width:0;max-width:100%}
