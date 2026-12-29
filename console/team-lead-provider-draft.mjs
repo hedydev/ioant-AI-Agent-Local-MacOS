@@ -168,7 +168,7 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
    const existing=lane?summary(p,lane):null;
    if(lane&&['running','uncertain'].includes(lane.state))return {...existing,eligible:false};
    let review;try{review=revisionInput(p,plans.get(p,{id,requestRevision},binding(p,lead)),expectedVersion);}catch{return existing?{...existing,eligible:false}:null;}
-   return {...existing,eligible:(!lane||lane.state==='not_submitted'&&attempt<MAX_ATTEMPTS||canFollowup(p,lead,lane,attempt))&&!execution.active(p,lead.id)&&eligible(p,lead),pendingCount:review.protectedPending.length};
+   return {...existing,eligible:(!lane||lane.state==='cancelled'||lane.state==='reserved'||lane.state==='not_submitted'&&attempt<MAX_ATTEMPTS||canFollowup(p,lead,lane,attempt))&&!execution.active(p,lead.id)&&eligible(p,lead),pendingCount:review.protectedPending.length};
   },
   status(p,{id,requestRevision,expectedVersion=0}){
    const lead=getLead(p);

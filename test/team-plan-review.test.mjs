@@ -500,6 +500,19 @@ test('few splits in an oversized plan use compact variable-step patch and preser
  assert(get('part81').acceptance.includes('Fixture test passes'));assert.equal(get('part80').requirements,oldTasks[80].requirements.trim());
  assert.deepEqual((await f.board()).tasks,[]);
 });
+test('pre-send cancelled oversized revision remains eligible without replaying a submitted operation',async t=>{
+ let calls=0;
+ const f=fixture(t,{allowPlanInvitations:true,invitationTransport:{ready:async()=>true,send:async()=>{calls++;},inspect:async()=>null}});
+ await f.ownerApprove();
+ const leaves=Array.from({length:82},(_,i)=>({...task('part'+i,'base','alice',i?['part'+(i-1)]:[]),requirements:'Original requirement '+i+' '+('detailed scope '.repeat(35))}));
+ await f.call(f.lead,'propose',{expectedVersion:0,nodes:[{id:'base',title:'Base',kind:'phase'},...leaves,task('gate','base','bob',['part81'])]});
+ for(const n of leaves)await f.feedback(f.alice,n.id,n.id==='part81'?'blocked':'accept',1,n.id==='part81'?'Unresolved dependency':'');
+ await f.feedback(f.bob,'gate');
+ const args={...f.at,expectedVersion:1};
+ await assert.rejects(f.service().sendLeadPlanDraft(scope,args),/lead_draft_prompt_too_large/);
+ const room=await f.service().readPlanRoom(scope,f.at);
+ assert.equal(room.revisionPlanning.state,'cancelled');assert.equal(room.revisionPlanning.eligible,true);assert.equal(calls,0);
+});
 test('a pending Lead revision must not override feedback changed after the send',async t=>{
  let sent;
  const f=fixture(t,{allowPlanInvitations:true,invitationTransport:{
