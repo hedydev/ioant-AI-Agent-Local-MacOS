@@ -7,6 +7,7 @@ export function renderLeadDraftAction(card,r,board,{api,run,refresh}){
  const open=board.taskPlanReviews?.some(p=>p.requestId===r.id&&p.requestRevision===r.revision);
  const status=board.leadPlanDrafts?.find(p=>p.id===r.id&&p.revision===r.revision);
  if(open){const link=el('a','查看分工群 →');link.href='#work-chat';card.append(link);}
+ if(status?.state==='retry_limit'){card.append(el('p','已达三次明确未提交的恢复上限，请先诊断通信。不会自动重发。'));return;}
  if(status?.state==='settled'){
   if(!open)card.append(el('p',labels[status.outcome]??'未能生成分工草案。'));
   if(status.reason)card.append(el('p',status.reason));
@@ -14,8 +15,8 @@ export function renderLeadDraftAction(card,r,board,{api,run,refresh}){
  }
  const pending=['running','uncertain'].includes(status?.state);
  if(open&&!pending)return;
- const note=el('p',status?.state==='uncertain'?'送达未确认，只核对，不重发。':'仅征询 Lead 分工，不会派单。');
- const button=el('button',pending?'核对 Lead 分工回复':'请 Lead 提出分工');
+ const note=el('p',status?.state==='uncertain'?'送达未确认，只核对，不重发。':status?.state==='not_submitted'?'原请求明确未提交，可在同一会话重试一次，不会重复派单。':'仅征询 Lead 分工，不会派单。');
+ const button=el('button',pending?'核对 Lead 分工回复':status?.state==='not_submitted'?'重新请求 Lead 分工':'请 Lead 提出分工');
  button.type='button';
  button.onclick=()=>run(async()=>{
   const result=await api(pending?'reconcileLeadPlanDraft':'sendLeadPlanDraft',{

@@ -88,3 +88,42 @@ test('explicit human-reviewed observed proposal remains separate from native evi
  assert.equal(f.execution.get(p,a.operationId).state,'settled');assert.equal((await f.owner.reviewObserved(p,args)).source,'observed_owner_review');assert.equal(f.calls.length,1);
  assert.equal(f.requests.decide(p,f.args.id,{expectedRevision:2,approve:true}).proposal_source,'observed_owner_review');
 });
+
+import {createLeadProviderDraft} from '../console/team-lead-provider-draft.mjs';
+import {openPlanDraftOperations} from '../console/team-plan-draft-store.mjs';
+function leadDraftFixture(t){
+ const f=fixture(t),p=f.scope.projectKey;
+ f.member.name='Lead';
+ f.requests.propose(p,f.args.id,{expectedRevision:1,proposal:'Build offline game and verify'});
+ f.requests.decide(p,f.args.id,{expectedRevision:2,approve:true});
+ const args={id:f.args.id,requestRevision:3},operations=openPlanDraftOperations(':memory:');t.after(()=>operations.close());
+ let proposed=null;
+ const draft=createLeadProviderDraft({requests:f.requests,members:{list:()=>[f.member],get:()=>f.member},execution:f.execution,operations,
+  plans:{get:()=>proposed,propose:(p,x)=>{assert.equal(proposed,null);proposed=x;}},transport:f.planTransport,stores:{},isReady:()=>true,record:()=>{}});
+ return {...f,p,args,draft,proposed:()=>proposed,backing:f};
+}
+test('Lead draft exact no-submit frees only original lane; explicit fresh retry accepts native draft',async t=>{
+ const f=leadDraftFixture(t),a=await f.draft.send(f.p,f.args);assert.equal(a.state,'running');
+ for(const extra of [{profileId:randomUUID()},{submitted:true},{replyTurnId:'existing'},{verifiedCompletion:true},{eligibleForAutomation:true}]){
+  f.backing.output=unsubmitted(f,a.operationId,extra);assert.equal((await f.draft.reconcile(f.p,{...f.args,operationId:a.operationId})).state,'running');
+ }
+ assert.equal(f.calls.length,1);f.backing.output=unsubmitted(f,a.operationId);
+ assert.equal((await f.draft.reconcile(f.p,{...f.args,operationId:a.operationId})).state,'not_submitted');
+ assert.equal(f.execution.active(f.p,f.member.id),null);assert.equal(f.proposed(),null);
+ assert.equal(f.calls.length,1);
+ const b=await f.draft.send(f.p,f.args);assert.notEqual(b.operationId,a.operationId);assert.equal(b.state,'running');
+ assert.equal((await f.draft.send(f.p,f.args)).operationId,b.operationId);assert.equal(f.calls.length,2);
+ f.backing.output=f.complete(b.operationId,{reply:JSON.stringify({operationId:b.operationId,kind:'plan',nodes:[{id:'p',title:'Stage',kind:'phase'},{id:'x',parentId:'p',title:'Draft',kind:'task',memberId:f.member.id,requiredRole:'lead',requirements:'Draft acceptance',acceptance:['Review only'],dependsOn:[]}]})});
+ assert.equal((await f.draft.reconcile(f.p,{...f.args,operationId:b.operationId})).outcome,'draft_created');
+ assert.equal(f.proposed().sourceOperationId,b.operationId);assert.equal(f.requests.get(f.p,f.args.id).task_plan,null);
+});
+test('Lead planning no-submit retry limit and unrelated plan invitation remain fail-closed',async t=>{
+ const f=leadDraftFixture(t);
+ for(let i=0;i<3;i++){const a=await f.draft.send(f.p,f.args);f.backing.output=unsubmitted(f,a.operationId);assert.equal((await f.draft.reconcile(f.p,{...f.args,operationId:a.operationId})).state,i===2?'retry_limit':'not_submitted');}
+ assert.equal((await f.draft.send(f.p,f.args)).state,'retry_limit');assert.equal(f.calls.length,3);assert.equal(f.proposed(),null);
+ const lane=f.execution.reserve({...f.scope,kind:'instruction',workKey:'plan-review:'+f.args.id+':3:1'});
+ f.execution.transition(f.p,lane.id,{generation:1,expectedState:'reserved',state:'running',verified:true});
+ f.backing.output=unsubmitted(f,lane.id);
+ assert.equal(await f.planTransport.inspect({...f.scope,operationId:lane.id}),null);
+ assert.throws(()=>f.execution.recordLeadDraftNotSubmitted(f.p,lane.id,{memberId:f.member.id,generation:1,workKey:lane.work_key,verified:true}),/proof_required/);
+});

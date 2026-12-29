@@ -47,6 +47,14 @@ export function openEmployeeExecution(file,{allowNew=()=>true}={}){
    if(db.prepare("UPDATE employee_execution SET state='not_submitted',updated_at=? WHERE project=? AND id=? AND generation=? AND state=?").run(Date.now(),p,id,generation,prior.state).changes!==1)throw Error('proposal_retry_stale');
    return get(p,id);
   },
+  // Only a verified original Lead planning receipt, not an arbitrary lane.
+  recordLeadDraftNotSubmitted(p,id,{memberId,generation,workKey,verified=false}={}){
+   if(verified!==true||!/^lead-plan:[a-f0-9-]{36}:[1-9][0-9]*(?::revise:[1-9][0-9]*)?(?::retry:[a-f0-9-]{36})?$/.test(workKey??''))throw Error('lead_draft_retry_proof_required');
+   const prior=get(p,id);
+   if(!prior||prior.member!==memberId||prior.generation!==generation||prior.kind!=='instruction'||prior.work_key!==workKey||!['running','uncertain'].includes(prior.state))throw Error('lead_draft_retry_stale');
+   if(db.prepare("UPDATE employee_execution SET state='not_submitted',updated_at=? WHERE project=? AND id=? AND generation=? AND state=?").run(Date.now(),p,id,generation,prior.state).changes!==1)throw Error('lead_draft_retry_stale');
+   return get(p,id);
+  },
   transition(p,id,{generation,expectedState,state,verified=false}={}){
    const allowed={reserved:['running','cancelled'],running:['settled','uncertain'],uncertain:['settled']};
    if(!allowed[expectedState]?.includes(state)||(state!=='uncertain'&&verified!==true))throw Error('employee_execution_transition_denied');

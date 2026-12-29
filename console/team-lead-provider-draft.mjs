@@ -28,6 +28,15 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
   return 'lead-plan:'+id+':'+revision+(expectedVersion?':revise:'+expectedVersion:'');
  }
  const getLead=p=>members.list(p).find(m=>m.role==='lead');
+ const MAX_ATTEMPTS=3;
+ const latestAttempt=(p,m,k)=>{
+  let lane=execution.find(p,m.id,m.generation,k),attempt=lane?1:0;
+  while(lane?.state==='not_submitted'&&attempt<MAX_ATTEMPTS){
+   const next=execution.find(p,m.id,m.generation,k+':retry:'+lane.id);if(!next)break;
+   lane=next;attempt++;
+  }
+  return {lane,attempt};
+ };
  const eligible=(p,m)=>ready(m)&&isReady(p,m)===true;
  const roster=(p,leadId)=>members.list(p).filter(m=>eligible(p,m)&&(m.id===leadId||!execution.active(p,m.id))).map(m=>({id:m.id,name:m.name,role:m.role,generation:m.generation}));
  function approved(p,id,revision){
@@ -66,20 +75,24 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
  return {
   status(p,{id,requestRevision,expectedVersion=0}){
    const lead=getLead(p);
-   return lead?summary(p,execution.find(p,lead.id,lead.generation,workKey(id,requestRevision,expectedVersion))):null;
+   if(!lead)return null;
+   const {lane,attempt}=latestAttempt(p,lead,workKey(id,requestRevision,expectedVersion));
+   return lane?.state==='not_submitted'&&attempt>=MAX_ATTEMPTS?{...summary(p,lane),state:'retry_limit'}:summary(p,lane);
   },
   async send(p,{id,requestRevision,expectedVersion=0}){
    const k=workKey(id,requestRevision,expectedVersion),r=approved(p,id,requestRevision),lead=getLead(p);
    if(!lead?.session_key)return {state:'blocked'};
    const s=binding(p,lead);
-   const prior=execution.find(p,lead.id,lead.generation,k);
-   if(prior&&!['reserved','cancelled'].includes(prior.state))return summary(p,prior);
-   if(!prior&&execution.active(p,lead.id))return {state:'blocked',reason:'employee_response_busy'};
+   const {lane:prior,attempt}=latestAttempt(p,lead,k);
+   if(prior&&!['reserved','cancelled','not_submitted'].includes(prior.state))return summary(p,prior);
+   if(prior?.state==='not_submitted'&&attempt>=MAX_ATTEMPTS)return {...summary(p,prior),state:'retry_limit'};
+   if((!prior||prior.state==='not_submitted')&&execution.active(p,lead.id))return {state:'blocked',reason:'employee_response_busy'};
+   const attemptKey=prior?.state==='not_submitted'?k+':retry:'+prior.id:prior?.work_key??k;
    const baseline=plans.get(p,{id,requestRevision},s);
    if(expectedVersion)revisionInput(baseline,expectedVersion);
    else if(baseline)throw Error('lead_draft_exists');
    if(!eligible(p,lead)||await transport.ready(s,stores)!==true)return {state:'blocked'};
-   const lane=execution.reserve({projectKey:p,memberId:lead.id,generation:lead.generation,kind:'instruction',workKey:k});
+   const lane=execution.reserve({projectKey:p,memberId:lead.id,generation:lead.generation,kind:'instruction',workKey:attemptKey});
    if(lane.state!=='reserved')return summary(p,lane);
    let text;
    try{
@@ -109,7 +122,7 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
    const k=workKey(id,requestRevision,expectedVersion);
    if(!uuid(operationId))throw Error('invalid_lead_draft');
    const lane=execution.get(p,operationId),op=operations.get(p,operationId),lead=getLead(p);
-   if(lane?.kind!=='instruction'||lane.work_key!==k||!op||!lead?.session_key||
+   if(lane?.kind!=='instruction'||!(lane.work_key===k||lane.work_key.startsWith(k+':retry:'))||!op||!lead?.session_key||
       lead.id!==lane.member||lead.generation!==lane.generation||(op.snapshot.expectedVersion??0)!==expectedVersion||op.snapshot.leadId!==lead.id||
       op.snapshot.generation!==lead.generation)throw Error('lead_draft_scope_changed');
    if(!['running','uncertain'].includes(lane.state))return summary(p,lane);
@@ -118,6 +131,17 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
     const receipt=await transport.inspect({...s,operationId},stores);
     if(receipt?.verified!==true||receipt.operationId!==operationId||receipt.projectKey!==p||
        receipt.memberId!==lead.id||receipt.sessionKey!==lead.session_key||receipt.generation!==lead.generation)return summary(p,lane);
+    if(receipt.notSubmitted===true){
+     approved(p,id,requestRevision);
+     const current=getLead(p),latest=latestAttempt(p,lead,k);
+     if(current?.id!==lead.id||current.generation!==lead.generation||current.session_key!==lead.session_key||latest.lane?.id!==operationId)return summary(p,lane);
+     const existing=plans.get(p,{id,requestRevision},s);
+     if(expectedVersion){if(revisionInput(existing,expectedVersion).digest!==op.snapshot.revisionDigest)throw Error('lead_revision_feedback_changed');}
+     else if(existing)throw Error('lead_draft_exists');
+     const retired=execution.recordLeadDraftNotSubmitted(p,operationId,{memberId:lead.id,generation:lead.generation,workKey:lane.work_key,verified:true});
+     record(p,{action:'plan.lead.reconcile',targetId:id,outcome:'not_submitted'});
+     return latest.attempt>=MAX_ATTEMPTS?{...summary(p,retired),state:'retry_limit'}:summary(p,retired);
+    }
     let outcome;
     try{
      approved(p,id,requestRevision);
