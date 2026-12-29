@@ -479,6 +479,27 @@ test('large split-only plan revision sends compact changes and preserves origina
  assert.deepEqual(get('slice11').dependsOn,['slice11-s1']);assert.deepEqual(get('slice11-s1').dependsOn,['slice10']);
  assert(get('slice11').acceptance.includes('Fixture test passes'));assert.deepEqual((await f.board()).tasks,[]);
 });
+test('few splits in an oversized plan use compact variable-step patch and preserve untouched tasks',async t=>{
+ let sent,receipt;
+ const f=fixture(t,{allowPlanInvitations:true,invitationTransport:{ready:async()=>true,send:async s=>{sent=s;},inspect:async()=>receipt}});
+ await f.ownerApprove();
+ const oldTasks=Array.from({length:82},(_,i)=>({...task('part'+i,'base','alice',i?['part'+(i-1)]:[]),requirements:'Original requirement '+i+' '+('detailed scope '.repeat(35))}));
+ const big=[{id:'base',title:'Base',kind:'phase'},...oldTasks,task('gate','base','bob',['part81'])];
+ await f.call(f.lead,'propose',{expectedVersion:0,nodes:big});
+ for(const n of oldTasks)await f.feedback(f.alice,n.id,n.id==='part81'?'split':'accept',1,n.id==='part81'?'Three independent checks.':'');
+ await f.feedback(f.bob,'gate');
+ const args={...f.at,expectedVersion:1},job=await f.service().sendLeadPlanDraft(scope,args);
+ assert.match(sent.text,/split_patch/);assert.doesNotMatch(sent.text,/"previousPlan":/);assert.doesNotMatch(sent.text,/"nodeId":"part80"/);
+ const steps=Array.from({length:3},(_,i)=>({title:'Check '+i,requirements:'Run check '+i,acceptance:['Check '+i+' passes']}));
+ receipt={...sent,verified:true,reply:JSON.stringify({operationId:job.operationId,kind:'split_patch',items:[{nodeId:'part81',steps}]})};
+ assert.equal((await f.service().reconcileLeadPlanDraft(scope,{...args,operationId:job.operationId})).outcome,'draft_created');
+ const plan=(await f.board()).taskPlanReviews[0],get=id=>plan.nodes.find(n=>n.id===id);
+ assert.equal(plan.nodes.length,big.length+2);assert.deepEqual(plan.feedback,[]);
+ assert.deepEqual(get('gate').dependsOn,['part81']);assert.deepEqual(get('part81-s1').dependsOn,['part80']);
+ assert.deepEqual(get('part81-s2').dependsOn,['part81-s1']);assert.deepEqual(get('part81').dependsOn,['part81-s2']);
+ assert(get('part81').acceptance.includes('Fixture test passes'));assert.equal(get('part80').requirements,oldTasks[80].requirements.trim());
+ assert.deepEqual((await f.board()).tasks,[]);
+});
 test('a pending Lead revision must not override feedback changed after the send',async t=>{
  let sent;
  const f=fixture(t,{allowPlanInvitations:true,invitationTransport:{
@@ -544,6 +565,21 @@ test('public owner and verified Lead close the same employee-reviewed plan witho
  assert.equal(board.taskPlanReviews[0].state,'finalized');
  assert.equal(board.taskPlanReviews[0].feedback.length,3);
  assert.deepEqual(board.tasks,[]);assert.deepEqual(board.dispatches,[]);
+});
+test('large finalization uses lossless compact review rows with the same digest and all acceptance evidence',async t=>{
+ const i=lockTransport();const f=fixture(t,{allowPlanInvitations:true,invitationTransport:i.transport});
+ await f.ownerApprove();
+ const leaves=Array.from({length:90},(_,n)=>({...task('part'+n,'base','alice',n?['part'+(n-1)]:[]),acceptance:['One '+('check '.repeat(7))+n,'Two '+('result '.repeat(7))+n]}));
+ const big=[{id:'base',title:'Base',kind:'phase'},...leaves,task('gate','base','bob',['part89'])];
+ await f.call(f.lead,'propose',{expectedVersion:0,nodes:big});
+ for(const leaf of leaves)await f.feedback(f.alice,leaf.id,'accept',1,'Verified '+leaf.id);
+ await f.feedback(f.bob,'gate');
+ const args={...f.at,version:1},review=await f.service().sendLeadPlanFinalization(scope,args);
+ assert.equal(review.state,'running');assert.match(i.data.sent.text,/无损紧凑表/);
+ const material=JSON.parse(i.data.sent.text.split('）：').at(-1));assert.equal(material.feedback.length,91);
+ const last=material.feedback.find(row=>row[0]==='part89');assert.deepEqual(last[3],leaves[89].acceptance);assert.deepEqual(last[4],['part88']);assert.equal(last[5],'Verified part89');
+ finalizeReceipt(i);assert.equal((await f.service().reconcileLeadPlanFinalization(scope,{...args,operationId:review.operationId})).outcome,'finalized');
+ assert.equal((await f.board()).taskPlanReviews[0].state,'finalized');assert.deepEqual((await f.board()).tasks,[]);
 });
 test('changed employee feedback invalidates the older Lead reply, and a new Lead can request revision',async t=>{
  const i=lockTransport();const f=fixture(t,{allowPlanInvitations:true,invitationTransport:i.transport});

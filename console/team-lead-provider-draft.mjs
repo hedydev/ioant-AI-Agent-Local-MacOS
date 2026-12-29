@@ -84,8 +84,9 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
   const decisions=tasks.filter(n=>feedback.has(n.id)).map(({id})=>{const f=feedback.get(id);return {nodeId:id,decision:f.decision,note:f.note,revision:f.feedbackRevision};});
   const material={baseVersion:expectedVersion,nodes,feedback:decisions,...(protectedPending.length?{pendingFeedback:protectedPending.map(({invitationProof,...v})=>v)}:{})};
   const changes=decisions.filter(f=>f.decision!=='accept');
-  const splitMode=changes.length>=10&&changes.every(f=>f.decision==='split')&&nodes.length+changes.length<=120;
-  return {material,protectedPending,splitMode,digest:createHash('sha256').update(JSON.stringify(protectedPending.length?{material,protectedPending}:material)).digest('base64url')};
+  const splitMode=changes.length>0&&(changes.length>=10||JSON.stringify(material).length>17000)&&changes.every(f=>f.decision==='split')&&nodes.length+changes.length<=120;
+  const maxSplitSteps=splitMode?Math.min(10,1+Math.floor((120-nodes.length)/changes.length)):0;
+  return {material,protectedPending,splitMode,maxSplitSteps,digest:createHash('sha256').update(JSON.stringify(protectedPending.length?{material,protectedPending}:material)).digest('base64url')};
  }
  function assertProtectedPending(review,nodes){
   if(!review?.protectedPending.length)return;
@@ -113,19 +114,22 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
   const required=new Set(review.material.feedback.filter(f=>f.decision==='split').map(f=>f.nodeId)),byId=new Map();
   if(data.items.length!==required.size)throw Error('lead_draft_format_invalid');
   for(const item of data.items){
-   if(!own(item,['nodeId','steps'])||!required.delete(item.nodeId)||!Array.isArray(item.steps)||item.steps.length!==2||
+   if(!own(item,['nodeId','steps'])||!required.delete(item.nodeId)||!Array.isArray(item.steps)||item.steps.length<2||item.steps.length>review.maxSplitSteps||
       item.steps.some(step=>!own(step,['title','requirements','acceptance'])||typeof step.title!=='string'||typeof step.requirements!=='string'||!Array.isArray(step.acceptance)))throw Error('lead_draft_format_invalid');
    byId.set(item.nodeId,item.steps);
   }
   const originalIds=new Set(review.material.nodes.map(n=>n.id));
   const result=review.material.nodes.flatMap(n=>{
    const steps=byId.get(n.id);if(!steps)return [n];
-   const partId=n.id+'-s1';
-   if(originalIds.has(partId))throw Error('lead_draft_format_invalid');
-   const [first,last]=steps;
-   return [{...n,...first,id:partId,dependsOn:n.dependsOn},{...n,...last,id:n.id,dependsOn:[partId],
-    requirements:last.requirements+'；原任务整体验收范围：'+n.requirements,
-    acceptance:[...new Set([...last.acceptance,...n.acceptance])]}];
+   let previous=null;
+   return steps.map((step,i)=>{
+    const last=i===steps.length-1,id=last?n.id:n.id+'-s'+(i+1);
+    if(!last&&originalIds.has(id))throw Error('lead_draft_format_invalid');
+    const next={...n,...step,id,dependsOn:previous?[previous]:n.dependsOn,
+     ...(last?{requirements:step.requirements+'；原任务整体验收范围：'+n.requirements,
+      acceptance:[...new Set([...step.acceptance,...n.acceptance])]}:{})};
+    previous=id;return next;
+   });
   });
   try{
    const validated=validateTeamPlan(result),available=new Map(roster.map(m=>[m.id,m.role]));
@@ -137,8 +141,8 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
   if(review?.splitMode){
    const feedback=new Map(review.material.feedback.filter(f=>f.decision==='split').map(f=>[f.nodeId,f.note]));
    const items=review.material.nodes.filter(n=>feedback.has(n.id)).map(n=>({nodeId:n.id,title:n.title,requirements:n.requirements,acceptance:n.acceptance,feedback:feedback.get(n.id)}));
-   const text='来自项目负责人，经 OpenClaw。请 Lead 仅为实际提出拆分意见的任务给出两步可独立验收的串行分工建议。其余任务、成员、文件边界、原验收条件和待反馈QA任务全部原样保留；不执行工具、不派单。系统把第一步插入原任务前，第二步保留原ID和原任务验收。保持同一员工与原任务范围，不新增外部权限或额外功能。只返回紧凑 JSON，不用 Markdown，严格使用本次 operationId='+operationId+'。'
-    +'格式：{"operationId":"'+operationId+'","kind":"split_patch","items":[{"nodeId":"原任务ID","steps":[{"title":"第一步","requirements":"工作内容","acceptance":["可重复验收"]},{"title":"第二步","requirements":"工作内容","acceptance":["可重复验收"]}]}]}。每个以下原任务必须恰好两步，不遗漏，不更改ID；标题和验收简洁。'
+   const text='来自项目负责人，经 OpenClaw。请 Lead 仅为实际提出拆分意见的任务给出可独立验收的串行分工建议。其余任务、成员、文件边界、原验收条件和待反馈QA任务全部原样保留；不执行工具、不派单。系统将前置步骤插入原任务前，最后一步保留原ID和原任务验收。保持同一员工与原任务范围，不新增外部权限或额外功能。只返回紧凑 JSON，不用 Markdown，严格使用本次 operationId='+operationId+'。'
+    +'格式：{"operationId":"'+operationId+'","kind":"split_patch","items":[{"nodeId":"原任务ID","steps":[{"title":"第一步","requirements":"工作内容","acceptance":["可重复验收"]},{"title":"第二步","requirements":"工作内容","acceptance":["可重复验收"]}]}]}。每个以下原任务必须按实际反馈拆分成2至'+review.maxSplitSteps+'步，不遗漏，不更改ID；标题和验收简洁。'
     +'\n实际拆分意见：'+JSON.stringify(items);
    if(text.length>22000||Buffer.byteLength(text)>40000)throw Error('lead_draft_prompt_too_large');
    return text;
