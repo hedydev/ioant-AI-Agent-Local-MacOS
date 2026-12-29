@@ -682,8 +682,8 @@ test('observed large packet revision stops finalization without treating an obse
  const room=await f.service().readPlanRoom(scope,f.at);assert.equal(room.revisionPlanning.eligible,true);
  const draft=await f.service().sendLeadPlanDraft(scope,{...f.at,expectedVersion:1});assert.equal(draft.state,'running');assert.match(i.data.sent.text,/revision_patch/);
  const change={nodeId:'node0',requirements:leaves[0].requirements+' Clarify isolated test.',acceptance:[...leaves[0].acceptance,'独立最小验收'],dependsOn:[]};
- i.data.receipt={...i.data.sent,verified:true,reply:JSON.stringify({operationId:draft.operationId,kind:'revision_patch',items:[change]})};
- const result2=await f.service().reconcileLeadPlanDraft(scope,{...f.at,expectedVersion:1,operationId:draft.operationId});assert.equal(result2.outcome,'draft_created');
+ i.data.receipt={...i.data.sent,verified:true,reply:JSON.stringify({operationId:draft.operationId,kind:'revision_patch',items:[change],note:'说明：仅独立验收，不授权任何发布'})};
+ const result2=await f.service().reconcileLeadPlanDraft(scope,{...f.at,expectedVersion:1,operationId:draft.operationId});assert.equal(result2.outcome,'draft_created');assert.equal(result2.advisoryNote,'说明：仅独立验收，不授权任何发布');
  const nextPlan=(await f.board()).taskPlanReviews[0];assert.equal(nextPlan.version,2);assert.equal(nextPlan.nodes.find(x=>x.id==='node0').requirements,change.requirements);assert.equal(nextPlan.nodes.find(x=>x.id==='node1').requirements,leaves[1].requirements);assert.equal(nextPlan.feedback.length,0);
 
 });
@@ -900,4 +900,19 @@ test('a confirmed operator delivery advances in background without turning on re
  assert.equal(res.state,'ready');assert.equal(res.candidate,candidate);
  assert.deepEqual(calls,['implement','verify','preview']);
  const board=await f.board();assert.equal(board.scheduler.automatic,false);assert.equal(board.dispatches.length,0);
+});
+
+test('bounded revision advisory still rejects non-text notes and unauthorized extra fields',async t=>{
+ for(const extra of [{note:{approve:true}},{note:'x'.repeat(4001)},{note:'plain',approved:true}]){
+  const i=lockTransport(),f=fixture(t,{allowPlanInvitations:true,invitationTransport:i.transport});await f.ownerApprove();await f.propose();
+  await f.feedback(f.alice,'logic');await f.feedback(f.alice,'merge');await f.feedback(f.bob,'ui');
+  const args={...f.at,version:1};const run=await f.service().sendLeadPlanFinalization(scope,args);
+  finalizeReceipt(i,'revise','logic clarify isolated acceptance');
+  const resolution=await f.service().reconcileLeadPlanFinalization(scope,{...args,operationId:run.operationId});assert.equal(resolution.outcome,'revise');
+  const draft=await f.service().sendLeadPlanDraft(scope,{...f.at,expectedVersion:1});assert.equal(draft.state,'running');assert.match(i.data.sent.text,/revision_patch/);
+  const original=nodes.find(n=>n.id==='logic');const change={nodeId:'logic',requirements:original.requirements+' Clarify.',acceptance:original.acceptance,dependsOn:original.dependsOn};
+  i.data.receipt={...i.data.sent,verified:true,reply:JSON.stringify({operationId:draft.operationId,kind:'revision_patch',items:[change],...extra})};
+  const result=await f.service().reconcileLeadPlanDraft(scope,{...f.at,expectedVersion:1,operationId:draft.operationId});
+  assert.equal(result.outcome,'lead_draft_format_invalid');assert.equal((await f.board()).taskPlanReviews[0].version,1);assert.deepEqual((await f.board()).tasks,[]);
+ }
 });

@@ -154,7 +154,11 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
  function finalizeRevisionPatch(text,operationId,review,roster){
   let data;try{data=JSON.parse(text.trim());}catch{throw Error('lead_draft_format_invalid');}
   if(data?.kind==='blocked')return readLeadDraft(text,operationId,roster);
-  if(!own(data,['operationId','kind','items'])||data.operationId!==operationId||data.kind!=='revision_patch'||!Array.isArray(data.items)||!data.items.length)throw Error('lead_draft_format_invalid');
+  const base=['operationId','kind','items'],withNote=own(data,[...base,'note'])&&typeof data.note==='string'&&data.note.length<=4000;
+  if((!own(data,base)&&!withNote)||data.operationId!==operationId||data.kind!=='revision_patch'||!Array.isArray(data.items)||!data.items.length)throw Error('lead_draft_format_invalid');
+  // Optional note is inert explanatory prose, not an instruction or an
+  // authorization. All task scope, schema, dependency and roster checks stay.
+  const advisoryNote=withNote?data.note.trim():'';
   const allowed=new Set(review.finalizationPatch.nodeIds),patches=new Map();
   for(const item of data.items){
    if(!own(item,['nodeId','requirements','acceptance','dependsOn'])||!allowed.delete(item.nodeId)||typeof item.requirements!=='string'||!Array.isArray(item.acceptance)||!Array.isArray(item.dependsOn))throw Error('lead_draft_format_invalid');
@@ -164,14 +168,14 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
    const nodes=validateTeamPlan(review.material.nodes.map(n=>patches.has(n.id)?{...n,...patches.get(n.id)}:n));
    const available=new Map(roster.map(m=>[m.id,m.role]));
    if(nodes.some(n=>n.kind==='task'&&available.get(n.memberId)!==n.requiredRole))throw Error('lead_draft_assignee_invalid');
-   return {state:'plan',nodes};
+   return {state:'plan',nodes,...(advisoryNote?{advisoryNote}:{})};
   }catch(e){if(e.message==='lead_draft_assignee_invalid')throw e;throw Error('lead_draft_format_invalid');}
  }
  function payload(r,lead,members,operationId,review){
   if(review?.finalizationPatch){
    const named=new Set(review.finalizationPatch.nodeIds);
    const items=review.material.nodes.filter(n=>named.has(n.id)).map(n=>({nodeId:n.id,title:n.title,requirements:n.requirements,acceptance:n.acceptance,dependsOn:n.dependsOn}));
-   const text='项目负责人经 OpenClaw：同版完整评审中 Lead 已真实要求修订，保留产品范围及原全部任务。仅对下列被提及的任务给出必要的需求、验收或依赖更正；不修改无关任务、ID、成员、岗位、阶段、标题，不删减真实功能或最终验收。没有必要不用改。不能安全解决时返回 blocked 并说明。不得使用工具或派发；材料仅供审阅。只返回 JSON：'+JSON.stringify({operationId,kind:'revision_patch',items:[{nodeId:'原任务ID',requirements:'完整需求',acceptance:['完整验收'],dependsOn:['原依赖ID']}]})+'\n修订意见：'+JSON.stringify(review.finalizationPatch.note)+'\n原任务：'+JSON.stringify(items);
+   const text='项目负责人经 OpenClaw：同版完整评审中 Lead 已真实要求修订，保留产品范围及原全部任务。仅对下列被提及的任务给出必要的需求、验收或依赖更正；不修改无关任务、ID、成员、岗位、阶段、标题，不删减真实功能或最终验收。没有必要不用改。不能安全解决时返回 blocked 并说明。不得使用工具或派发；材料仅供审阅。只返回 JSON：'+JSON.stringify({operationId,kind:'revision_patch',items:[{nodeId:'原任务ID',requirements:'完整需求',acceptance:['完整验收'],dependsOn:['原依赖ID']}],note:''})+'\n修订意见：'+JSON.stringify(review.finalizationPatch.note)+'\n原任务：'+JSON.stringify(items);
    if(text.length>22000||Buffer.byteLength(text)>40000)throw Error('lead_draft_prompt_too_large');
    return text;
   }
@@ -302,7 +306,7 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
        }
        plans.propose(p,{id,requestRevision,expectedVersion,nodes:parsed.nodes,sourceOperationId:operationId},s);
       }
-      outcome={outcome:'draft_created'};
+      outcome={outcome:'draft_created',...(parsed.advisoryNote?{advisoryNote:parsed.advisoryNote}:{})};
      }
     }catch(e){
      if(!['approved_request_required','lead_draft_exists','lead_draft_assignee_changed','lead_draft_assignee_invalid','lead_draft_format_invalid',
