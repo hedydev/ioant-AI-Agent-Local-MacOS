@@ -86,15 +86,24 @@ export function createLeadProviderFinalization({plans,members,execution,operatio
  const summary=(p,lane)=>{if(!lane)return null;const op=operations.get(p,lane.id);return {state:lane.state,operationId:lane.id,
   ...(op?.snapshot.partIndex?{partIndex:op.snapshot.partIndex,partCount:op.snapshot.partCount}:{}),...(op?.outcome??{})};};
  const find=(p,lead,key)=>execution.find(p,lead.id,lead.generation,key);
+ const MAX_ATTEMPTS=3;
+ const retryKey=(base,attempt)=>attempt===1?base:base+':retry:'+attempt;
+ const scopedKey=(lane,base)=>[1,2,3].some(attempt=>lane.work_key===retryKey(base,attempt));
+ function pick(p,lead,base){
+  for(let attempt=1;attempt<=MAX_ATTEMPTS;attempt++){
+   const workKey=retryKey(base,attempt),old=find(p,lead,workKey);
+   if(old?.state!=='not_submitted'||attempt===MAX_ATTEMPTS)return {workKey,old,attempt,retryExhausted:old?.state==='not_submitted'&&attempt===MAX_ATTEMPTS};
+  }
+ }
+
  function next(p,args,lead,review){
   const parts=packet(lead,review);
   for(const [i,part] of parts.entries()){
-   const index=i+1,workKey=partKey(args,review.digest,index),old=find(p,lead,workKey),op=old&&operations.get(p,old.id);
+   const index=i+1,attempt=pick(p,lead,partKey(args,review.digest,index)),{old}=attempt,op=old&&operations.get(p,old.id);
    if(old?.state==='settled'&&op?.outcome?.outcome==='part_accepted'&&op.snapshot.leadId===lead.id&&op.snapshot.sessionKey===lead.session_key&&op.snapshot.reviewDigest===review.digest&&op.snapshot.partIndex===index&&op.snapshot.partDigest===partHash(part)&&op.snapshot.partCount===parts.length)continue;
-   return {parts,part,index,workKey,old};
+   return {parts,part,index,...attempt};
   }
-  const workKey=prefix(args)+review.digest;
-  return {parts,index:null,workKey,old:find(p,lead,workKey)};
+  return {parts,index:null,...pick(p,lead,prefix(args)+review.digest)};
  }
  const shift=(p,lane,state)=>execution.transition(p,lane.id,{generation:lane.generation,expectedState:lane.state,state,verified:state!=='uncertain'});
  return {
@@ -112,8 +121,8 @@ export function createLeadProviderFinalization({plans,members,execution,operatio
    try{exact=plans.finalizationSnapshot(p,args,binding(p,lead));}
    catch(e){if(constraints.has(e.message))return {eligible:false};throw e;}
    let step;try{step=next(p,args,lead,exact);}catch(e){if(e.message==='plan_lock_prompt_too_large')return {eligible:false,outcome:e.message,version:args.version};throw e;}
-   return {...summary(p,step.old),...(step.parts.length?{partsAccepted:step.index?step.index-1:step.parts.length,partCount:step.parts.length}:{}),
-    eligible:validLead(lead)&&isReady(p,lead)===true,version:args.version};
+   return {...summary(p,step.old),...(step.retryExhausted?{state:'retry_limit'}:step.attempt>1&&!step.old?{retryPending:true,attempt:step.attempt}:{}),...(step.parts.length?{partsAccepted:step.index?step.index-1:step.parts.length,partCount:step.parts.length}:{}),
+    eligible:!step.retryExhausted&&validLead(lead)&&isReady(p,lead)===true,version:args.version};
   },
   revisionRequest(p,args){
    const lead=findLead(p);if(!lead?.session_key)return null;
@@ -129,6 +138,7 @@ export function createLeadProviderFinalization({plans,members,execution,operatio
    const lead=findLead(p);
    if(!lead?.session_key)return {state:'blocked'};
    const scope=binding(p,lead),review=plans.finalizationSnapshot(p,args,scope),step=next(p,args,lead,review),{workKey,old}=step;
+   if(step.retryExhausted)return {...summary(p,old),state:'retry_limit'};
    if(old&&!['reserved','cancelled'].includes(old.state))return summary(p,old);
    if(!old&&execution.active(p,lead.id))return {state:'blocked',reason:'employee_response_busy'};
    if(!validLead(lead)||isReady(p,lead)!==true||!await transport.ready(scope,stores))return {state:'blocked'};
@@ -166,7 +176,7 @@ export function createLeadProviderFinalization({plans,members,execution,operatio
    const lead=findLead(p),lane=execution.get(p,args.operationId),op=operations.get(p,args.operationId);
    if(!lead?.session_key||!lane||lane.member!==lead.id||lane.generation!==lead.generation||lane.kind!=='instruction'||!op||
     op.snapshot.leadId!==lead.id||op.snapshot.version!==args.version||
-    lane.work_key!==(op.snapshot.partIndex?partKey(args,op.snapshot.reviewDigest,op.snapshot.partIndex):prefix(args)+op.snapshot.reviewDigest))
+    !scopedKey(lane,op.snapshot.partIndex?partKey(args,op.snapshot.reviewDigest,op.snapshot.partIndex):prefix(args)+op.snapshot.reviewDigest))
     throw Error('plan_lock_scope_changed');
    if(lane.state==='settled'&&op.outcome?.outcome==='revise'&&op.outcome.source==='observed_owner_review')return summary(p,lane);
    if(!['running','uncertain'].includes(lane.state)||op.outcome)throw Error('plan_observed_revision_denied');
@@ -191,7 +201,7 @@ export function createLeadProviderFinalization({plans,members,execution,operatio
    if(!validArgs(args)||!uuid(args.operationId))throw Error('invalid_plan_lock_request');
    const lane=execution.get(p,args.operationId),op=operations.get(p,args.operationId),lead=findLead(p);
    if(lane?.kind!=='instruction'||!op||!lead?.session_key||lead.id!==lane.member||lead.generation!==lane.generation||
-      op.snapshot.leadId!==lead.id||op.snapshot.version!==args.version||lane.work_key!==(op.snapshot.partIndex?partKey(args,op.snapshot.reviewDigest,op.snapshot.partIndex):prefix(args)+op.snapshot.reviewDigest))
+      op.snapshot.leadId!==lead.id||op.snapshot.version!==args.version||!scopedKey(lane,op.snapshot.partIndex?partKey(args,op.snapshot.reviewDigest,op.snapshot.partIndex):prefix(args)+op.snapshot.reviewDigest))
     throw Error('plan_lock_scope_changed');
    if(!['running','uncertain'].includes(lane.state))return summary(p,lane);
    if(!op.outcome){
@@ -199,6 +209,14 @@ export function createLeadProviderFinalization({plans,members,execution,operatio
     const receipt=await transport.inspect({...scope,operationId:lane.id},stores);
     if(receipt?.verified!==true||receipt.operationId!==lane.id||receipt.projectKey!==p||
        receipt.memberId!==lead.id||receipt.generation!==lead.generation||receipt.sessionKey!==lead.session_key)return summary(p,lane);
+    if(receipt.notSubmitted===true){
+     const current=findLead(p),review=plans.finalizationSnapshot(p,args,scope),step=next(p,args,lead,review);
+     if(current?.id!==lead.id||current.generation!==lead.generation||current.session_key!==lead.session_key||review.digest!==op.snapshot.reviewDigest||step.old?.id!==lane.id||
+      (op.snapshot.partIndex&&(step.index!==op.snapshot.partIndex||step.parts.length!==op.snapshot.partCount||partHash(step.part)!==op.snapshot.partDigest||op.snapshot.sessionKey!==lead.session_key)))return summary(p,lane);
+     const retired=execution.recordLeadFinalizationNotSubmitted(p,lane.id,{memberId:lead.id,generation:lead.generation,workKey:lane.work_key,verified:true});
+     record(p,{action:'plan.lock.reconcile',outcome:'not_submitted',targetId:args.id});
+     return step.attempt>=MAX_ATTEMPTS?{...summary(p,retired),state:'retry_limit'}:summary(p,retired);
+    }
     let outcome;
     try{
      if(op.snapshot.partIndex){

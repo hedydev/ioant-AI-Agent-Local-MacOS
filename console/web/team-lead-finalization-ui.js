@@ -31,6 +31,8 @@ export function renderLeadFinalization(root,room,{api,refresh,status,active}){
  const part=el('section','');
  part.append(el('h3','Lead 定稿'));
  if(review.partCount)part.append(el('p','大计划材料：'+(review.partsAccepted??Math.max(0,(review.partIndex??1)-1))+'/'+review.partCount+' 段已签收；全部签收后才进入正式定稿。'));
+ if(review.retryPending)part.append(el('p','原定稿消息已明确未提交，可第 '+review.attempt+' 次安全提交同一版审阅材料。'));
+ if(review.state==='retry_limit')part.append(el('p','原定稿消息明确未提交，有限重试已耗尽。暂停并检查通信。'));
  if(review.outcome)part.append(el('p',labels[review.outcome]??'Lead 尚未定稿。'));
  if(review.note)part.append(el('p',review.note));
  if(!pending&&(!review.eligible||review.state==='settled')){
@@ -49,7 +51,7 @@ export function renderLeadFinalization(root,room,{api,refresh,status,active}){
     id:room.requestId,requestRevision:room.requestRevision,version:pending?review.version:room.version,
     ...(pending?{operationId:review.operationId}:{})
    });
-   if(active()){status.textContent=(value.outcome==='part_accepted'?'本段已签收，可继续下一段。':labels[value.outcome])??({blocked:'Lead 暂不可用。',running:'等待 Lead 回复。',uncertain:'结果不确定，仅可核对。'}[value.state]??'');await refresh();}
+   if(active()){status.textContent=(value.outcome==='part_accepted'?'本段已签收，可继续下一段。':labels[value.outcome])??({blocked:'Lead 暂不可用。',running:'等待 Lead 回复。',uncertain:'结果不确定，仅可核对。',not_submitted:'原消息明确未提交，可安全恢复。',retry_limit:'未提交重试耗尽，暂停。'}[value.state]??'');await refresh();}
   }catch(e){if(active())status.textContent='没有定稿：'+(labels[e.message]??e.message);}
   finally{button.disabled=false;}
  };

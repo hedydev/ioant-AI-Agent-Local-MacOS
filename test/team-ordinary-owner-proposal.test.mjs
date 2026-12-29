@@ -177,3 +177,14 @@ test('observed revision-draft transport requires exact revised Lead lane and ver
  const r=await f.planTransport.reviewObservedRevisionDraft(args);assert.equal(r.source,'observed_owner_revision_draft');assert.equal(r.operationId,lane.id);assert.equal(r.verified,undefined);
  assert.equal(await f.planTransport.inspect(args),null);assert.equal(f.calls.length,0);
 });
+
+test('Lead lock native not-submitted proof accepts only exact binding and no original user or reply turn',async t=>{
+ const f=fixture(t),p=f.scope.projectKey,id=f.args.id;
+ const lane=f.execution.reserve({...f.scope,kind:'instruction',workKey:'lead-lock:'+id+':2:1:'+'a'.repeat(43)+':part:1:retry:2'});
+ f.execution.transition(p,lane.id,{generation:1,expectedState:'reserved',state:'running',verified:true});
+ const args={...f.scope,operationId:lane.id};
+ f.output=unsubmitted(f,lane.id,{conversationId:randomUUID()});assert.equal(await f.planTransport.inspect(args),null);
+ f.output=unsubmitted(f,lane.id,{userTurnId:'actual-user'});assert.equal(await f.planTransport.inspect(args),null);
+ f.output=unsubmitted(f,lane.id);assert.equal((await f.planTransport.inspect(args)).notSubmitted,true);
+ assert.equal(await f.transport.inspect(args),null);assert.equal(f.calls.length,0);
+});

@@ -55,6 +55,14 @@ export function openEmployeeExecution(file,{allowNew=()=>true}={}){
    if(db.prepare("UPDATE employee_execution SET state='not_submitted',updated_at=? WHERE project=? AND id=? AND generation=? AND state=?").run(Date.now(),p,id,generation,prior.state).changes!==1)throw Error('lead_draft_retry_stale');
    return get(p,id);
   },
+  // An exact native no-submit receipt may retire only this Lead lock lane.
+  recordLeadFinalizationNotSubmitted(p,id,{memberId,generation,workKey,verified=false}={}){
+   if(verified!==true||!/^lead-lock:[a-f0-9-]{36}:[1-9][0-9]*:[1-9][0-9]*:[A-Za-z0-9_-]{43}(?::part:[1-9][0-9]{0,2})?(?::retry:[23])?$/.test(workKey??''))throw Error('lead_lock_retry_proof_required');
+   const prior=get(p,id);
+   if(!prior||prior.member!==memberId||prior.generation!==generation||prior.kind!=='instruction'||prior.work_key!==workKey||!['running','uncertain'].includes(prior.state))throw Error('lead_lock_retry_stale');
+   if(db.prepare("UPDATE employee_execution SET state='not_submitted',updated_at=? WHERE project=? AND id=? AND generation=? AND state=?").run(Date.now(),p,id,generation,prior.state).changes!==1)throw Error('lead_lock_retry_stale');
+   return get(p,id);
+  },
   // Only the original exact plan-invitation no-submit receipt may release this lane.
   recordPlanInvitationNotSubmitted(p,id,{memberId,generation,workKey,verified=false}={}){
    if(verified!==true||!/^plan-review:[a-f0-9-]{36}:[1-9][0-9]*:[1-9][0-9]*(?::retry:[a-f0-9-]{36})?$/.test(workKey??''))throw Error('plan_invitation_retry_proof_required');

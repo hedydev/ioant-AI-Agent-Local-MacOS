@@ -939,3 +939,37 @@ test('operator-reviewed observed revision creates only a new pending draft with 
  assert.equal(recovered.outcome,'draft_created');assert.equal(recovered.source,'observed_owner_revision_draft');assert.equal(recovered.advisoryNote,'advisory only');
  const board=await f.board(),plan=board.taskPlanReviews[0];assert.equal(plan.version,2);assert.equal(plan.state,'discussion');assert.equal(plan.feedback.length,0);assert.deepEqual(board.tasks,[]);
 });
+
+test('exact Lead finalization not-submitted recovers same digest without reusing request and stops after three attempts',async t=>{
+ const i=lockTransport(),f=fixture(t,{allowPlanInvitations:true,invitationTransport:i.transport});await f.ownerApprove();await f.propose();
+ await f.feedback(f.alice,'logic');await f.feedback(f.alice,'merge');await f.feedback(f.bob,'ui');
+ const args={...f.at,version:1},seen=new Set();let prevDigest=null;
+ for(let attempt=1;attempt<=3;attempt++){
+  const run=await f.service().sendLeadPlanFinalization(scope,args);assert.equal(run.state,'running');assert.ok(!seen.has(run.operationId));seen.add(run.operationId);
+  const digest=/"reviewDigest":"([A-Za-z0-9_-]{43})"/.exec(i.data.sent.text)[1];if(prevDigest)assert.equal(digest,prevDigest);prevDigest=digest;
+  i.data.receipt={...i.data.sent,verified:true,notSubmitted:true,sessionKey:'wrong'};
+  assert.equal((await f.service().reconcileLeadPlanFinalization(scope,{...args,operationId:run.operationId})).state,'running');
+  assert.equal((await f.service().sendLeadPlanFinalization(scope,args)).operationId,run.operationId);
+  i.data.receipt={...i.data.sent,verified:true,notSubmitted:true};
+  const no=await f.service().reconcileLeadPlanFinalization(scope,{...args,operationId:run.operationId});
+  assert.equal(no.state,attempt===3?'retry_limit':'not_submitted');
+  assert.equal((await f.board()).taskPlanReviews[0].state,'discussion');assert.deepEqual((await f.board()).tasks,[]);
+  if(attempt===2)await f.restart();
+ }
+ assert.equal((await f.service().sendLeadPlanFinalization(scope,args)).state,'retry_limit');assert.equal(i.data.count,3);
+});
+
+test('segmented Lead no-submit recovers precisely the same part, then advances only on fresh actual ACK',async t=>{
+ const i=lockTransport(),f=fixture(t,{allowPlanInvitations:true,invitationTransport:i.transport});await f.ownerApprove();
+ const leaves=Array.from({length:60},(_,n)=>({...task('node'+n,'base','alice'),acceptance:['独立验证模块与接口。'.repeat(15)+n]}));
+ await f.call(f.lead,'propose',{expectedVersion:0,nodes:[{id:'base',title:'Base',kind:'phase'},...leaves]});
+ for(const leaf of leaves)await f.feedback(f.alice,leaf.id,'accept',1,'核实原始验收与失败路径。'.repeat(10)+leaf.id);
+ const args={...f.at,version:1},r1=await f.service().sendLeadPlanFinalization(scope,args),h1=JSON.parse(i.data.sent.text.split('\n材料：')[0].split('只返回 JSON：')[1]);assert.equal(r1.partIndex,1);
+ i.data.receipt={...i.data.sent,verified:true,notSubmitted:true};
+ assert.equal((await f.service().reconcileLeadPlanFinalization(scope,{...args,operationId:r1.operationId})).state,'not_submitted');
+ const r2=await f.service().sendLeadPlanFinalization(scope,args),h2=JSON.parse(i.data.sent.text.split('\n材料：')[0].split('只返回 JSON：')[1]);
+ assert.notEqual(r2.operationId,r1.operationId);assert.equal(r2.partIndex,1);assert.equal(h2.partDigest,h1.partDigest);assert.equal(h2.reviewDigest,h1.reviewDigest);
+ i.data.receipt={...i.data.sent,verified:true,reply:JSON.stringify(h2)};
+ assert.equal((await f.service().reconcileLeadPlanFinalization(scope,{...args,operationId:r2.operationId})).outcome,'part_accepted');
+ assert.equal((await f.service().sendLeadPlanFinalization(scope,args)).partIndex,2);assert.deepEqual((await f.board()).tasks,[]);
+});
