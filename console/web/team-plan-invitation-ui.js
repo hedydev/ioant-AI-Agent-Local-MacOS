@@ -1,5 +1,5 @@
 const stateLabels={reserved:'待发送',running:'等待回复',uncertain:'送达未确认，只能核对',settled:'已核对',
- cancelled:'未发送',blocked:'员工会话忙碌或未就绪'};
+ cancelled:'未发送',not_submitted:'明确未提交，可重试',retry_limit:'未提交重试已达上限',blocked:'员工会话忙碌或未就绪'};
 const outcomes={imported:'反馈已回填',invalid_reply:'回复不符合约定，未回填；可在群里手动反馈',
  existing_feedback:'已有反馈，未覆盖',stale_plan:'旧版回复已核对，未更新当前版本'};
 const el=(tag,text)=>{
@@ -18,8 +18,8 @@ export function renderPlanInvitationActions(root,room,{api,refresh,status,active
  const append=(name,request,invite,isLead=false)=>{
   const row=el('p'), checking=['running','uncertain'].includes(invite?.state);
   row.append(el('span',name+' · '+(stateLabels[invite?.state]??'尚未邀请')+' '));
-  if(checking||['reserved','cancelled',undefined].includes(invite?.state)&&room.state==='discussion'){
-   const button=el('button',checking?'核对回复':isLead?'请 Lead 确认自己的分工':'请员工评估');
+  if(checking||['reserved','cancelled','not_submitted',undefined].includes(invite?.state)&&room.state==='discussion'){
+   const button=el('button',checking?'核对回复':invite?.state==='not_submitted'?'重新邀请（原请求未提交）':isLead?'请 Lead 确认自己的分工':'请员工评估');
    button.type='button';
    button.onclick=async()=>{
     if(!active()||button.disabled)return;

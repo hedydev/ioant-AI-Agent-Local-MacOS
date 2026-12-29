@@ -1636,9 +1636,8 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
     const room=planReview.ownerRoomRead(projectKey,args);
     const invitationsEnabled=await planInvitationAllowed(projectKey);ensure();
     const invitations=room.participants.flatMap(m=>{
-     const lane=execution.find(projectKey,m.id,m.generation,
-      'plan-review:'+room.requestId+':'+room.requestRevision+':'+room.version);
-     return lane?[{memberId:m.id,invitationId:lane.id,state:lane.state}]:[];
+     const lane=planInvitations?.status(projectKey,{id:room.requestId,requestRevision:room.requestRevision,version:room.version,memberId:m.id},m);
+     return lane?[{memberId:m.id,...lane}]:[];
     });
     const recovery=members.list(projectKey).flatMap(m=>{
      const lane=execution.active(projectKey,m.id),parts=lane?.work_key.split(':');

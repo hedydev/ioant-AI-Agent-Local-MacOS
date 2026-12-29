@@ -224,6 +224,32 @@ test('verified invitation is sent once, scoped to one employee, and ingests only
  assert.equal((await f.board()).tasks.length,0);
  assert.equal((await f.board()).dispatches.length,0);
 });
+test('verified invitation pre-submit failure can be retried twice with fresh keys and preserved history',async t=>{
+ let sent,receipt,attempt=0;
+ const transport={ready:async()=>true,send:async s=>{attempt++;sent=s;},inspect:async()=>receipt};
+ const f=fixture(t,{invitationTransport:transport,allowPlanInvitations:true});
+ await f.ownerApprove();await f.propose();
+ const args={...f.at,memberId:'alice',version:1};
+ const ids=[];
+ for(let i=0;i<3;i++){
+  const job=await f.service().sendPlanInvitation(scope,args);
+  ids.push(job.invitationId);
+  assert.equal(job.state,'running');
+  assert.equal((await f.service().sendPlanInvitation(scope,args)).invitationId,job.invitationId);
+  receipt={...sent,verified:true,notSubmitted:true,sessionKey:'wrong-session'};
+  assert.equal((await f.service().reconcilePlanInvitation(scope,{...args,invitationId:job.invitationId})).state,'running');
+  receipt={...sent,verified:true,notSubmitted:true};
+  const retired=await f.service().reconcilePlanInvitation(scope,{...args,invitationId:job.invitationId});
+  assert.equal(retired.state,i===2?'retry_limit':'not_submitted');
+  const room=await f.service().readPlanRoom(scope,f.at);
+  assert.equal(room.invitations.find(x=>x.memberId==='alice').state,retired.state);
+  assert.equal(room.feedback.length,0);
+ }
+ assert.equal(new Set(ids).size,3);
+ assert.equal(attempt,3);
+ assert.equal((await f.service().sendPlanInvitation(scope,args)).state,'retry_limit');
+ assert.equal((await f.board()).tasks.length,0);
+});
 test('blocked configuration will not send, and ambiguous stale invite never writes into new plan',async t=>{
  const locked=fixture(t);await locked.ownerApprove();await locked.propose();
  await assert.rejects(locked.service().sendPlanInvitation(scope,{...locked.at,memberId:'alice',version:1}),/plan_invitation_disabled/);

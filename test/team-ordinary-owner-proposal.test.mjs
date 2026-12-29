@@ -117,14 +117,14 @@ test('Lead draft exact no-submit frees only original lane; explicit fresh retry 
  assert.equal((await f.draft.reconcile(f.p,{...f.args,operationId:b.operationId})).outcome,'draft_created');
  assert.equal(f.proposed().sourceOperationId,b.operationId);assert.equal(f.requests.get(f.p,f.args.id).task_plan,null);
 });
-test('Lead planning no-submit retry limit and unrelated plan invitation remain fail-closed',async t=>{
+test('Lead planning no-submit retry limit and distinct invitation proof remain scoped',async t=>{
  const f=leadDraftFixture(t);
  for(let i=0;i<3;i++){const a=await f.draft.send(f.p,f.args);f.backing.output=unsubmitted(f,a.operationId);assert.equal((await f.draft.reconcile(f.p,{...f.args,operationId:a.operationId})).state,i===2?'retry_limit':'not_submitted');}
  assert.equal((await f.draft.send(f.p,f.args)).state,'retry_limit');assert.equal(f.calls.length,3);assert.equal(f.proposed(),null);
  const lane=f.execution.reserve({...f.scope,kind:'instruction',workKey:'plan-review:'+f.args.id+':3:1'});
  f.execution.transition(f.p,lane.id,{generation:1,expectedState:'reserved',state:'running',verified:true});
  f.backing.output=unsubmitted(f,lane.id);
- assert.equal(await f.planTransport.inspect({...f.scope,operationId:lane.id}),null);
+ assert.equal((await f.planTransport.inspect({...f.scope,operationId:lane.id})).notSubmitted,true);
  assert.throws(()=>f.execution.recordLeadDraftNotSubmitted(f.p,lane.id,{memberId:f.member.id,generation:1,workKey:lane.work_key,verified:true}),/proof_required/);
 });
 
