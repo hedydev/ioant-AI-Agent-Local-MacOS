@@ -38,6 +38,16 @@ export function createOrdinaryOwnerProposalTransport({route,resolveScope,observe
    if(!same(b,current(s))||await allowed(s.projectKey)!==true||!lane(s,['running','uncertain'])||out?.state!=='observed_reviewed'||r?.eligibleForAutomation!==false||r.verifiedCompletion!==true||r.submitted!==true||r.modelVerified!==false||r.modelMode!=='instant'||r.requestId!==s.operationId||r.profileId!==b.accountId||r.projectId!==b.projectId||r.conversationId!==b.conversationId||r.userTurnSource!=='observed_ui'||r.replyTurnSource!=='observed_ui'||typeof r.reply!=='string'||!r.reply.trim()||Buffer.byteLength(r.reply)>120000||r.reply.includes('\0'))return null;
    return {projectKey:s.projectKey,memberId:s.memberId,generation:s.generation,sessionKey:s.sessionKey,operationId:s.operationId,source:'observed_owner_review',reply:r.reply};
   },
+  // An explicitly reviewed draft can use an observed exact reply only
+  // with the existing request-bound reconcile credential and original native
+  // model verification. It never becomes a native automated completion.
+  async reviewObservedRevisionDraft(s){
+   const b=current(s),k=execution.get(s.projectKey,s.operationId)?.work_key??'';
+   if(purpose!=='plan-review'||!leadDraftKey.test(k)||!k.includes(':revise:')||!b||!lane(s,['running','uncertain'])||await allowed(s.projectKey)!==true||typeof route.reconcileObserved!=='function')return null;
+   const out=await route.reconcileObserved(b,s.operationId),r=out?.receipt;
+   if(!same(b,current(s))||await allowed(s.projectKey)!==true||!lane(s,['running','uncertain'])||out?.state!=='observed_complete'||r?.eligibleForAutomation!==false||r.verifiedCompletion!==true||r.submitted!==true||r.modelVerified!==true||r.modelMode!=='instant'||r.requestId!==s.operationId||r.profileId!==b.accountId||r.projectId!==b.projectId||r.conversationId!==b.conversationId||r.userTurnSource!=='observed_ui'||r.replyTurnSource!=='observed_ui'||typeof r.reply!=='string'||!r.reply.trim()||Buffer.byteLength(r.reply)>120000||r.reply.includes('\0'))return null;
+   return {projectKey:s.projectKey,memberId:s.memberId,generation:s.generation,sessionKey:s.sessionKey,operationId:s.operationId,source:'observed_owner_revision_draft',reply:r.reply};
+  },
   async inspect(s){
    const b=current(s);if(!b||!lane(s,['running','uncertain'])||await allowed(s.projectKey)!==true)return null;
    const out=await route.inspect(b,s.operationId),r=out?.receipt;

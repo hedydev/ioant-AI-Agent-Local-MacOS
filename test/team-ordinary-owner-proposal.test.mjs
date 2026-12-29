@@ -9,7 +9,7 @@ function fixture(t){
  const base={...scope,route:'ordinary_chrome',conversationId:session,accountId:account,projectId:project,writerNodeId:'node1',creationRequestId:creation,creationPayloadHash:'sha256:'+'a'.repeat(64)};
  const requests=openTeamProductRequests(':memory:'),execution=openEmployeeExecution(':memory:');t.after(()=>{requests.close();execution.close()});
  const f={requests,execution,scope,base,member,b:{...base},allowed:true,observed:true,calls:[],inspects:0,output:null,reviewOutput:null,reviewCalls:0,doc:null};
- const route={available:()=>true,submit:async(b,args)=>{assert.equal(b.creationRequestId,creation);f.calls.push(args);return {state:'sent'};},inspect:async()=>{f.inspects++;return f.output;},reviewObserved:async()=>{f.reviewCalls++;return f.reviewOutput;}};
+ const route={available:()=>true,submit:async(b,args)=>{assert.equal(b.creationRequestId,creation);f.calls.push(args);return {state:'sent'};},inspect:async()=>{f.inspects++;return f.output;},reviewObserved:async()=>{f.reviewCalls++;return f.reviewOutput;},reconcileObserved:async()=>{f.reviewCalls++;return f.reviewOutput;}};
  f.transport=createOrdinaryOwnerProposalTransport({route,resolveScope:()=>f.b,allowed:async k=>k===p&&f.allowed,observeCreated:async()=>f.observed,execution});
  f.planTransport=createOrdinaryOwnerProposalTransport({route,resolveScope:()=>f.b,allowed:async k=>k===p&&f.allowed,observeCreated:async()=>f.observed,execution,purpose:'plan-review'});
  f.owner=createOwnerLeadProposal({requests,members:{list:()=>[member]},execution,transport:f.transport,stores:{},isReady:()=>true,allowed:async k=>k===p&&f.allowed,readObservedDocument:async()=>f.doc});
@@ -157,4 +157,23 @@ test('observed planning receipt is restricted to the exact Lead lock lane and ke
  f.reviewOutput={...f.complete(lane.id,{eligibleForAutomation:false,modelVerified:false,userTurnSource:'observed_ui',replyTurnSource:'observed_ui',reply:'actual observed revision'}),state:'observed_reviewed'};
  assert.equal(await f.transport.reviewObserved({...f.scope,operationId:lane.id}),null);
  const result=await f.planTransport.reviewObserved({...f.scope,operationId:lane.id});assert.equal(result.source,'observed_owner_review');assert.equal(result.reply,'actual observed revision');assert.equal(result.operationId,lane.id);
+});
+
+test('observed revision-draft transport requires exact revised Lead lane and verified original model',async t=>{
+ const f=fixture(t),p=f.scope.projectKey,id=f.args.id;
+ const wrong=f.execution.reserve({...f.scope,kind:'instruction',workKey:'lead-plan:'+id+':2'});
+ f.execution.transition(p,wrong.id,{generation:1,expectedState:'reserved',state:'running',verified:true});
+ assert.equal(await f.planTransport.reviewObservedRevisionDraft({...f.scope,operationId:wrong.id}),null);assert.equal(f.reviewCalls,0);
+ f.execution.transition(p,wrong.id,{generation:1,expectedState:'running',state:'settled',verified:true});
+ const lane=f.execution.reserve({...f.scope,kind:'instruction',workKey:'lead-plan:'+id+':2:revise:1'});
+ f.execution.transition(p,lane.id,{generation:1,expectedState:'reserved',state:'running',verified:true});
+ const args={...f.scope,operationId:lane.id};
+ const good={...f.complete(lane.id,{eligibleForAutomation:false,modelVerified:true,userTurnSource:'observed_ui',replyTurnSource:'observed_ui',reply:'actual observed revision draft'}),state:'observed_complete'};
+ f.reviewOutput={...good,receipt:{...good.receipt,modelVerified:false}};
+ assert.equal(await f.planTransport.reviewObservedRevisionDraft(args),null);
+ f.reviewOutput={...good,receipt:{...good.receipt,conversationId:randomUUID()}};
+ assert.equal(await f.planTransport.reviewObservedRevisionDraft(args),null);
+ f.reviewOutput=good;assert.equal(await f.transport.reviewObservedRevisionDraft(args),null);
+ const r=await f.planTransport.reviewObservedRevisionDraft(args);assert.equal(r.source,'observed_owner_revision_draft');assert.equal(r.operationId,lane.id);assert.equal(r.verified,undefined);
+ assert.equal(await f.planTransport.inspect(args),null);assert.equal(f.calls.length,0);
 });

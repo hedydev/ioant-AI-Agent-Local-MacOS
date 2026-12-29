@@ -81,5 +81,14 @@ export function renderLeadRevision(root,room,{api,refresh,status,active}){
   }catch(e){if(active())status.textContent='未修订：'+e.message;}
   finally{button.disabled=false;}
  };
- part.append(button);root.append(part);
+ part.append(button);
+ if(pending&&review.observedDraftReviewAvailable){
+  const observed=el('button','核对已收到的修订草案（仅观察）');observed.type='button';
+  observed.onclick=async()=>{if(observed.disabled||!active())return;observed.disabled=true;
+   try{const v=await api('reviewObservedLeadRevisionDraft',{id:room.requestId,requestRevision:room.requestRevision,expectedVersion:room.version,operationId:review.operationId,confirm:true});
+    if(active()){status.textContent=v.outcome==='draft_created'?'已核对原回复，新草案仍需成员实际确认；未定稿或派工。':'未形成新草案。';await refresh();}
+   }catch(e){if(active())status.textContent='未核实原修订草案：'+e.message;}finally{observed.disabled=false;}
+  };part.append(observed);
+ }
+ root.append(part);
 }

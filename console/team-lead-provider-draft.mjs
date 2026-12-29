@@ -208,7 +208,11 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
    if(!lead?.session_key)return null;
    const {lane,attempt}=latestAttempt(p,lead,workKey(id,requestRevision,expectedVersion));
    const existing=lane?summary(p,lane):null;
-   if(lane&&['running','uncertain'].includes(lane.state))return {...existing,eligible:false};
+   if(lane&&['running','uncertain'].includes(lane.state)){
+    let observedDraftReviewAvailable=false;
+    try{const r=revisionInput(p,plans.get(p,{id,requestRevision},binding(p,lead)),expectedVersion),op=operations.get(p,lane.id);observedDraftReviewAvailable=!!r.finalizationPatch&&op?.snapshot.revisionDigest===r.digest&&typeof transport.reviewObservedRevisionDraft==='function';}catch{}
+    return {...existing,eligible:false,observedDraftReviewAvailable};
+   }
    let review;try{review=revisionInput(p,plans.get(p,{id,requestRevision},binding(p,lead)),expectedVersion);}catch{return existing?{...existing,eligible:false}:null;}
    return {...existing,eligible:(!lane||lane.state==='cancelled'||lane.state==='reserved'||lane.state==='not_submitted'&&attempt<MAX_ATTEMPTS||canFollowup(p,lead,lane,attempt))&&!execution.active(p,lead.id)&&eligible(p,lead),pendingCount:review.protectedPending.length};
   },
@@ -259,7 +263,11 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
     return summary(p,uncertain);
    }
   },
-  async reconcile(p,{id,requestRevision,operationId,expectedVersion=0}){
+  async reviewObservedRevisionDraft(p,args){
+   if(args.confirm!==true||!Number.isSafeInteger(args.expectedVersion)||args.expectedVersion<1)throw Error('observed_revision_draft_denied');
+   return this.reconcile(p,args,{observed:true});
+  },
+  async reconcile(p,{id,requestRevision,operationId,expectedVersion=0},{observed=false}={}){
    const k=workKey(id,requestRevision,expectedVersion);
    if(!uuid(operationId))throw Error('invalid_lead_draft');
    const lane=execution.get(p,operationId),op=operations.get(p,operationId),lead=getLead(p);
@@ -269,10 +277,20 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
    if(!['running','uncertain'].includes(lane.state))return summary(p,lane);
    if(!op.outcome){
     const s=binding(p,lead);
-    const receipt=await transport.inspect({...s,operationId},stores);
-    if(receipt?.verified!==true||receipt.operationId!==operationId||receipt.projectKey!==p||
-       receipt.memberId!==lead.id||receipt.sessionKey!==lead.session_key||receipt.generation!==lead.generation)return summary(p,lane);
+    if(observed){
+     approved(p,id,requestRevision);
+     const existing=plans.get(p,{id,requestRevision},s),review=revisionInput(p,existing,expectedVersion);
+     if(!review.finalizationPatch||review.digest!==op.snapshot.revisionDigest||latestAttempt(p,lead,k).lane?.id!==operationId)throw Error('observed_revision_draft_denied');
+    }
+    const receipt=observed?await transport.reviewObservedRevisionDraft?.({...s,operationId},stores):await transport.inspect({...s,operationId},stores);
+    if((observed?receipt?.source!=='observed_owner_revision_draft':receipt?.verified!==true)||receipt.operationId!==operationId||receipt.projectKey!==p||
+       receipt.memberId!==lead.id||receipt.sessionKey!==lead.session_key||receipt.generation!==lead.generation){if(observed)throw Error('observed_revision_draft_unverified');return summary(p,lane);}
+    if(observed){
+     const current=getLead(p),currentLane=execution.get(p,operationId),currentOp=operations.get(p,operationId);
+     if(current?.id!==lead.id||current.generation!==lead.generation||current.session_key!==lead.session_key||currentLane?.state!==lane.state||currentOp?.outcome||latestAttempt(p,lead,k).lane?.id!==operationId)throw Error('observed_revision_draft_unverified');
+    }
     if(receipt.notSubmitted===true){
+     if(observed)throw Error('observed_revision_draft_unverified');
      approved(p,id,requestRevision);
      const current=getLead(p),latest=latestAttempt(p,lead,k);
      if(current?.id!==lead.id||current.generation!==lead.generation||current.session_key!==lead.session_key||latest.lane?.id!==operationId)return summary(p,lane);
@@ -290,7 +308,7 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
      const compactReview=currentForRevision?revisionInput(p,currentForRevision,expectedVersion):null;
      if(compactReview&&compactReview.digest!==op.snapshot.revisionDigest)throw Error('lead_revision_feedback_changed');
      const parsed=compactReview?.finalizationPatch?finalizeRevisionPatch(receipt.reply,operationId,compactReview,op.snapshot.members):compactReview?.splitMode?splitPatch(receipt.reply,operationId,compactReview,op.snapshot.members):readLeadDraft(receipt.reply,operationId,op.snapshot.members);
-     if(parsed.state==='blocked')outcome={outcome:'blocked',reason:parsed.reason};
+     if(parsed.state==='blocked'){if(observed)throw Error('observed_revision_draft_denied');outcome={outcome:'blocked',reason:parsed.reason};}
      else{
       const current=plans.get(p,{id,requestRevision},s);
       if(current?.sourceOperationId!==operationId){
@@ -306,9 +324,10 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
        }
        plans.propose(p,{id,requestRevision,expectedVersion,nodes:parsed.nodes,sourceOperationId:operationId},s);
       }
-      outcome={outcome:'draft_created',...(parsed.advisoryNote?{advisoryNote:parsed.advisoryNote}:{})};
+      outcome={outcome:'draft_created',...(observed?{source:'observed_owner_revision_draft'}:{}),...(parsed.advisoryNote?{advisoryNote:parsed.advisoryNote}:{})};
      }
     }catch(e){
+     if(observed)throw e;
      if(!['approved_request_required','lead_draft_exists','lead_draft_assignee_changed','lead_draft_assignee_invalid','lead_draft_format_invalid',
         'lead_revision_feedback_changed','lead_revision_feedback_required','lead_revision_pending_task_changed','plan_access_denied','plan_assignee_unavailable','plan_version_conflict','member_not_found'].includes(e.message))throw e;
      outcome={outcome:e.message};

@@ -916,3 +916,26 @@ test('bounded revision advisory still rejects non-text notes and unauthorized ex
   assert.equal(result.outcome,'lead_draft_format_invalid');assert.equal((await f.board()).taskPlanReviews[0].version,1);assert.deepEqual((await f.board()).tasks,[]);
  }
 });
+
+test('operator-reviewed observed revision creates only a new pending draft with exact prior scope',async t=>{
+ const i=lockTransport();let observed=null;i.transport.reviewObservedRevisionDraft=async()=>observed;
+ const f=fixture(t,{allowPlanInvitations:true,invitationTransport:i.transport});await f.ownerApprove();await f.propose();
+ await f.feedback(f.alice,'logic');await f.feedback(f.alice,'merge');await f.feedback(f.bob,'ui');
+ const args={...f.at,version:1};const run=await f.service().sendLeadPlanFinalization(scope,args);
+ finalizeReceipt(i,'revise','logic clarify isolated acceptance');
+ assert.equal((await f.service().reconcileLeadPlanFinalization(scope,{...args,operationId:run.operationId})).outcome,'revise');
+ const draft=await f.service().sendLeadPlanDraft(scope,{...f.at,expectedVersion:1});const request={...f.at,expectedVersion:1,operationId:draft.operationId,confirm:true};
+ const original=nodes.find(n=>n.id==='logic'),change={nodeId:'logic',requirements:original.requirements+' Clarify isolated test.',acceptance:original.acceptance,dependsOn:original.dependsOn};
+ observed={...i.data.sent,source:'observed_owner_revision_draft',reply:JSON.stringify({operationId:draft.operationId,kind:'revision_patch',items:[change],note:'advisory only'})};
+ i.data.receipt=null;
+ assert.equal((await f.service().reconcileLeadPlanDraft(scope,request)).state,'running');
+ await assert.rejects(f.service().reviewObservedLeadRevisionDraft(scope,{...request,confirm:false}),/denied/);
+ const good=observed;observed={...good,sessionKey:'wrong'};
+ await assert.rejects(f.service().reviewObservedLeadRevisionDraft(scope,request),/unverified/);
+ observed={...good,reply:JSON.stringify({operationId:draft.operationId,kind:'revision_patch',items:[{...change,nodeId:'ui'}]})};
+ await assert.rejects(f.service().reviewObservedLeadRevisionDraft(scope,request),/format_invalid/);
+ assert.equal((await f.board()).taskPlanReviews[0].version,1);
+ observed=good;const recovered=await f.service().reviewObservedLeadRevisionDraft(scope,request);
+ assert.equal(recovered.outcome,'draft_created');assert.equal(recovered.source,'observed_owner_revision_draft');assert.equal(recovered.advisoryNote,'advisory only');
+ const board=await f.board(),plan=board.taskPlanReviews[0];assert.equal(plan.version,2);assert.equal(plan.state,'discussion');assert.equal(plan.feedback.length,0);assert.deepEqual(board.tasks,[]);
+});
