@@ -513,6 +513,28 @@ test('pre-send cancelled oversized revision remains eligible without replaying a
  const room=await f.service().readPlanRoom(scope,f.at);
  assert.equal(room.revisionPlanning.state,'cancelled');assert.equal(room.revisionPlanning.eligible,true);assert.equal(calls,0);
 });
+test('verified malformed compact revision permits bounded fresh correction on same unchanged snapshot',async t=>{
+ let sent,receipt,count=0;
+ const f=fixture(t,{allowPlanInvitations:true,invitationTransport:{ready:async()=>true,send:async s=>{sent=s;count++;},inspect:async()=>receipt}});
+ await f.ownerApprove();
+ const leaves=Array.from({length:82},(_,i)=>({...task('part'+i,'base','alice',i?['part'+(i-1)]:[]),requirements:'Original requirement '+i+' '+('detailed scope '.repeat(35))}));
+ leaves[81].acceptance=Array.from({length:9},(_,i)=>'Original condition '+i);
+ await f.call(f.lead,'propose',{expectedVersion:0,nodes:[{id:'base',title:'Base',kind:'phase'},...leaves,task('gate','base','bob',['part81'])]});
+ for(const n of leaves)await f.feedback(f.alice,n.id,n.id==='part81'?'split':'accept',1,n.id==='part81'?'Nine independent checks':'');
+ await f.feedback(f.bob,'gate');
+ const args={...f.at,expectedVersion:1},first=await f.service().sendLeadPlanDraft(scope,args);
+ assert.match(sent.text,/"maxNewFinalAcceptance":3/);
+ const steps=[{title:'Checks',requirements:'Run intermediate checks',acceptance:['Initial check']},{title:'Final',requirements:'Check final',acceptance:['A','B','C','D']}];
+ receipt={...sent,verified:true,reply:JSON.stringify({operationId:first.operationId,kind:'split_patch',items:[{nodeId:'part81',steps}]})};
+ assert.equal((await f.service().reconcileLeadPlanDraft(scope,{...args,operationId:first.operationId})).outcome,'lead_draft_format_invalid');
+ assert.equal((await f.service().readPlanRoom(scope,f.at)).revisionPlanning.eligible,true);
+ const second=await f.service().sendLeadPlanDraft(scope,args);assert.notEqual(second.operationId,first.operationId);assert.equal(count,2);
+ steps[0].acceptance.push('D');steps[1].acceptance.pop();
+ receipt={...sent,verified:true,reply:JSON.stringify({operationId:second.operationId,kind:'split_patch',items:[{nodeId:'part81',steps}]})};
+ assert.equal((await f.service().reconcileLeadPlanDraft(scope,{...args,operationId:second.operationId})).outcome,'draft_created');
+ const review=(await f.board()).taskPlanReviews[0];assert.equal(review.version,2);
+ assert.equal(review.nodes.find(n=>n.id==='part81').acceptance.length,12);assert(review.nodes.find(n=>n.id==='part81-s1').acceptance.includes('D'));assert.deepEqual(review.feedback,[]);
+});
 test('a pending Lead revision must not override feedback changed after the send',async t=>{
  let sent;
  const f=fixture(t,{allowPlanInvitations:true,invitationTransport:{

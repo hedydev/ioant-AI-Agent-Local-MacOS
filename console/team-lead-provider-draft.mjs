@@ -47,6 +47,17 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
   if(lane?.state!=='settled'||attempt>=MAX_ATTEMPTS)return false;
   const op=operations.get(p,lane.id);
   if(!['blocked','lead_draft_format_invalid','lead_draft_assignee_changed'].includes(op?.outcome?.outcome))return false;
+  // A verified, settled malformed split reply can be corrected with a fresh
+  // operation only for this unchanged reviewed revision and the same Lead.
+  if(op.outcome.outcome==='lead_draft_format_invalid'&&op.snapshot.expectedVersion>0){
+   const scope=/^lead-plan:([^:]+):(\d+):revise:(\d+)(?::.*)?$/.exec(lane.work_key);
+   if(scope&&op.snapshot.leadId===lead.id&&op.snapshot.generation===lead.generation&&Number(scope[3])===op.snapshot.expectedVersion){
+    try{
+     const r=revisionInput(p,plans.get(p,{id:scope[1],requestRevision:Number(scope[2])},binding(p,lead)),op.snapshot.expectedVersion);
+     if(r.splitMode&&r.digest===op.snapshot.revisionDigest)return true;
+    }catch{}
+   }
+  }
   const old=new Set((op.snapshot.members??[]).map(m=>m.id+':'+m.generation+':'+m.role));
   return roster(p,lead.id).some(m=>!old.has(m.id+':'+m.generation+':'+m.role));
  }
@@ -140,9 +151,9 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
  function payload(r,lead,members,operationId,review){
   if(review?.splitMode){
    const feedback=new Map(review.material.feedback.filter(f=>f.decision==='split').map(f=>[f.nodeId,f.note]));
-   const items=review.material.nodes.filter(n=>feedback.has(n.id)).map(n=>({nodeId:n.id,title:n.title,requirements:n.requirements,acceptance:n.acceptance,feedback:feedback.get(n.id)}));
+   const items=review.material.nodes.filter(n=>feedback.has(n.id)).map(n=>({nodeId:n.id,title:n.title,requirements:n.requirements,acceptance:n.acceptance,maxNewFinalAcceptance:12-new Set(n.acceptance).size,feedback:feedback.get(n.id)}));
    const text='来自项目负责人，经 OpenClaw。请 Lead 仅为实际提出拆分意见的任务给出可独立验收的串行分工建议。其余任务、成员、文件边界、原验收条件和待反馈QA任务全部原样保留；不执行工具、不派单。系统将前置步骤插入原任务前，最后一步保留原ID和原任务验收。保持同一员工与原任务范围，不新增外部权限或额外功能。只返回紧凑 JSON，不用 Markdown，严格使用本次 operationId='+operationId+'。'
-    +'格式：{"operationId":"'+operationId+'","kind":"split_patch","items":[{"nodeId":"原任务ID","steps":[{"title":"第一步","requirements":"工作内容","acceptance":["可重复验收"]},{"title":"第二步","requirements":"工作内容","acceptance":["可重复验收"]}]}]}。每个以下原任务必须按实际反馈拆分成2至'+review.maxSplitSteps+'步，不遗漏，不更改ID；标题和验收简洁。'
+    +'格式：{"operationId":"'+operationId+'","kind":"split_patch","items":[{"nodeId":"原任务ID","steps":[{"title":"第一步","requirements":"工作内容","acceptance":["可重复验收"]},{"title":"第二步","requirements":"工作内容","acceptance":["可重复验收"]}]}]}。每个以下原任务必须按实际反馈拆分成2至'+review.maxSplitSteps+'步，不遗漏，不更改ID；标题和验收简洁。最后一步原验收会由系统原样追加，新增加的验收条数不能超过该任务 maxNewFinalAcceptance；超过的独立验收条件放入前置步骤，不得省略。原任务验收可从最后一步回传中省略重复项。'
     +'\n实际拆分意见：'+JSON.stringify(items);
    if(text.length>22000||Buffer.byteLength(text)>40000)throw Error('lead_draft_prompt_too_large');
    return text;
