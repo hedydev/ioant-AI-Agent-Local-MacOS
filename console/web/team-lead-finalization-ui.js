@@ -53,7 +53,16 @@ export function renderLeadFinalization(root,room,{api,refresh,status,active}){
   }catch(e){if(active())status.textContent='没有定稿：'+(labels[e.message]??e.message);}
   finally{button.disabled=false;}
  };
- part.append(button);root.append(part);
+ part.append(button);
+ if(pending){
+  const observed=el('button','核对已收到的修订意见（仅观察）');observed.type='button';
+  observed.onclick=async()=>{if(observed.disabled||!active())return;observed.disabled=true;
+   try{const v=await api('reviewObservedLeadRevision',{id:room.requestId,requestRevision:room.requestRevision,version:review.version,operationId:review.operationId,confirm:true});
+    if(active()){status.textContent=v.outcome==='revise'?'已核对修订意见；尚未定稿。':'未定稿。';await refresh();}
+   }catch(e){if(active())status.textContent='未核实修订意见：'+(labels[e.message]??e.message);}finally{observed.disabled=false;}
+  };part.append(observed);
+ }
+ root.append(part);
 }
 
 export function renderLeadRevision(root,room,{api,refresh,status,active}){

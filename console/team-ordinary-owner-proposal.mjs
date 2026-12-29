@@ -10,6 +10,7 @@ export function createOrdinaryOwnerProposalTransport({route,resolveScope,observe
  const proposalKey=new RegExp('^owner-proposal:'+requestId+':'+rev+'(?::retry:'+requestId+')?$');
  const leadDraftKey=new RegExp('^lead-plan:'+requestId+':'+rev+'(?::revise:'+rev+')?(?::(?:retry|followup):'+requestId+')?$');
  const invitationKey=new RegExp('^plan-review:'+requestId+':'+rev+':'+rev+'(?::retry:'+requestId+')?$');
+ const lockKey=new RegExp('^lead-lock:'+requestId+':'+rev+':'+rev+':[A-Za-z0-9_-]{43}(?::part:(?:[1-9]|[1-9][0-9]|1[01][0-9]|120))?$');
  const reviewKey=new RegExp('^(?:lead-plan:'+requestId+':'+rev+'(?::revise:'+rev+')?(?::(?:retry|followup):'+requestId+')?|lead-lock:'+requestId+':'+rev+':'+rev+':[A-Za-z0-9_-]{43}(?::part:(?:[1-9]|[1-9][0-9]|1[01][0-9]|120))?|plan-review:'+requestId+':'+rev+':'+rev+'(?::retry:'+requestId+')?)$');
  const keyAllowed=k=>(purpose==='owner-proposal'?proposalKey:reviewKey).test(k??'');
  const current=s=>{
@@ -32,7 +33,7 @@ export function createOrdinaryOwnerProposalTransport({route,resolveScope,observe
    return result;
   },
   async reviewObserved(s){
-   const b=current(s);if(purpose!=='owner-proposal'||!b||!lane(s,['running','uncertain'])||await allowed(s.projectKey)!==true||typeof route.reviewObserved!=='function')return null;
+   const b=current(s),isLock=purpose==='plan-review'&&lockKey.test(execution.get(s.projectKey,s.operationId)?.work_key??'');if(purpose!=='owner-proposal'&&!isLock||!b||!lane(s,['running','uncertain'])||await allowed(s.projectKey)!==true||typeof route.reviewObserved!=='function')return null;
    const out=await route.reviewObserved(b,s.operationId),r=out?.receipt;
    if(!same(b,current(s))||await allowed(s.projectKey)!==true||!lane(s,['running','uncertain'])||out?.state!=='observed_reviewed'||r?.eligibleForAutomation!==false||r.verifiedCompletion!==true||r.submitted!==true||r.modelVerified!==false||r.modelMode!=='instant'||r.requestId!==s.operationId||r.profileId!==b.accountId||r.projectId!==b.projectId||r.conversationId!==b.conversationId||r.userTurnSource!=='observed_ui'||r.replyTurnSource!=='observed_ui'||typeof r.reply!=='string'||!r.reply.trim()||Buffer.byteLength(r.reply)>120000||r.reply.includes('\0'))return null;
    return {projectKey:s.projectKey,memberId:s.memberId,generation:s.generation,sessionKey:s.sessionKey,operationId:s.operationId,source:'observed_owner_review',reply:r.reply};

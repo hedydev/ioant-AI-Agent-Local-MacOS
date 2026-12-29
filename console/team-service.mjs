@@ -520,11 +520,11 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
   const ordinaryPlanTransport=ordinaryRoute?createOrdinaryOwnerProposalTransport({route:ordinaryRoute,execution,allowed:ordinaryPlanAllowed,purpose:'plan-review',
    resolveScope:s=>chatRegistryScope(s.projectKey,s.memberId,s.generation),observeCreated:async s=>{const pin=createdPin(s);return !!pin&&await ordinaryConfig.observeCreated(pin);}}):null;
   const planTransportFor=s=>ordinaryAssigned(s)?ordinaryPlanTransport:adapters.planReviewTransport;
-  const planTextTransport={ready:(s,st)=>planTransportFor(s)?.ready(s,st)??false,send:(s,st)=>{const tr=planTransportFor(s);if(!tr)throw Error('plan_review_provider_not_configured');return tr.send(s,st);},inspect:(s,st)=>planTransportFor(s)?.inspect(s,st)??null};
+  const planTextTransport={ready:(s,st)=>planTransportFor(s)?.ready(s,st)??false,send:(s,st)=>{const tr=planTransportFor(s);if(!tr)throw Error('plan_review_provider_not_configured');return tr.send(s,st);},inspect:(s,st)=>planTransportFor(s)?.inspect(s,st)??null,reviewObserved:(s,st)=>planTransportFor(s)?.reviewObserved?.(s,st)??null};
   const planMemberReady=(p,m)=>{const s={projectKey:p,memberId:m.id,generation:m.generation};if(!onboardingReceipts.ready(p,m.id,m.generation,roleProfiles.get(p,m.role)?.revision??0))return false;if(!ordinaryAssigned(s))return !!adapters.planReviewTransport;const scope=chatRegistryScope(p,m.id,m.generation);return !!ordinaryPlanTransport&&adapters.ordinaryPlanReviewEnabled?.(p)===true&&!!scope&&!!createdPin(scope)&&ordinaryRoute.available(scope);};
   const draftOps=adapters.planReviewTransport||ordinaryPlanTransport?open(openPlanDraftOperations,'plan-draft-operations'):null;
   const leadDraft=draftOps?createLeadProviderDraft({requests:productRequests,plans:planReview,members,execution,
-   operations:draftOps,transport:planTextTransport,stores,isReady:planMemberReady,
+   operations:draftOps,transport:planTextTransport,stores,isReady:planMemberReady,finalizationRevision:(p,args)=>leadFinalization?.revisionRequest(p,args),
    record:(p,e)=>recordBehavior(p,{actorKind:'operator',actorId:'operator',source:'console',...e})}):null;
   const leadFinalization=draftOps?createLeadProviderFinalization({plans:planReview,members,execution,
    operations:draftOps,transport:planTextTransport,stores,isReady:planMemberReady,
@@ -1654,6 +1654,10 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
    async reconcileLeadPlanFinalization(projectKey,args){
     ensure();if(!await planInvitationAllowed(projectKey))throw Error('plan_invitation_disabled');ensure();
     return leadFinalization.reconcile(projectKey,args);
+   },
+   async reviewObservedLeadRevision(projectKey,args){
+    ensure();if(!await planInvitationAllowed(projectKey))throw Error('plan_invitation_disabled');ensure();
+    return leadFinalization.reviewObservedRevision(projectKey,args);
    },
    async sendLeadPlanDraft(projectKey,args){
     ensure();if(!await planInvitationAllowed(projectKey))throw Error('plan_invitation_disabled');ensure();

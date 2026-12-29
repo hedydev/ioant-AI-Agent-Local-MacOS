@@ -145,3 +145,16 @@ test('long native blocked reason retained; only changed eligible roster allows a
  assert.equal((await f.draft.reconcile(f.p,{...f.args,operationId:b.operationId})).outcome,'blocked');
  assert.equal(f.draft.status(f.p,f.args).state,'settled');
 });
+
+test('observed planning receipt is restricted to the exact Lead lock lane and keeps observed provenance',async t=>{
+ const f=fixture(t),p=f.scope.projectKey,id=f.args.id;
+ const wrong=f.execution.reserve({...f.scope,kind:'instruction',workKey:'plan-review:'+id+':2:1'});
+ f.execution.transition(p,wrong.id,{generation:1,expectedState:'reserved',state:'running',verified:true});
+ assert.equal(await f.planTransport.reviewObserved({...f.scope,operationId:wrong.id}),null);
+ f.execution.transition(p,wrong.id,{generation:1,expectedState:'running',state:'settled',verified:true});
+ const lane=f.execution.reserve({...f.scope,kind:'instruction',workKey:'lead-lock:'+id+':2:1:'+'a'.repeat(43)+':part:1'});
+ f.execution.transition(p,lane.id,{generation:1,expectedState:'reserved',state:'running',verified:true});
+ f.reviewOutput={...f.complete(lane.id,{eligibleForAutomation:false,modelVerified:false,userTurnSource:'observed_ui',replyTurnSource:'observed_ui',reply:'actual observed revision'}),state:'observed_reviewed'};
+ assert.equal(await f.transport.reviewObserved({...f.scope,operationId:lane.id}),null);
+ const result=await f.planTransport.reviewObserved({...f.scope,operationId:lane.id});assert.equal(result.source,'observed_owner_review');assert.equal(result.reply,'actual observed revision');assert.equal(result.operationId,lane.id);
+});

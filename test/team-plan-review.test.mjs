@@ -658,6 +658,36 @@ test('oversized full review is losslessly segmented, exact receipts survive rest
  assert.equal(i.data.count,total+1);assert.deepEqual((await f.board()).tasks,[]);
 });
 
+test('observed large packet revision stops finalization without treating an observed ACK as proof',async t=>{
+ const i=lockTransport();let observed=null;i.transport.reviewObserved=async()=>observed;
+ const f=fixture(t,{allowPlanInvitations:true,invitationTransport:i.transport});await f.ownerApprove();
+ const leaves=Array.from({length:60},(_,n)=>({...task('node'+n,'base','alice'),acceptance:['独立验证模块与接口。'.repeat(15)+n]}));
+ await f.call(f.lead,'propose',{expectedVersion:0,nodes:[{id:'base',title:'Base',kind:'phase'},...leaves]});
+ for(const leaf of leaves)await f.feedback(f.alice,leaf.id,'accept',1,'核实原始验收与失败路径。'.repeat(10)+leaf.id);
+ const args={...f.at,version:1},run=await f.service().sendLeadPlanFinalization(scope,args);
+ assert.equal(run.partIndex,1);const header=JSON.parse(i.data.sent.text.split('\n材料：')[0].split('只返回 JSON：')[1]);
+ const req={...args,operationId:run.operationId,confirm:true};
+ observed={...i.data.sent,source:'observed_owner_review',reply:JSON.stringify(header)};
+ await assert.rejects(f.service().reviewObservedLeadRevision(scope,{...req,confirm:false}),/denied/);
+ await assert.rejects(f.service().reviewObservedLeadRevision(scope,req),/plan_observed_revision_only/);
+ assert.equal((await f.board()).taskPlanReviews[0].state,'discussion');
+ observed.reply=JSON.stringify({...header,decision:'revise',partDigest:'wrong',note:'node0 clarify test'});
+ await assert.rejects(f.service().reviewObservedLeadRevision(scope,req),/plan_lock_reply_invalid/);
+ observed.reply=JSON.stringify({...header,decision:'revise',note:'node0 clarify isolated acceptance'});
+ const result=await f.service().reviewObservedLeadRevision(scope,req);
+ assert.equal(result.outcome,'revise');assert.equal(result.source,'observed_owner_review');assert.equal(result.note,'node0 clarify isolated acceptance');
+ assert.equal((await f.service().reviewObservedLeadRevision(scope,req)).outcome,'revise');
+ assert.equal((await f.board()).taskPlanReviews[0].state,'discussion');assert.equal((await f.board()).taskPlanReviews[0].feedback.length,60);assert.deepEqual((await f.board()).tasks,[]);
+ assert.equal(i.data.count,1);
+ const room=await f.service().readPlanRoom(scope,f.at);assert.equal(room.revisionPlanning.eligible,true);
+ const draft=await f.service().sendLeadPlanDraft(scope,{...f.at,expectedVersion:1});assert.equal(draft.state,'running');assert.match(i.data.sent.text,/revision_patch/);
+ const change={nodeId:'node0',requirements:leaves[0].requirements+' Clarify isolated test.',acceptance:[...leaves[0].acceptance,'独立最小验收'],dependsOn:[]};
+ i.data.receipt={...i.data.sent,verified:true,reply:JSON.stringify({operationId:draft.operationId,kind:'revision_patch',items:[change]})};
+ const result2=await f.service().reconcileLeadPlanDraft(scope,{...f.at,expectedVersion:1,operationId:draft.operationId});assert.equal(result2.outcome,'draft_created');
+ const nextPlan=(await f.board()).taskPlanReviews[0];assert.equal(nextPlan.version,2);assert.equal(nextPlan.nodes.find(x=>x.id==='node0').requirements,change.requirements);assert.equal(nextPlan.nodes.find(x=>x.id==='node1').requirements,leaves[1].requirements);assert.equal(nextPlan.feedback.length,0);
+
+});
+
 test('changed employee feedback invalidates the older Lead reply, and a new Lead can request revision',async t=>{
  const i=lockTransport();const f=fixture(t,{allowPlanInvitations:true,invitationTransport:i.transport});
  await f.ownerApprove();await f.propose();

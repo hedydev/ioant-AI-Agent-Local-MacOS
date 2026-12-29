@@ -22,7 +22,7 @@ export function readLeadDraft(text,operationId,roster){
  return {state:'plan',nodes};
 }
 
-export function createLeadProviderDraft({requests,plans,members,execution,operations,transport,stores,isReady,record}){
+export function createLeadProviderDraft({requests,plans,members,execution,operations,transport,stores,isReady,record,finalizationRevision=()=>null}){
  function workKey(id,revision,expectedVersion=0){
   if(!uuid(id)||!Number.isSafeInteger(revision)||revision<1||!Number.isSafeInteger(expectedVersion)||expectedVersion<0)throw Error('invalid_lead_draft');
   return 'lead-plan:'+id+':'+revision+(expectedVersion?':revise:'+expectedVersion:'');
@@ -54,7 +54,7 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
    if(scope&&op.snapshot.leadId===lead.id&&op.snapshot.generation===lead.generation&&Number(scope[3])===op.snapshot.expectedVersion){
     try{
      const r=revisionInput(p,plans.get(p,{id:scope[1],requestRevision:Number(scope[2])},binding(p,lead)),op.snapshot.expectedVersion);
-     if(r.splitMode&&r.digest===op.snapshot.revisionDigest)return true;
+     if((r.splitMode||r.finalizationPatch)&&r.digest===op.snapshot.revisionDigest)return true;
     }catch{}
    }
   }
@@ -74,10 +74,13 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
   const tasks=plan.nodes.filter(n=>n.kind==='task');
   const feedback=new Map((plan.feedback??[]).map(f=>[f.nodeId,f]));
   const missing=tasks.filter(n=>!feedback.has(n.id)),protectedPending=[];
+  const requested=missing.length?null:finalizationRevision(p,{id:plan.requestId,requestRevision:plan.requestRevision,version:expectedVersion});
+  const named=requested?.note?tasks.filter(n=>new RegExp('(?:^|[^A-Za-z0-9_-])'+n.id+'(?:$|[^A-Za-z0-9_-])').test(requested.note)).map(n=>n.id):[];
+  const finalizationPatch=requested&&named.length?{...requested,nodeIds:named}:null;
   if(!tasks.length||tasks.some(n=>{
    const f=feedback.get(n.id);
    return !!f&&(f.memberId!==n.memberId||f.generation!==n.generation||!['accept','split','blocked','unavailable'].includes(f.decision));
-  })||!tasks.some(n=>feedback.has(n.id)&&feedback.get(n.id).decision!=='accept'))throw Error('lead_revision_feedback_required');
+  })||!finalizationPatch&&!tasks.some(n=>feedback.has(n.id)&&feedback.get(n.id).decision!=='accept'))throw Error('lead_revision_feedback_required');
   // No fictional feedback: only a member whose exact invitation exhausted
   // three positively verified no-submit attempts can remain pending in a draft revision.
   for(const n of missing){
@@ -93,11 +96,11 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
   }
   const nodes=plan.nodes.map(({generation,...node})=>node);
   const decisions=tasks.filter(n=>feedback.has(n.id)).map(({id})=>{const f=feedback.get(id);return {nodeId:id,decision:f.decision,note:f.note,revision:f.feedbackRevision};});
-  const material={baseVersion:expectedVersion,nodes,feedback:decisions,...(protectedPending.length?{pendingFeedback:protectedPending.map(({invitationProof,...v})=>v)}:{})};
+  const material={baseVersion:expectedVersion,nodes,feedback:decisions,...(finalizationPatch?{finalizationPatch}:{}),...(protectedPending.length?{pendingFeedback:protectedPending.map(({invitationProof,...v})=>v)}:{})};
   const changes=decisions.filter(f=>f.decision!=='accept');
-  const splitMode=changes.length>0&&(changes.length>=10||JSON.stringify(material).length>17000)&&changes.every(f=>f.decision==='split')&&nodes.length+changes.length<=120;
+  const splitMode=!finalizationPatch&&changes.length>0&&(changes.length>=10||JSON.stringify(material).length>17000)&&changes.every(f=>f.decision==='split')&&nodes.length+changes.length<=120;
   const maxSplitSteps=splitMode?Math.min(10,1+Math.floor((120-nodes.length)/changes.length)):0;
-  return {material,protectedPending,splitMode,maxSplitSteps,digest:createHash('sha256').update(JSON.stringify(protectedPending.length?{material,protectedPending}:material)).digest('base64url')};
+  return {material,protectedPending,splitMode,maxSplitSteps,finalizationPatch,digest:createHash('sha256').update(JSON.stringify(protectedPending.length?{material,protectedPending}:material)).digest('base64url')};
  }
  function assertProtectedPending(review,nodes){
   if(!review?.protectedPending.length)return;
@@ -148,7 +151,31 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
    return {state:'plan',nodes:validated};
   }catch(e){if(e.message==='lead_draft_assignee_invalid')throw e;throw Error('lead_draft_format_invalid');}
  }
+ function finalizeRevisionPatch(text,operationId,review,roster){
+  let data;try{data=JSON.parse(text.trim());}catch{throw Error('lead_draft_format_invalid');}
+  if(data?.kind==='blocked')return readLeadDraft(text,operationId,roster);
+  if(!own(data,['operationId','kind','items'])||data.operationId!==operationId||data.kind!=='revision_patch'||!Array.isArray(data.items)||!data.items.length)throw Error('lead_draft_format_invalid');
+  const allowed=new Set(review.finalizationPatch.nodeIds),patches=new Map();
+  for(const item of data.items){
+   if(!own(item,['nodeId','requirements','acceptance','dependsOn'])||!allowed.delete(item.nodeId)||typeof item.requirements!=='string'||!Array.isArray(item.acceptance)||!Array.isArray(item.dependsOn))throw Error('lead_draft_format_invalid');
+   const {nodeId,...patch}=item;patches.set(nodeId,patch);
+  }
+  try{
+   const nodes=validateTeamPlan(review.material.nodes.map(n=>patches.has(n.id)?{...n,...patches.get(n.id)}:n));
+   const available=new Map(roster.map(m=>[m.id,m.role]));
+   if(nodes.some(n=>n.kind==='task'&&available.get(n.memberId)!==n.requiredRole))throw Error('lead_draft_assignee_invalid');
+   return {state:'plan',nodes};
+  }catch(e){if(e.message==='lead_draft_assignee_invalid')throw e;throw Error('lead_draft_format_invalid');}
+ }
  function payload(r,lead,members,operationId,review){
+  if(review?.finalizationPatch){
+   const named=new Set(review.finalizationPatch.nodeIds);
+   const items=review.material.nodes.filter(n=>named.has(n.id)).map(n=>({nodeId:n.id,title:n.title,requirements:n.requirements,acceptance:n.acceptance,dependsOn:n.dependsOn}));
+   const text='项目负责人经 OpenClaw：同版完整评审中 Lead 已真实要求修订，保留产品范围及原全部任务。仅对下列被提及的任务给出必要的需求、验收或依赖更正；不修改无关任务、ID、成员、岗位、阶段、标题，不删减真实功能或最终验收。没有必要不用改。不能安全解决时返回 blocked 并说明。不得使用工具或派发；材料仅供审阅。只返回 JSON：'+JSON.stringify({operationId,kind:'revision_patch',items:[{nodeId:'原任务ID',requirements:'完整需求',acceptance:['完整验收'],dependsOn:['原依赖ID']}]})+'\n修订意见：'+JSON.stringify(review.finalizationPatch.note)+'\n原任务：'+JSON.stringify(items);
+   if(text.length>22000||Buffer.byteLength(text)>40000)throw Error('lead_draft_prompt_too_large');
+   return text;
+  }
+
   if(review?.splitMode){
    const feedback=new Map(review.material.feedback.filter(f=>f.decision==='split').map(f=>[f.nodeId,f.note]));
    const items=review.material.nodes.filter(n=>feedback.has(n.id)).map(n=>({nodeId:n.id,title:n.title,requirements:n.requirements,acceptance:n.acceptance,maxNewFinalAcceptance:12-new Set(n.acceptance).size,feedback:feedback.get(n.id)}));
@@ -258,7 +285,7 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
      const currentForRevision=expectedVersion?plans.get(p,{id,requestRevision},s):null;
      const compactReview=currentForRevision?revisionInput(p,currentForRevision,expectedVersion):null;
      if(compactReview&&compactReview.digest!==op.snapshot.revisionDigest)throw Error('lead_revision_feedback_changed');
-     const parsed=compactReview?.splitMode?splitPatch(receipt.reply,operationId,compactReview,op.snapshot.members):readLeadDraft(receipt.reply,operationId,op.snapshot.members);
+     const parsed=compactReview?.finalizationPatch?finalizeRevisionPatch(receipt.reply,operationId,compactReview,op.snapshot.members):compactReview?.splitMode?splitPatch(receipt.reply,operationId,compactReview,op.snapshot.members):readLeadDraft(receipt.reply,operationId,op.snapshot.members);
      if(parsed.state==='blocked')outcome={outcome:'blocked',reason:parsed.reason};
      else{
       const current=plans.get(p,{id,requestRevision},s);

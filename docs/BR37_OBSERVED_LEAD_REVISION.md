@@ -1,0 +1,4 @@
+# BR-37: observed Lead revision feedback
+A submitted review may have a genuine visible reply even when the original native model or message receipt was lost. The separately authenticated owner can reconcile a matching full observed reply on the exact plan-lock operation. This is not native proof. It can record only a valid request to revise: no ACK, no finalization, no execution grant. The source and actual reply digest remain recorded.
+
+A genuine same-version revision request with exact referenced task IDs can activate a compact patch draft limited to the referenced tasks' requirements, acceptance and dependency fields. The Lead decides the patch; the validated complete plan retains all other nodes and identities, and all assignments must be reviewed in the new version. If scope is unclear or the patch is invalid, the old plan is not finalized or released.

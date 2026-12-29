@@ -115,6 +115,15 @@ export function createLeadProviderFinalization({plans,members,execution,operatio
    return {...summary(p,step.old),...(step.parts.length?{partsAccepted:step.index?step.index-1:step.parts.length,partCount:step.parts.length}:{}),
     eligible:validLead(lead)&&isReady(p,lead)===true,version:args.version};
   },
+  revisionRequest(p,args){
+   const lead=findLead(p);if(!lead?.session_key)return null;
+   try{
+    const review=plans.finalizationSnapshot(p,args,binding(p,lead)),step=next(p,args,lead,review);
+    const op=step.old&&operations.get(p,step.old.id);
+    if(step.old?.state!=='settled'||op?.outcome?.outcome!=='revise'||op.snapshot.reviewDigest!==review.digest||!op.outcome.note)return null;
+    return {operationId:step.old.id,reviewDigest:review.digest,note:op.outcome.note,source:op.outcome.source??'native_review'};
+   }catch{return null;}
+  },
   async send(p,args){
    if(!validArgs(args))throw Error('invalid_plan_lock_request');
    const lead=findLead(p);
@@ -148,6 +157,35 @@ export function createLeadProviderFinalization({plans,members,execution,operatio
     record(p,{action:'plan.lock.request',outcome:'uncertain',targetId:args.id});
     return summary(p,uncertain);
    }
+  },
+  // A matching observed UI receipt may establish that the Lead requested
+  // changes. It cannot establish historical Instant/native receipt proof,
+  // accept a packet or finalize/release anything. Explicit owner review only.
+  async reviewObservedRevision(p,args){
+   if(args.confirm!==true||!validArgs(args)||!uuid(args.operationId)||typeof transport.reviewObserved!=='function')throw Error('plan_observed_revision_denied');
+   const lead=findLead(p),lane=execution.get(p,args.operationId),op=operations.get(p,args.operationId);
+   if(!lead?.session_key||!lane||lane.member!==lead.id||lane.generation!==lead.generation||lane.kind!=='instruction'||!op||
+    op.snapshot.leadId!==lead.id||op.snapshot.version!==args.version||
+    lane.work_key!==(op.snapshot.partIndex?partKey(args,op.snapshot.reviewDigest,op.snapshot.partIndex):prefix(args)+op.snapshot.reviewDigest))
+    throw Error('plan_lock_scope_changed');
+   if(lane.state==='settled'&&op.outcome?.outcome==='revise'&&op.outcome.source==='observed_owner_review')return summary(p,lane);
+   if(!['running','uncertain'].includes(lane.state)||op.outcome)throw Error('plan_observed_revision_denied');
+   const scope=binding(p,lead),review=plans.finalizationSnapshot(p,args,scope);
+   if(review.digest!==op.snapshot.reviewDigest||op.snapshot.partIndex&&op.snapshot.sessionKey!==scope.sessionKey)throw Error('plan_review_snapshot_changed');
+   const receipt=await transport.reviewObserved({...scope,operationId:lane.id},stores),current=findLead(p);
+   if(!receipt||receipt.source!=='observed_owner_review'||receipt.operationId!==lane.id||receipt.projectKey!==p||receipt.memberId!==lead.id||receipt.generation!==lead.generation||receipt.sessionKey!==scope.sessionKey||current?.id!==lead.id||current.generation!==lead.generation||current.session_key!==scope.sessionKey||plans.finalizationSnapshot(p,args,scope).digest!==review.digest)
+    throw Error('plan_observed_revision_unverified');
+   let decision;
+   if(op.snapshot.partIndex){
+    const step=next(p,args,lead,review);
+    if(step.index!==op.snapshot.partIndex||step.parts.length!==op.snapshot.partCount||partHash(step.part)!==op.snapshot.partDigest)throw Error('plan_review_snapshot_changed');
+    decision=readPartReply(receipt.reply,lane.id,review.digest,step.index,op.snapshot.partDigest);
+   }else decision=readLeadFinalization(receipt.reply,lane.id,review.digest);
+   if(decision.decision!=='revise')throw Error('plan_observed_revision_only');
+   operations.finish(p,lane.id,{outcome:'revise',note:decision.note,source:'observed_owner_review',replyDigest:createHash('sha256').update(receipt.reply).digest('hex')});
+   const value=summary(p,shift(p,lane,'settled'));
+   record(p,{action:'plan.lock.reconcile',outcome:'blocked',targetId:args.id});
+   return value;
   },
   async reconcile(p,args){
    if(!validArgs(args)||!uuid(args.operationId))throw Error('invalid_plan_lock_request');
