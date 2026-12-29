@@ -1,7 +1,7 @@
 const labels={finalized:'Lead 已确认定稿，尚未派发。',revise:'Lead 要求修改，保留讨论状态。',
  plan_feedback_required:'反馈有变化，不能定稿。',plan_review_snapshot_changed:'反馈有变化，请用新材料重新核对。',
  plan_version_conflict:'当前计划已改版，旧回执未生效。',plan_assignee_changed:'成员绑定有变化，不能定稿。',
- plan_lock_reply_invalid:'Lead 回复格式不符合要求，未定稿。'};
+ plan_lock_reply_invalid:'Lead 回复格式不符合要求，未定稿。',plan_lock_prompt_too_large:'审阅材料超过安全分段上限，未提交定稿。'};
 const el=(tag,text)=>{const node=document.createElement(tag);node.textContent=text;return node;};
 const assignmentLabels={awaiting_feedback:'待确认分工',split:'建议拆分',blocked:'有阻塞',unavailable:'暂无档期',
  assignee_unavailable:'当前会话不可用',assignee_changed:'会话已换绑，须重新确认'};
@@ -30,6 +30,7 @@ export function renderLeadFinalization(root,room,{api,refresh,status,active}){
  if(room.state==='finalized'&&!pending){root.append(el('p','已定稿 · 尚未派发'));return;}
  const part=el('section','');
  part.append(el('h3','Lead 定稿'));
+ if(review.partCount)part.append(el('p','大计划材料：'+(review.partsAccepted??Math.max(0,(review.partIndex??1)-1))+'/'+review.partCount+' 段已签收；全部签收后才进入正式定稿。'));
  if(review.outcome)part.append(el('p',labels[review.outcome]??'Lead 尚未定稿。'));
  if(review.note)part.append(el('p',review.note));
  if(!pending&&(!review.eligible||review.state==='settled')){
@@ -48,7 +49,7 @@ export function renderLeadFinalization(root,room,{api,refresh,status,active}){
     id:room.requestId,requestRevision:room.requestRevision,version:pending?review.version:room.version,
     ...(pending?{operationId:review.operationId}:{})
    });
-   if(active()){status.textContent=labels[value.outcome]??({blocked:'Lead 暂不可用。',running:'等待 Lead 回复。',uncertain:'结果不确定，仅可核对。'}[value.state]??'');await refresh();}
+   if(active()){status.textContent=(value.outcome==='part_accepted'?'本段已签收，可继续下一段。':labels[value.outcome])??({blocked:'Lead 暂不可用。',running:'等待 Lead 回复。',uncertain:'结果不确定，仅可核对。'}[value.state]??'');await refresh();}
   }catch(e){if(active())status.textContent='没有定稿：'+(labels[e.message]??e.message);}
   finally{button.disabled=false;}
  };

@@ -616,6 +616,48 @@ test('large finalization uses lossless compact review rows with the same digest 
  finalizeReceipt(i);assert.equal((await f.service().reconcileLeadPlanFinalization(scope,{...args,operationId:review.operationId})).outcome,'finalized');
  assert.equal((await f.board()).taskPlanReviews[0].state,'finalized');assert.deepEqual((await f.board()).tasks,[]);
 });
+test('oversized full review is losslessly segmented, exact receipts survive restart and only final decision locks',async t=>{
+ const i=lockTransport(),f=fixture(t,{allowPlanInvitations:true,invitationTransport:i.transport});
+ await f.ownerApprove();
+ const leaves=Array.from({length:96},(_,n)=>({...task('part'+n,'base','alice',n?['part'+(n-1)]:[]),
+  acceptance:['验收条件：'+'独立验证各项状态及异常恢复。'.repeat(6)+n,'另行检查边界与依赖'+n]}));
+ const gate=task('gate','base','bob',['part95']);await f.call(f.lead,'propose',{expectedVersion:0,nodes:[{id:'base',title:'Base',kind:'phase'},...leaves,gate]});
+ const note=n=>'本任务已接受，必须保留全部原始验收证据，'+('核实实际输入与输出及状态；'.repeat(6))+n;
+ for(const [n,leaf] of leaves.entries())await f.feedback(f.alice,leaf.id,'accept',1,note(n));
+ await f.feedback(f.bob,'gate','accept',1,note(96));
+ const args={...f.at,version:1},received=[],phases=[];let digest,total;
+ for(let n=1;n<=120;n++){
+  const run=await f.service().sendLeadPlanFinalization(scope,args);
+  assert.equal(run.state,'running');
+  if(!run.partIndex){
+   assert.equal(received.length,97);assert.match(i.data.sent.text,/段摘要/);
+   assert.equal((await f.board()).taskPlanReviews[0].state,'discussion');
+   finalizeReceipt(i);
+   assert.equal((await f.service().reconcileLeadPlanFinalization(scope,{...args,operationId:run.operationId})).outcome,'finalized');
+   assert.equal((await f.board()).taskPlanReviews[0].state,'finalized');break;
+  }
+  assert.equal(run.partIndex,n);total=run.partCount;assert.ok(total>=2);
+  const text=i.data.sent.text;assert.ok(text.length<=22000);assert.ok(Buffer.byteLength(text)<=40000);
+  const [instruction,packet]=text.split('\n材料：'),header=JSON.parse(instruction.slice(instruction.indexOf('{"operationId"')));
+  if(!digest)digest=header.reviewDigest;assert.equal(header.reviewDigest,digest);
+  const data=JSON.parse(packet);received.push(...data.feedback);phases.push(...data.phases);
+  assert.equal((await f.service().sendLeadPlanFinalization(scope,args)).operationId,run.operationId);
+  i.data.receipt={...i.data.sent,sessionKey:'wrong-session',verified:true,reply:JSON.stringify(header)};
+  assert.equal((await f.service().reconcileLeadPlanFinalization(scope,{...args,operationId:run.operationId})).state,'running');
+  i.data.receipt={...i.data.sent,verified:true,reply:JSON.stringify(header)};
+  const r=await f.service().reconcileLeadPlanFinalization(scope,{...args,operationId:run.operationId});
+  assert.equal(r.outcome,'part_accepted');assert.equal((await f.board()).taskPlanReviews[0].state,'discussion');
+  assert.equal((await f.service().reconcileLeadPlanFinalization(scope,{...args,operationId:run.operationId})).outcome,'part_accepted');
+  if(n===1)await f.restart();
+ }
+ assert.deepEqual(phases,['Base']);assert.equal(received.length,97);assert.deepEqual(received.map(x=>x.nodeId),[...leaves.map(x=>x.id),'gate']);
+ for(const [n,entry] of received.entries()){
+  assert.deepEqual(entry.acceptance,[...leaves,gate][n].acceptance);
+  assert.deepEqual(entry.dependencies,[...leaves,gate][n].dependsOn);assert.equal(entry.feedback,note(n));
+ }
+ assert.equal(i.data.count,total+1);assert.deepEqual((await f.board()).tasks,[]);
+});
+
 test('changed employee feedback invalidates the older Lead reply, and a new Lead can request revision',async t=>{
  const i=lockTransport();const f=fixture(t,{allowPlanInvitations:true,invitationTransport:i.transport});
  await f.ownerApprove();await f.propose();

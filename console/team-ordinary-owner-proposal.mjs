@@ -10,7 +10,7 @@ export function createOrdinaryOwnerProposalTransport({route,resolveScope,observe
  const proposalKey=new RegExp('^owner-proposal:'+requestId+':'+rev+'(?::retry:'+requestId+')?$');
  const leadDraftKey=new RegExp('^lead-plan:'+requestId+':'+rev+'(?::revise:'+rev+')?(?::(?:retry|followup):'+requestId+')?$');
  const invitationKey=new RegExp('^plan-review:'+requestId+':'+rev+':'+rev+'(?::retry:'+requestId+')?$');
- const reviewKey=new RegExp('^(?:lead-plan:'+requestId+':'+rev+'(?::revise:'+rev+')?(?::(?:retry|followup):'+requestId+')?|lead-lock:'+requestId+':'+rev+':'+rev+':[A-Za-z0-9_-]{43}|plan-review:'+requestId+':'+rev+':'+rev+'(?::retry:'+requestId+')?)$');
+ const reviewKey=new RegExp('^(?:lead-plan:'+requestId+':'+rev+'(?::revise:'+rev+')?(?::(?:retry|followup):'+requestId+')?|lead-lock:'+requestId+':'+rev+':'+rev+':[A-Za-z0-9_-]{43}(?::part:(?:[1-9]|[1-9][0-9]|1[01][0-9]|120))?|plan-review:'+requestId+':'+rev+':'+rev+'(?::retry:'+requestId+')?)$');
  const keyAllowed=k=>(purpose==='owner-proposal'?proposalKey:reviewKey).test(k??'');
  const current=s=>{
   const b=resolveScope(s);
