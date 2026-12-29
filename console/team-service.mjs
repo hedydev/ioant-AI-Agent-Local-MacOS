@@ -1645,7 +1645,7 @@ export function openTeamService({dataRoot,workspaceRoot,adapters,providers,inter
         +parts[2]!==room.requestRevision||+parts[3]===room.version||!['running','uncertain'].includes(lane.state))return [];
      return [{memberId:m.id,name:m.name,invitationId:lane.id,state:lane.state,version:+parts[3]}];
     });
-    return {...room,invitationsEnabled,invitations,recovery,finalization:invitationsEnabled?leadFinalization.status(projectKey,{...args,version:room.version}):null};
+    return {...room,invitationsEnabled,invitations,recovery,revisionPlanning:invitationsEnabled&&room.state==='discussion'?leadDraft.revisionStatus(projectKey,{...args,expectedVersion:room.version}):null,finalization:invitationsEnabled?leadFinalization.status(projectKey,{...args,version:room.version}):null};
    },
    async sendLeadPlanFinalization(projectKey,args){
     ensure();if(!await planInvitationAllowed(projectKey))throw Error('plan_invitation_disabled');ensure();

@@ -1,4 +1,4 @@
-import {renderLeadFinalization} from './team-lead-finalization-ui.js';
+import {renderLeadFinalization,renderLeadRevision} from './team-lead-finalization-ui.js';
 import {renderPlanInvitationActions} from './team-plan-invitation-ui.js';
 import {renderWorkChatMessageBody} from './team-work-chat-files.js';
 import {displayRequestTitle,renderThreadMessage,roomParticipantsForAvatar} from './team-owner-inbox.js';
@@ -71,6 +71,7 @@ export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel,
     if(invitePanel){
      const controls={api,refresh:tick,status,active:()=>active()&&current===key(card)&&visible?.version===room.version};
      renderPlanInvitationActions(invitePanel,room,controls);
+     renderLeadRevision(invitePanel,room,controls);
      renderLeadFinalization(invitePanel,room,controls);
     }
     const b=getBoard();

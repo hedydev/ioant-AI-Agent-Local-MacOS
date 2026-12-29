@@ -54,3 +54,22 @@ export function renderLeadFinalization(root,room,{api,refresh,status,active}){
  };
  part.append(button);root.append(part);
 }
+
+export function renderLeadRevision(root,room,{api,refresh,status,active}){
+ const review=room.revisionPlanning;
+ if(room.state!=='discussion'||!room.invitationsEnabled||!review)return;
+ const pending=['running','uncertain'].includes(review.state);
+ if(!pending&&!review.eligible)return;
+ const part=el('section','');part.append(el('h3','Lead 修订分工'));
+ if(review.pendingCount)part.append(el('p','有 '+review.pendingCount+' 项尚无反馈，仅在明确未提交且重试耗尽后保留原任务进行草案修订。所有新版本仍须实际确认。'));
+ const button=el('button',pending?'核对 Lead 修订回复':'请 Lead 修订分工');
+ button.type='button';button.onclick=async()=>{
+  if(button.disabled||!active())return;button.disabled=true;
+  try{
+   const result=await api(pending?'reconcileLeadPlanDraft':'sendLeadPlanDraft',{id:room.requestId,requestRevision:room.requestRevision,expectedVersion:room.version,...(pending?{operationId:review.operationId}:{})});
+   if(active()){status.textContent=result.outcome==='draft_created'?'新分工草案已创建，等待成员重新确认。':result.outcome==='lead_revision_pending_task_changed'?'原待反馈任务被修改，未采纳修订。':result.state==='uncertain'?'送达未确认，只能核对。':result.state==='blocked'?'Lead 暂不可用。':'等待 Lead 修订回复。';await refresh();}
+  }catch(e){if(active())status.textContent='未修订：'+e.message;}
+  finally{button.disabled=false;}
+ };
+ part.append(button);root.append(part);
+}

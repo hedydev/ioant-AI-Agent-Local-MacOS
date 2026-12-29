@@ -426,6 +426,59 @@ test('Lead can revise the exact reviewed version without carrying acceptance int
  assert.deepEqual((await f.board()).tasks,[]);assert.deepEqual((await f.board()).dispatches,[]);
 });
 
+test('protected revision retains exact unresolved tasks after three verified no-submit invitations',async t=>{
+ let sent,receipt;
+ const f=fixture(t,{allowPlanInvitations:true,invitationTransport:{ready:async()=>true,send:async s=>{sent=s;},inspect:async()=>receipt}});
+ await f.ownerApprove();await f.propose();
+ await f.feedback(f.alice,'logic','split',1,'Split movement and collision');await f.feedback(f.alice,'merge');
+ const args={...f.at,expectedVersion:1};
+ await assert.rejects(f.service().sendLeadPlanDraft(scope,args),/lead_revision_feedback_required/);
+ for(let i=0;i<3;i++){
+  const invite={...f.at,memberId:'bob',version:1},job=await f.service().sendPlanInvitation(scope,invite);
+  receipt={...sent,verified:true,notSubmitted:true};
+  await f.service().reconcilePlanInvitation(scope,{...invite,invitationId:job.invitationId});
+  if(i<2)await assert.rejects(f.service().sendLeadPlanDraft(scope,args),/lead_revision_feedback_required/);
+ }
+ const room=await f.service().readPlanRoom(scope,f.at);assert.equal(room.revisionPlanning.eligible,true);assert.equal(room.revisionPlanning.pendingCount,1);
+ const job=await f.service().sendLeadPlanDraft(scope,args);
+ assert.match(sent.text,/pendingFeedback/);assert.match(sent.text,/绝非接受/);
+ receipt={...sent,verified:true,reply:JSON.stringify({operationId:job.operationId,kind:'plan',nodes})};
+ assert.equal((await f.service().reconcileLeadPlanDraft(scope,{...args,operationId:job.operationId})).outcome,'draft_created');
+ const next=await f.service().readPlanRoom(scope,f.at);assert.equal(next.version,2);assert.equal(next.feedback.length,0);assert.equal((await f.board()).tasks.length,0);
+});
+test('protected revision cannot remove missing assignee gate or weaken its acceptance',async t=>{
+ let sent,receipt;
+ const f=fixture(t,{allowPlanInvitations:true,invitationTransport:{ready:async()=>true,send:async s=>{sent=s;},inspect:async()=>receipt}});
+ await f.ownerApprove();await f.propose();
+ await f.feedback(f.alice,'logic','split',1,'Split');await f.feedback(f.alice,'merge');
+ for(let i=0;i<3;i++){const invite={...f.at,memberId:'bob',version:1},job=await f.service().sendPlanInvitation(scope,invite);receipt={...sent,verified:true,notSubmitted:true};await f.service().reconcilePlanInvitation(scope,{...invite,invitationId:job.invitationId});}
+ const args={...f.at,expectedVersion:1},job=await f.service().sendLeadPlanDraft(scope,args);
+ receipt={...sent,verified:true,reply:JSON.stringify({operationId:job.operationId,kind:'plan',nodes:nodes.map(n=>n.id==='ui'?{...n,acceptance:['Weakened']}:n)})};
+ assert.equal((await f.service().reconcileLeadPlanDraft(scope,{...args,operationId:job.operationId})).outcome,'lead_revision_pending_task_changed');
+ assert.equal((await f.service().readPlanRoom(scope,f.at)).version,1);assert.equal((await f.board()).tasks.length,0);
+});
+test('large split-only plan revision sends compact changes and preserves original gates and acceptance',async t=>{
+ let sent,receipt;
+ const f=fixture(t,{allowPlanInvitations:true,invitationTransport:{ready:async()=>true,send:async s=>{sent=s;},inspect:async()=>receipt}});
+ await f.ownerApprove();
+ const oldTasks=Array.from({length:12},(_,i)=>task('slice'+i,'base','alice',i?['slice'+(i-1)]:[]));
+ const big=[{id:'base',title:'Base',kind:'phase'},...oldTasks,task('gate','base','bob',['slice11']),task('release','base','alice',['gate'])];
+ await f.call(f.lead,'propose',{expectedVersion:0,nodes:big});
+ for(const n of oldTasks)await f.feedback(f.alice,n.id,'split',1,'Separate implementation and independent checks.');
+ await f.feedback(f.alice,'release');
+ for(let i=0;i<3;i++){const invite={...f.at,memberId:'bob',version:1},job=await f.service().sendPlanInvitation(scope,invite);receipt={...sent,verified:true,notSubmitted:true};await f.service().reconcilePlanInvitation(scope,{...invite,invitationId:job.invitationId});}
+ const args={...f.at,expectedVersion:1},job=await f.service().sendLeadPlanDraft(scope,args);
+ assert.match(sent.text,/split_patch/);assert.doesNotMatch(sent.text,/"previousPlan":/);
+ assert(sent.text.length<22000);
+ const steps=[{title:'Implementation',requirements:'Implement the unit',acceptance:['Unit works']},{title:'Check',requirements:'Check the unit',acceptance:['Check passes']}];
+ receipt={...sent,verified:true,reply:JSON.stringify({operationId:job.operationId,kind:'split_patch',items:oldTasks.map(n=>({nodeId:n.id,steps}))})};
+ assert.equal((await f.service().reconcileLeadPlanDraft(scope,{...args,operationId:job.operationId})).outcome,'draft_created');
+ const plan=(await f.board()).taskPlanReviews[0],get=id=>plan.nodes.find(n=>n.id===id);
+ assert.equal(plan.version,2);assert.equal(plan.nodes.length,big.length+12);assert.deepEqual(plan.feedback,[]);
+ assert.deepEqual(get('gate').dependsOn,['slice11']);assert.deepEqual(get('release').dependsOn,['gate']);
+ assert.deepEqual(get('slice11').dependsOn,['slice11-s1']);assert.deepEqual(get('slice11-s1').dependsOn,['slice10']);
+ assert(get('slice11').acceptance.includes('Fixture test passes'));assert.deepEqual((await f.board()).tasks,[]);
+});
 test('a pending Lead revision must not override feedback changed after the send',async t=>{
  let sent;
  const f=fixture(t,{allowPlanInvitations:true,invitationTransport:{

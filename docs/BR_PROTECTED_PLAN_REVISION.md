@@ -1,0 +1,5 @@
+# Discussion plan revision
+
+Provide the normal project-room Lead revision controls for actual feedback. A member with no feedback may be carried forward only after all three exact invitations are positively recorded as not submitted, with no active employee lane. The prior feedback and no-submit operations are pinned in the revision digest; no missing feedback is converted to acceptance. The new proposal must keep the pending tasks' identity, requirements, acceptance, existing dependency gates, member and role. Existing dependent tasks cannot remove the pending task gates. All new-version feedback starts empty; full real acceptance, including the previously missing member, is still mandatory before finalization and task staging. The operation never dispatches tasks.
+
+For large split-only rounds, compact two-step changes are requested instead of retransmitting the whole plan and feedback. Each original task ID and acceptance remain the final gate, the inserted step inherits prior dependencies, all unrelated tasks remain unchanged, and the resulting full tree is validated again. No old approval is carried forward.
