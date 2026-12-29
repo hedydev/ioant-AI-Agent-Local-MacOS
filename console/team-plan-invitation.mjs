@@ -11,38 +11,51 @@ export function createPlanInvitationService({plans,members,execution,transport,s
  const MAX_ATTEMPTS=3;
  const latest=(p,m,k)=>{
   let lane=execution.find(p,m.id,m.generation,k),attempt=lane?1:0;
-  while(lane?.state==='not_submitted'&&attempt<MAX_ATTEMPTS){
+  while(lane&&['not_submitted','settled'].includes(lane.state)&&attempt<MAX_ATTEMPTS){
    const next=execution.find(p,m.id,m.generation,k+':retry:'+lane.id);
    if(!next)break;
    lane=next;attempt++;
   }
   return {lane,attempt};
  };
- const summary=(lane,attempt)=>result(lane,lane.state==='not_submitted'&&attempt>=MAX_ATTEMPTS?{state:'retry_limit'}:{});
+ const summary=(lane,attempt,correction=false)=>result(lane,correction?{state:attempt>=MAX_ATTEMPTS?'correction_limit':'correction_ready'}:
+  lane.state==='not_submitted'&&attempt>=MAX_ATTEMPTS?{state:'retry_limit'}:{});
+ // A completed invitation without any accepted or rejected feedback for this
+ // member is not a decision. Ask again only in the identical discussion version.
+ const missingFeedback=(p,a)=>{
+  const room=plans.ownerRoomRead(p,{id:a.id,requestRevision:a.requestRevision});
+  return room.state==='discussion'&&room.version===a.version&&room.assignedMemberIds.includes(a.memberId)&&
+   !room.feedback.some(f=>f.memberId===a.memberId);
+ };
  const shift=(p,lane,state)=>execution.transition(p,lane.id,{generation:lane.generation,expectedState:lane.state,state,verified:state!=='uncertain'});
  const bound=(p,m)=>({projectKey:p,memberId:m.id,generation:m.generation,sessionKey:m.session_key});
  const idle=m=>m.state==='idle'&&!m.task_id&&!!m.session_key;
  return {
-  status(p,args,m){
+  status(p,args,m,room){
    const {lane,attempt}=latest(p,m,key(args));
-   return lane?summary(lane,attempt):null;
+   const correction=lane?.state==='settled'&&room.state==='discussion'&&room.version===args.version&&
+    room.assignedMemberIds.includes(m.id)&&!room.feedback.some(f=>f.memberId===m.id);
+   return lane?summary(lane,attempt,correction):null;
   },
   async send(p,args){
    const workKey=key(args),scope=plans.inviteScope(p,args),m=scope.member, s=bound(p,m);
    const {lane:prior,attempt}=latest(p,m,workKey);
-   if(prior?.state==='not_submitted'&&attempt>=MAX_ATTEMPTS)return summary(prior,attempt);
-   if(prior&&!['reserved','cancelled','not_submitted'].includes(prior.state))return result(prior);
-   if((!prior||prior.state==='not_submitted')&&execution.active(p,m.id))return {state:'blocked',reason:'employee_response_busy'};
+   const correction=prior?.state==='settled'&&missingFeedback(p,args);
+   if((prior?.state==='not_submitted'||correction)&&attempt>=MAX_ATTEMPTS)return summary(prior,attempt,correction);
+   if(prior&&!correction&&!['reserved','cancelled','not_submitted'].includes(prior.state))return result(prior);
+   if((!prior||correction||prior.state==='not_submitted')&&execution.active(p,m.id))return {state:'blocked',reason:'employee_response_busy'};
    if(!idle(m)||isReady(p,m)!==true||await transport.ready(s,stores)!==true)return {state:'blocked'};
-   const attemptKey=prior?.state==='not_submitted'?workKey+':retry:'+prior.id:prior?.work_key??workKey;
+   if(correction&&!missingFeedback(p,args))return result(prior);
+   const attemptKey=correction||prior?.state==='not_submitted'?workKey+':retry:'+prior.id:prior?.work_key??workKey;
    const lane=execution.reserve({projectKey:p,memberId:m.id,generation:m.generation,kind:'instruction',workKey:attemptKey});
    if(lane.state!=='reserved')return result(lane);
    let text;
    try{
     const checked=plans.inviteScope(p,args);
+    if(correction&&!missingFeedback(p,args))throw Error('plan_feedback_already_recorded');
     if(!idle(checked.member)||checked.member.generation!==m.generation||checked.member.session_key!==m.session_key||
        isReady(p,checked.member)!==true)throw Error('plan_invitation_scope_changed');
-    text=formatPlanReviewInvite({invitationId:lane.id,...checked,version:args.version});
+    text=formatPlanReviewInvite({invitationId:lane.id,...checked,version:args.version,correction});
    }catch(e){shift(p,lane,'cancelled');throw e;}
    const running=shift(p,lane,'running');
    try{

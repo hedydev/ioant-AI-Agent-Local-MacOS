@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -249,6 +250,52 @@ test('verified invitation pre-submit failure can be retried twice with fresh key
  assert.equal(attempt,3);
  assert.equal((await f.service().sendPlanInvitation(scope,args)).state,'retry_limit');
  assert.equal((await f.board()).tasks.length,0);
+});
+test('completed malformed invitation only permits a fresh explicit correction if no decisions exist',async t=>{
+ let sent,receipt,attempt=0;
+ const f=fixture(t,{invitationTransport:{ready:async()=>true,send:async s=>{attempt++;sent=s;},inspect:async()=>receipt},allowPlanInvitations:true});
+ await f.ownerApprove();await f.propose();
+ const args={...f.at,memberId:'alice',version:1};
+ const first=await f.service().sendPlanInvitation(scope,args);
+ const wrong={invitationId:randomUUID(),feedback:[{nodeId:'logic',decision:'accept',note:''},{nodeId:'merge',decision:'accept',note:''}]};
+ receipt={...sent,verified:true,reply:JSON.stringify(wrong)};
+ assert.equal((await f.service().reconcilePlanInvitation(scope,{...args,invitationId:first.invitationId})).outcome,'invalid_reply');
+ let room=await f.service().readPlanRoom(scope,f.at);
+ assert.equal(room.invitations.find(x=>x.memberId==='alice').state,'correction_ready');
+ assert.equal(room.feedback.length,0);
+ const corrected=await f.service().sendPlanInvitation(scope,args);
+ assert.notEqual(corrected.invitationId,first.invitationId);
+ assert.match(sent.text,/此前已完成的回复未形成有效反馈/);
+ assert.equal((await f.service().sendPlanInvitation(scope,args)).invitationId,corrected.invitationId);
+ receipt={...sent,verified:true,reply:JSON.stringify({...wrong,invitationId:corrected.invitationId})};
+ assert.equal((await f.service().reconcilePlanInvitation(scope,{...args,invitationId:corrected.invitationId})).outcome,'imported');
+ room=await f.service().readPlanRoom(scope,f.at);
+ assert.equal(room.feedback.length,2);
+ assert.equal(room.invitations.find(x=>x.memberId==='alice').state,'settled');
+ assert.equal((await f.service().sendPlanInvitation(scope,args)).invitationId,corrected.invitationId);
+ assert.equal(attempt,2);
+ assert.equal((await f.board()).tasks.length,0);
+});
+test('correction is bounded; existing manual feedback blocks re-solicitation',async t=>{
+ let sent,receipt,attempt=0;
+ const f=fixture(t,{invitationTransport:{ready:async()=>true,send:async s=>{attempt++;sent=s;},inspect:async()=>receipt},allowPlanInvitations:true});
+ await f.ownerApprove();await f.propose();
+ const args={...f.at,memberId:'alice',version:1};
+ for(let i=0;i<3;i++){
+  const job=await f.service().sendPlanInvitation(scope,args);
+  receipt={...sent,verified:true,reply:'not valid'};
+  assert.equal((await f.service().reconcilePlanInvitation(scope,{...args,invitationId:job.invitationId})).outcome,'invalid_reply');
+  const room=await f.service().readPlanRoom(scope,f.at);
+  assert.equal(room.invitations.find(x=>x.memberId==='alice').state,i===2?'correction_limit':'correction_ready');
+ }
+ assert.equal((await f.service().sendPlanInvitation(scope,args)).state,'correction_limit');assert.equal(attempt,3);
+ const bob={...args,memberId:'bob'};
+ const job=await f.service().sendPlanInvitation(scope,bob);
+ receipt={...sent,verified:true,reply:'not valid'};
+ assert.equal((await f.service().reconcilePlanInvitation(scope,{...bob,invitationId:job.invitationId})).outcome,'invalid_reply');
+ await f.feedback(f.bob,'ui');
+ assert.equal((await f.service().sendPlanInvitation(scope,bob)).invitationId,job.invitationId);
+ assert.equal(attempt,4);
 });
 test('blocked configuration will not send, and ambiguous stale invite never writes into new plan',async t=>{
  const locked=fixture(t);await locked.ownerApprove();await locked.propose();
