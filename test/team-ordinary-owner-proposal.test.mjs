@@ -97,10 +97,10 @@ function leadDraftFixture(t){
  f.requests.propose(p,f.args.id,{expectedRevision:1,proposal:'Build offline game and verify'});
  f.requests.decide(p,f.args.id,{expectedRevision:2,approve:true});
  const args={id:f.args.id,requestRevision:3},operations=openPlanDraftOperations(':memory:');t.after(()=>operations.close());
- let proposed=null;
- const draft=createLeadProviderDraft({requests:f.requests,members:{list:()=>[f.member],get:()=>f.member},execution:f.execution,operations,
+ let proposed=null;const roster=[f.member];
+ const draft=createLeadProviderDraft({requests:f.requests,members:{list:()=>roster,get:(_,id)=>roster.find(m=>m.id===id)},execution:f.execution,operations,
   plans:{get:()=>proposed,propose:(p,x)=>{assert.equal(proposed,null);proposed=x;}},transport:f.planTransport,stores:{},isReady:()=>true,record:()=>{}});
- return {...f,p,args,draft,proposed:()=>proposed,backing:f};
+ return {...f,p,args,draft,roster,proposed:()=>proposed,backing:f};
 }
 test('Lead draft exact no-submit frees only original lane; explicit fresh retry accepts native draft',async t=>{
  const f=leadDraftFixture(t),a=await f.draft.send(f.p,f.args);assert.equal(a.state,'running');
@@ -126,4 +126,22 @@ test('Lead planning no-submit retry limit and unrelated plan invitation remain f
  f.backing.output=unsubmitted(f,lane.id);
  assert.equal(await f.planTransport.inspect({...f.scope,operationId:lane.id}),null);
  assert.throws(()=>f.execution.recordLeadDraftNotSubmitted(f.p,lane.id,{memberId:f.member.id,generation:1,workKey:lane.work_key,verified:true}),/proof_required/);
+});
+
+test('long native blocked reason retained; only changed eligible roster allows a fresh followup',async t=>{
+ const f=leadDraftFixture(t),a=await f.draft.send(f.p,f.args),reason='Independent QA needs recovery. '.repeat(85).trim();
+ assert(reason.length>1000&&reason.length<4000);
+ f.backing.output=f.complete(a.operationId,{reply:JSON.stringify({operationId:a.operationId,kind:'blocked',reason})});
+ const result=await f.draft.reconcile(f.p,{...f.args,operationId:a.operationId});
+ assert.equal(result.state,'settled');assert.equal(result.outcome,'blocked');assert.equal(result.reason,reason);
+ assert.equal((await f.draft.send(f.p,f.args)).operationId,a.operationId);assert.equal(f.calls.length,1);
+ f.roster.push({id:'qa-extra',name:'QA',role:'qa',state:'idle',session_key:randomUUID(),generation:1});
+ assert.equal(f.draft.status(f.p,f.args).state,'roster_followup_ready');
+ const b=await f.draft.send(f.p,f.args);assert.notEqual(b.operationId,a.operationId);assert.equal(f.calls.length,2);
+ assert.match(f.calls.at(-1).text,/qa-extra/);assert.equal(f.proposed(),null);
+ assert.equal(f.execution.get(f.p,a.operationId).state,'settled');
+ assert.equal((await f.draft.send(f.p,f.args)).operationId,b.operationId);
+ f.backing.output=f.complete(b.operationId,{reply:JSON.stringify({operationId:b.operationId,kind:'blocked',reason:'dependent work remains blocked'})});
+ assert.equal((await f.draft.reconcile(f.p,{...f.args,operationId:b.operationId})).outcome,'blocked');
+ assert.equal(f.draft.status(f.p,f.args).state,'settled');
 });

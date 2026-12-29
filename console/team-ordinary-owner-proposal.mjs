@@ -8,8 +8,8 @@ export function createOrdinaryOwnerProposalTransport({route,resolveScope,observe
  if(!['owner-proposal','plan-review'].includes(purpose))throw Error('ordinary_planning_purpose_invalid');
  const requestId='[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',rev='[1-9][0-9]*';
  const proposalKey=new RegExp('^owner-proposal:'+requestId+':'+rev+'(?::retry:'+requestId+')?$');
- const leadDraftKey=new RegExp('^lead-plan:'+requestId+':'+rev+'(?::revise:'+rev+')?(?::retry:'+requestId+')?$');
- const reviewKey=new RegExp('^(?:lead-plan:'+requestId+':'+rev+'(?::revise:'+rev+')?(?::retry:'+requestId+')?|lead-lock:'+requestId+':'+rev+':'+rev+':[A-Za-z0-9_-]{43}|plan-review:'+requestId+':'+rev+':'+rev+')$');
+ const leadDraftKey=new RegExp('^lead-plan:'+requestId+':'+rev+'(?::revise:'+rev+')?(?::(?:retry|followup):'+requestId+')?$');
+ const reviewKey=new RegExp('^(?:lead-plan:'+requestId+':'+rev+'(?::revise:'+rev+')?(?::(?:retry|followup):'+requestId+')?|lead-lock:'+requestId+':'+rev+':'+rev+':[A-Za-z0-9_-]{43}|plan-review:'+requestId+':'+rev+':'+rev+')$');
  const keyAllowed=k=>(purpose==='owner-proposal'?proposalKey:reviewKey).test(k??'');
  const current=s=>{
   const b=resolveScope(s);

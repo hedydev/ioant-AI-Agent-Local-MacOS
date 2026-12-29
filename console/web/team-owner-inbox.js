@@ -30,7 +30,7 @@ export function listLeadPlanningNext(board){
  return (board?.productRequests??[]).filter(r=>r.state==='approved'&&!r.task_plan&&!rooms.has(r.id+':'+r.revision)).map(row=>{
   const job=jobs.get(row.id+':'+row.revision);
   const badge=job?.state==='running'?'等待 Lead 回复':job?.state==='uncertain'?'送达未确认，只核对不重发':
-   job?.state==='not_submitted'?'原请求未提交 · 可重试':job?.state==='retry_limit'?'未提交重试已达上限':job?.state==='settled'?'Lead 已回复，待核对结果':board.leadPlanDraftEnabled?'已批准 · 可请 Lead 分工':'已批准 · 此控制台未接通分工投递';
+   job?.state==='roster_followup_ready'?'可用名单已变化 · 重新分工':job?.state==='not_submitted'?'原请求未提交 · 可重试':job?.state==='retry_limit'?'未提交重试已达上限':job?.state==='settled'?'Lead 已回复，待核对结果':board.leadPlanDraftEnabled?'已批准 · 可请 Lead 分工':'已批准 · 此控制台未接通分工投递';
   return {kind:'proposal',row,title:displayRequestTitle(row.body),badge,action:'查看方案与下一步'};
  });
 }

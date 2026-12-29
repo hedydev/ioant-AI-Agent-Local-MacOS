@@ -12,7 +12,7 @@ export function readLeadDraft(text,operationId,roster){
  if(typeof text!=='string'||Buffer.byteLength(text)>262144)throw Error('lead_draft_format_invalid');
  try{data=JSON.parse(text.trim());}catch{throw Error('lead_draft_format_invalid');}
  if(data?.operationId!==operationId)throw Error('lead_draft_format_invalid');
- if(own(data,['operationId','kind','reason'])&&data.kind==='blocked'&&typeof data.reason==='string'&&data.reason.trim()&&data.reason.length<=1000)
+ if(own(data,['operationId','kind','reason'])&&data.kind==='blocked'&&typeof data.reason==='string'&&data.reason.trim()&&data.reason.length<=4000)
   return {state:'blocked',reason:data.reason.trim()};
  if(data?.kind!=='plan'||!own(data,['operationId','kind','nodes']))throw Error('lead_draft_format_invalid');
  let nodes;
@@ -31,14 +31,26 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
  const MAX_ATTEMPTS=3;
  const latestAttempt=(p,m,k)=>{
   let lane=execution.find(p,m.id,m.generation,k),attempt=lane?1:0;
-  while(lane?.state==='not_submitted'&&attempt<MAX_ATTEMPTS){
-   const next=execution.find(p,m.id,m.generation,k+':retry:'+lane.id);if(!next)break;
+  while(lane&&attempt<MAX_ATTEMPTS){
+   const next=lane.state==='not_submitted'?execution.find(p,m.id,m.generation,k+':retry:'+lane.id):lane.state==='settled'?execution.find(p,m.id,m.generation,k+':followup:'+lane.id):null;
+   if(!next)break;
    lane=next;attempt++;
   }
   return {lane,attempt};
  };
  const eligible=(p,m)=>ready(m)&&isReady(p,m)===true;
  const roster=(p,leadId)=>members.list(p).filter(m=>eligible(p,m)&&(m.id===leadId||!execution.active(p,m.id))).map(m=>({id:m.id,name:m.name,role:m.role,generation:m.generation}));
+ // A genuinely completed blocked/invalid draft can get a new planning request
+ // only after a new verified eligible member becomes available. Never use this
+ // for uncertain delivery, unchanged roster, existing plan or successful draft.
+ function canFollowup(p,lead,lane,attempt){
+  if(lane?.state!=='settled'||attempt>=MAX_ATTEMPTS)return false;
+  const op=operations.get(p,lane.id);
+  if(!['blocked','lead_draft_format_invalid','lead_draft_assignee_changed'].includes(op?.outcome?.outcome))return false;
+  const old=new Set((op.snapshot.members??[]).map(m=>m.id+':'+m.generation+':'+m.role));
+  return roster(p,lead.id).some(m=>!old.has(m.id+':'+m.generation+':'+m.role));
+ }
+
  function approved(p,id,revision){
   const r=requests.get(p,id);
   if(r?.state!=='approved'||r.revision!==revision||r.task_plan)throw Error('approved_request_required');
@@ -68,7 +80,7 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
    +'可安排时：{"operationId":"...","kind":"plan","nodes":[{"id":"build","kind":"phase","title":"阶段"},'
    +'{"id":"logic","kind":"task","parentId":"build","memberId":"名单中的 ID","requiredRole":"岗位","title":"模块","requirements":"工作内容","acceptance":["验收标准"],"dependsOn":[]}]}。'
    +'阶段为根；中间组用 group；叶子用 task，依赖只写叶子的 id。按验收拆分，避免写冲突，勿编造人。'
-   +'如缺岗、无人空闲或需求无法拆解：{"operationId":"...","kind":"blocked","reason":"原因"}。\n数据：'+json;
+   +'如缺岗、无人空闲或需求无法拆解，reason 只写缺岗与恢复条件，不超过1000字符；勿展开额外风险报告：{"operationId":"...","kind":"blocked","reason":"原因"}。\n数据：'+json;
   if(text.length>22000)throw Error('lead_draft_prompt_too_large');
   return method&&text.length+method.instruction.length<=22000?method.instruction+text:text;
  }
@@ -77,21 +89,23 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
    const lead=getLead(p);
    if(!lead)return null;
    const {lane,attempt}=latestAttempt(p,lead,workKey(id,requestRevision,expectedVersion));
-   return lane?.state==='not_submitted'&&attempt>=MAX_ATTEMPTS?{...summary(p,lane),state:'retry_limit'}:summary(p,lane);
+   return lane?.state==='not_submitted'&&attempt>=MAX_ATTEMPTS?{...summary(p,lane),state:'retry_limit'}:canFollowup(p,lead,lane,attempt)?{...summary(p,lane),state:'roster_followup_ready'}:summary(p,lane);
   },
   async send(p,{id,requestRevision,expectedVersion=0}){
    const k=workKey(id,requestRevision,expectedVersion),r=approved(p,id,requestRevision),lead=getLead(p);
    if(!lead?.session_key)return {state:'blocked'};
    const s=binding(p,lead);
    const {lane:prior,attempt}=latestAttempt(p,lead,k);
-   if(prior&&!['reserved','cancelled','not_submitted'].includes(prior.state))return summary(p,prior);
+   const followup=canFollowup(p,lead,prior,attempt);
+   if(prior&&!followup&&!['reserved','cancelled','not_submitted'].includes(prior.state))return summary(p,prior);
    if(prior?.state==='not_submitted'&&attempt>=MAX_ATTEMPTS)return {...summary(p,prior),state:'retry_limit'};
-   if((!prior||prior.state==='not_submitted')&&execution.active(p,lead.id))return {state:'blocked',reason:'employee_response_busy'};
-   const attemptKey=prior?.state==='not_submitted'?k+':retry:'+prior.id:prior?.work_key??k;
+   if((!prior||followup||prior.state==='not_submitted')&&execution.active(p,lead.id))return {state:'blocked',reason:'employee_response_busy'};
+   const attemptKey=followup?k+':followup:'+prior.id:prior?.state==='not_submitted'?k+':retry:'+prior.id:prior?.work_key??k;
    const baseline=plans.get(p,{id,requestRevision},s);
    if(expectedVersion)revisionInput(baseline,expectedVersion);
    else if(baseline)throw Error('lead_draft_exists');
    if(!eligible(p,lead)||await transport.ready(s,stores)!==true)return {state:'blocked'};
+   if(followup&&!canFollowup(p,lead,prior,attempt))return summary(p,prior);
    const lane=execution.reserve({projectKey:p,memberId:lead.id,generation:lead.generation,kind:'instruction',workKey:attemptKey});
    if(lane.state!=='reserved')return summary(p,lane);
    let text;
@@ -122,7 +136,7 @@ export function createLeadProviderDraft({requests,plans,members,execution,operat
    const k=workKey(id,requestRevision,expectedVersion);
    if(!uuid(operationId))throw Error('invalid_lead_draft');
    const lane=execution.get(p,operationId),op=operations.get(p,operationId),lead=getLead(p);
-   if(lane?.kind!=='instruction'||!(lane.work_key===k||lane.work_key.startsWith(k+':retry:'))||!op||!lead?.session_key||
+   if(lane?.kind!=='instruction'||!(lane.work_key===k||lane.work_key.startsWith(k+':retry:')||lane.work_key.startsWith(k+':followup:'))||!op||!lead?.session_key||
       lead.id!==lane.member||lead.generation!==lane.generation||(op.snapshot.expectedVersion??0)!==expectedVersion||op.snapshot.leadId!==lead.id||
       op.snapshot.generation!==lead.generation)throw Error('lead_draft_scope_changed');
    if(!['running','uncertain'].includes(lane.state))return summary(p,lane);

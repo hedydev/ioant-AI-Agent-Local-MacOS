@@ -49,7 +49,7 @@ export function openEmployeeExecution(file,{allowNew=()=>true}={}){
   },
   // Only a verified original Lead planning receipt, not an arbitrary lane.
   recordLeadDraftNotSubmitted(p,id,{memberId,generation,workKey,verified=false}={}){
-   if(verified!==true||!/^lead-plan:[a-f0-9-]{36}:[1-9][0-9]*(?::revise:[1-9][0-9]*)?(?::retry:[a-f0-9-]{36})?$/.test(workKey??''))throw Error('lead_draft_retry_proof_required');
+   if(verified!==true||!/^lead-plan:[a-f0-9-]{36}:[1-9][0-9]*(?::revise:[1-9][0-9]*)?(?::(?:retry|followup):[a-f0-9-]{36})?$/.test(workKey??''))throw Error('lead_draft_retry_proof_required');
    const prior=get(p,id);
    if(!prior||prior.member!==memberId||prior.generation!==generation||prior.kind!=='instruction'||prior.work_key!==workKey||!['running','uncertain'].includes(prior.state))throw Error('lead_draft_retry_stale');
    if(db.prepare("UPDATE employee_execution SET state='not_submitted',updated_at=? WHERE project=? AND id=? AND generation=? AND state=?").run(Date.now(),p,id,generation,prior.state).changes!==1)throw Error('lead_draft_retry_stale');
