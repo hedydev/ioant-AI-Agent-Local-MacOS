@@ -76,6 +76,7 @@ const server=http.createServer(async(req,res)=>{
    }
    await cards.nth(1).click();
    assert.equal(await page.locator('#memberState').inputValue(),'working');
+   await page.locator('[data-panel=people]:visible').waitFor();
    assert.equal(await page.locator('#members .employee-card:visible').count(),1);
    await page.locator('#organizationTab').click();await page.locator('#teamOrganization .org-card').first().waitFor();
    await page.locator('#directoryTab').click();
