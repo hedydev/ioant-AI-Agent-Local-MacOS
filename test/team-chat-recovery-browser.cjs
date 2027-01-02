@@ -68,6 +68,8 @@ const fixture=http.createServer(async(req,res)=>{
   const base='http://127.0.0.1:'+fixture.address().port+'/autonomous?project=fixture';
   await page.goto(base+'#overview');
   const overview=page.locator('#overviewChatRecovery');
+  assert.equal(await overview.getByRole('button',{name:'查看交接'}).isVisible(),false);
+  await overview.locator('summary').click();
   await overview.getByRole('button',{name:'查看交接'}).click();
   const dlg=page.getByRole('dialog',{name:'交接核对'});
   await dlg.getByText('未提交到员工 Chat',{exact:false}).waitFor();
@@ -81,6 +83,7 @@ const fixture=http.createServer(async(req,res)=>{
   await overview.getByRole('button',{name:'查看核对记录'}).waitFor();
   await page.goto(base+'#work-chat');
   await page.locator('#workChatPeople [data-member-id=dev]').click();
+  await page.locator('#workChatRecovery summary').click();
   await page.locator('#workChatRecovery').getByRole('button',{name:'查看核对记录'}).click();
   await dlg.getByRole('button',{name:'生成交接单'}).click();
   await dlg.getByRole('button',{name:'复制交接单'}).waitFor();

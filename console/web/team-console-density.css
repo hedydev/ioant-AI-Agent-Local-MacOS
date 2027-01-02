@@ -644,3 +644,58 @@ summary.team-module-title>.team-module-icon{margin-inline:.3rem .35rem}
 /* Formal requirement and proposal cards reuse the safe chat Markdown renderer. */
 .formal-record-markdown{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .formal-proposal-details{width:100%;min-width:0;max-width:100%}
+
+/* Project workspace: overview shortcuts, directory controls and list filters. */
+.project-lobby .lobby-heading{align-items:center;gap:.65rem}
+.project-lobby .lobby-heading h2{margin:0}
+.project-lobby .lobby-scheduler-link{color:var(--muted);font-size:var(--console-meta)}
+.autonomous #overviewMetrics{margin:.8rem 0 1rem}
+.autonomous #overviewMetrics button.team-metric{margin:0;text-align:start;background:var(--panel);color:var(--ink)}
+.autonomous #overviewMetrics button.team-metric:hover{border-color:var(--accent);background:var(--tint)}
+.autonomous #overviewMetrics .team-metric small{color:var(--muted)}
+.autonomous #leadPlanningNext{background:var(--panel)}
+.autonomous .recovery-disclosure{margin:0;padding:0;background:transparent;border:0;box-shadow:none}
+.autonomous .recovery-disclosure summary{padding:.35rem .25rem;color:var(--ink);font-weight:600;cursor:pointer}
+.autonomous .recovery-disclosure .lobby-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.2rem .75rem;align-items:center;background:transparent;box-shadow:none;border:0;border-top:1px solid var(--line);border-radius:0;margin:0;padding:.65rem .25rem}
+.recovery-disclosure .lobby-row>small{grid-column:1;color:var(--muted)}
+.recovery-disclosure .lobby-row>button{grid-column:2;grid-row:1/span 2;margin:0}
+.autonomous .workspace #overviewChatRecovery{background:var(--panel);padding:.4rem .85rem}
+.autonomous .conversation-directory :is(#planRoomContacts h3,#directContactHeading){font-size:var(--console-meta);color:var(--muted);margin:.9rem 0 .35rem}
+.autonomous .conversation-directory #workChatSearch{margin:.45rem 0}
+.autonomous :is([data-panel=tasks],[data-panel=people])>.team-tabs{justify-content:flex-start;gap:.25rem;padding:0;border-bottom:1px solid var(--line)}
+.autonomous :is([data-panel=tasks],[data-panel=people])>.team-tabs>button{margin:0;padding:.6rem .85rem;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--muted)}
+.autonomous :is([data-panel=tasks],[data-panel=people])>.team-tabs>button[aria-pressed=true]{border-bottom-color:var(--accent);color:var(--accent)}
+.autonomous #taskMetrics{display:flex;flex-wrap:wrap;gap:.4rem;margin:.75rem 0}
+.autonomous #taskMetrics .task-filter-chip{gap:.55rem;min-height:2.25rem}
+.autonomous #taskMetrics .task-filter-chip strong{font-size:var(--console-meta)}
+.autonomous #taskState{display:none}
+.autonomous .task-filters{margin:.7rem 0}
+.autonomous .directory-tools,.directory-search{display:flex;flex-wrap:wrap;align-items:center;gap:.65rem}
+.directory-search{flex:1}
+.autonomous .directory-search input{flex:1 1 11rem;min-width:0;margin:0}
+.autonomous .directory-search select{width:auto;margin:0}
+.autonomous :is(#memberResultCount,#taskResultCount){color:var(--muted);font-size:var(--console-meta);margin:.65rem 0}
+.autonomous #teamDirectory .employee-card{align-content:start}
+#tasks .team-task-card>summary::after{content:'›';color:var(--muted);font-size:1.15rem;line-height:1;flex:none}
+#tasks .team-task-card[open]>summary::after{transform:rotate(90deg)}
+#tasks .task-row-title{flex:1}
+@media(max-width:700px){
+ .autonomous #taskMetrics{display:none}
+ .autonomous #taskState{display:block}
+ .autonomous .directory-search{flex-basis:100%}
+ .autonomous :is(#taskSearch,#taskState,#memberSearch,#memberState){font-size:16px}
+}
+
+.autonomous #members .team-async-feedback[data-feedback-state=onboarded]{border:0;background:transparent;padding:0}
+.autonomous #members .team-async-feedback[data-feedback-state=onboarded] small{display:none}
+.autonomous #tasks{display:grid;gap:0;border:1px solid var(--line);background:var(--panel);border-radius:var(--console-radius);overflow:hidden}
+.autonomous #tasks .team-task-card{margin:0;border:0;border-radius:0;padding:.75rem 1rem;box-shadow:none}
+.autonomous #tasks .team-task-card+.team-task-card{border-top:1px solid var(--line)}
+.autonomous #tasks summary{cursor:pointer;color:var(--ink)}
+.autonomous #tasks .team-task-card[open]>summary{color:var(--accent)}
+.autonomous #tasks .task-empty{padding:1rem}
+
+#workChatEmployee .chat-employee-arrow{white-space:nowrap;font-size:var(--console-meta);color:var(--accent)}
+@media(min-width:1000px){
+ .autonomous[data-console-view=work-chat] .work-chat:not([hidden]){grid-template-columns:clamp(14rem,23%,18rem) minmax(0,1fr)}
+}

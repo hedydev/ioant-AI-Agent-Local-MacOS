@@ -17,9 +17,11 @@ export function renderChatRecoveryCards(root,board,{project,isCurrent,api,refres
  const node=(tag,text,cls)=>{const e=doc.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e;};
  const cards=(board?.chatRecoveryCards??[]).filter(v=>v.projectKey===project&&board.members?.some(m=>m.id===v.memberId&&m.generation===v.generation));
  const stages=(board?.signedChatSwitches??[]).filter(s=>board.members?.some(m=>m.id===s.memberId));
- root.replaceChildren();root.hidden=!cards.length&&!stages.length;
+ const wasOpen=root.dataset.project===project&&root.querySelector('details')?.open;
+ root.dataset.project=project;root.replaceChildren();root.hidden=!cards.length&&!stages.length;
  if(root.hidden)return;
- root.append(node('h3','会话故障与交接'));
+ const list=node('details',undefined,'recovery-disclosure');list.open=Boolean(wasOpen);
+ list.append(node('summary','会话核对与交接 · '+(cards.length+stages.length)+' 项'));root.append(list);
  for(const card of cards){
   const member=board.members.find(m=>m.id===card.memberId);
   const row=node('article',undefined,'lobby-row');
@@ -27,7 +29,7 @@ export function renderChatRecoveryCards(root,board,{project,isCurrent,api,refres
    node('small',card.currentTask?'任务：'+card.currentTask.title:'未记录当前任务'));
   const details=node('button',card.reviewedAt?'查看核对记录':'查看交接');
   details.type='button';details.onclick=()=>showDetails(card,member);
-  row.append(details);root.append(row);
+  row.append(details);list.append(row);
  }
  for(const stage of stages){
   const m=board.members.find(x=>x.id===stage.memberId),row=node('article',undefined,'lobby-row');
@@ -50,7 +52,7 @@ export function renderChatRecoveryCards(root,board,{project,isCurrent,api,refres
     finally{init.disabled=false;}
    };row.append(init);
   }
-  root.append(row);
+  list.append(row);
  }
  function showDetails(card,member){
   if(!isCurrent(project)||doc.querySelector('.chat-recovery-dialog[open]'))return;

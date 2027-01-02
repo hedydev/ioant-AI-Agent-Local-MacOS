@@ -32,7 +32,7 @@ const server=http.createServer(async(req,res)=>{
  const binary=process.env.ICON_QA_CHROMIUM_MODULE?(await import(process.env.ICON_QA_CHROMIUM_MODULE)).default:null;
  const browser=await chromium.launch(binary?{executablePath:await binary.executablePath(),args:binary.args}:{});
  const baseUrl='http://127.0.0.1:'+server.address().port+'/autonomous?project=fixture';
- const covered={dashboard:'projects',projects:'projects',overview:'active',talent:'talent',tasks:'active',
+ const covered={dashboard:'projects',projects:'projects',overview:'active',talent:'talent',tasks:'tasks',
   'work-chat':'people',approvals:'approvals',people:'organization',knowledge:'knowledge',behavior:'history',
   providers:'providers',runtime:'runtime',execution:'settings',skills:'skills',permissions:'permissions',settings:'alert'};
  try{
@@ -74,8 +74,25 @@ const server=http.createServer(async(req,res)=>{
     await page.locator('#theme').evaluate(button=>button.click());
     await page.screenshot({path:path.join(process.env.ICON_QA_SCREENSHOT_DIR,'workbench-'+viewport.width+'.png')});
    }
-   await page.evaluate(()=>{location.hash='tasks';});
-   await page.getByRole('button',{name:/进行中/}).first().click();
+   await cards.nth(1).click();
+   assert.equal(await page.locator('#memberState').inputValue(),'working');
+   assert.equal(await page.locator('#members .employee-card:visible').count(),1);
+   await page.locator('#organizationTab').click();await page.locator('#teamOrganization .org-card').first().waitFor();
+   await page.locator('#directoryTab').click();
+   await page.locator('#memberState').selectOption('');
+   await page.locator('#memberSearch').fill('QA');
+   await page.locator('#members .employee-card:visible').getByRole('button',{name:'打开私聊'}).click();
+   await page.locator('#workChatEmployee[aria-label="查看 QA 的员工详情"]').waitFor();
+   if(viewport.width<=700)await page.locator('#workChatBack').click();
+   await page.locator('#workChatSearch').fill('no match');
+   await page.getByText('没有匹配的会话',{exact:true}).waitFor();
+   await page.locator('#workChatSearch').fill('');
+   await page.evaluate(()=>{location.hash='overview';});
+   await cards.nth(2).click();
+   assert.equal(await page.locator('#taskState').inputValue(),'review');
+   await page.locator('#tasks').getByRole('button',{name:'清除筛选'}).click();
+   if(viewport.width<=700)await page.locator('#taskState').selectOption('running');
+   else await page.getByRole('button',{name:/进行中/}).first().click();
    assert.equal(await page.locator('#taskState').inputValue(),'running');
    assert.equal(await page.locator('#taskMetrics button[aria-pressed="true"]').count(),1);
    await page.evaluate(()=>{location.hash='work-chat';});

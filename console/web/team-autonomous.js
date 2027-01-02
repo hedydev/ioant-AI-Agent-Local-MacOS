@@ -682,7 +682,7 @@ $('#taskFormalSave').onclick=()=>run(async()=>{
  }catch(e){status.textContent='保存结果待核对。保留原需求与编号，可安全再次核对；不会重复登记。';}
 });
 const taskLabels={held:'等待开工',ready:'待处理',assigned:'已分配',running:'进行中',review:'待验收',completed:'已完成',blocked:'阻塞',cancelled:'已取消'};
-$('#taskSearch').oninput=$('#taskState').onchange=()=>{if(board)renderTaskBoard(board);};
+$('#taskSearch').oninput=$('#taskState').onchange=()=>{if(board)renderTaskList(board);};
 function formalMarkdown(text){
  const root=node('div',undefined,'formal-record-markdown');
  renderChatMarkdown(root,String(text??''),node);return root;
@@ -701,7 +701,7 @@ function renderTaskBoard(b){
   });await refresh();});
  }});
  const pending=(b.productRequests??[]).filter(r=>['submitted','proposed','revision_requested','clarification_requested'].includes(r.state)).length;
- $('#taskIntakeStatus').textContent=pending?pending+' 条需求仍在 Leader 办公室等待方案或批准。需求确认后，Lead 才能发起分工讨论。':'工作计划与已创建的执行任务分开显示。';
+ $('#taskIntakeStatus').textContent=pending?pending+' 条需求仍在 Leader 办公室等待方案或批准。需求确认后，Lead 才能发起分工讨论。':'在这里登记需求、审阅方案和跟进分工。';
  const intakeProject=$('#project').value.trim();
  if(formalIntakeProject!==intakeProject){formalIntakeProject=intakeProject;$('#taskFormalDraft').value=formalIntakeDrafts.get(intakeProject)??'';$('#taskFormalSaveStatus').textContent='';}
  const savedPending=formalIntakePending.get(intakeProject);
@@ -711,7 +711,9 @@ function renderTaskBoard(b){
  const registered=$('#taskRegisteredRequests');registered.replaceChildren(node('h3','已登记需求'));
  for(const r of b.productRequests??[]){
   const card=node('article',undefined,'team-task-card'),labels={submitted:'已保存 · 未确认派发',proposed:'待审批',approved:'已确认方案',revision_requested:'待修改',clarification_requested:'待补充'};
-  card.append(node('strong',displayRequestTitle(r.body)),node('small',labels[r.state]??r.state),formalMarkdown(r.body));
+  card.append(node('strong',displayRequestTitle(r.body)),node('small',labels[r.state]??r.state));
+  const body=node('details',undefined,'formal-proposal-details');
+  body.append(node('summary','需求全文'),formalMarkdown(r.body));card.append(body);
   const source=formalProposalSource(r);if(source)card.append(source);
   appendOwnerProposalAction(card,b,r);
   if(r.proposal){
@@ -725,22 +727,41 @@ function renderTaskBoard(b){
  if(!(b.productRequests??[]).length)registered.append(node('p','暂无已登记正式需求。'));
 
 
- const metrics=$('#taskMetrics'),root=$('#tasks');metrics.replaceChildren();root.replaceChildren();
+ renderTaskList(b);
+}
+function selectTaskList(state){
+ showTaskTab('execution');
+ $('#taskSearch').value='';$('#taskState').value=state;
+ if(board)renderTaskList(board);
+}
+$('#overviewAllTasks').onclick=()=>selectTaskList('');
+$('#overviewCompletedTasks').onclick=()=>selectTaskList('completed');
+function renderTaskList(b){
+ const metrics=$('#taskMetrics'),root=$('#tasks');
+ const expanded=new Set([...root.querySelectorAll('details[open]')].map(card=>card.dataset.taskId));
+ metrics.replaceChildren();root.replaceChildren();
  const query=$('#taskSearch').value.trim().toLowerCase(),state=$('#taskState').value;
- const filterIcons={'':['tasks','accent'],held:['clock','neutral'],ready:['tasks','info'],running:['active','success'],review:['review','warning'],completed:['completed','accent'],blocked:['alert','danger']};
+ const filterIcons={'':['tasks','accent'],held:['clock','neutral'],ready:['tasks','info'],assigned:['people','info'],running:['active','success'],review:['review','warning'],completed:['completed','accent'],blocked:['alert','danger'],cancelled:['close','neutral']};
  const taskStatus=t=>t.executionHold===true&&['ready','assigned'].includes(t.state)?'held':t.state;
- for(const key of ['', 'held','ready','running','review','completed','blocked']){
-  const count=b.tasks.filter(t=>!key||taskStatus(t)===key).length;
+ const ownerOf=t=>b.members.find(m=>m.id===(t.memberId??t.hierarchicalPlan?.memberId)||m.task_id===t.id);
+ for(const option of $('#taskState').options){
+  const key=option.value,count=b.tasks.filter(t=>!key||taskStatus(t)===key).length,label=taskLabels[key]??'全部';
+  option.textContent=label+' ('+count+')';
+  if(!count&&key&&key!==state)continue;
   const chip=node('button',undefined,'task-filter-chip');chip.type='button';chip.setAttribute('aria-pressed',String(state===key));
   const caption=node('span',undefined,'task-filter-caption');
-  caption.append(moduleIcon(...filterIcons[key]),node('span',taskLabels[key]??'全部'));
+  caption.append(moduleIcon(...filterIcons[key]),node('span',label));
   chip.append(caption,node('strong',String(count)));
-  chip.onclick=()=>{$('#taskState').value=key;renderTaskBoard(b);$('#taskMetrics').children[[ '', 'held','ready','running','review','completed','blocked'].indexOf(key)]?.focus();};metrics.append(chip);
+  chip.onclick=()=>{
+   $('#taskState').value=key;renderTaskList(b);
+   metrics.querySelector('[aria-pressed="true"]')?.focus();
+  };metrics.append(chip);
  }
- const filtered=b.tasks.filter(t=>(!state||taskStatus(t)===state)&&(!query||t.title.toLowerCase().includes(query))).sort((a,b)=>b.priority-a.priority||b.createdAt-a.createdAt);
+ const filtered=b.tasks.filter(t=>(!state||taskStatus(t)===state)&&(!query||[t.title,ownerOf(t)?.name].join(' ').toLowerCase().includes(query))).sort((a,b)=>b.priority-a.priority||b.createdAt-a.createdAt);
  $('#taskResultCount').textContent='显示 '+filtered.length+' / '+b.tasks.length+' 项';
  for(const t of filtered){
-  const card=node('details',undefined,'team-task-card'),head=node('summary'),owner=b.members.find(m=>m.id===(t.memberId??t.hierarchicalPlan?.memberId)||m.task_id===t.id);
+  const card=node('details',undefined,'team-task-card'),head=node('summary'),owner=ownerOf(t);
+  card.dataset.taskId=t.id;card.open=expanded.has(String(t.id));
   const heading=node('div',undefined,'task-row-title');heading.append(node('strong',t.title),node('small',owner?.name??'未分配'));
   head.append(heading,node('span',taskLabels[taskStatus(t)]??taskStatus(t),'pill'));card.append(head);
   const line=node('div',undefined,'team-task-owner');if(owner)line.append(employeeAvatar(owner.role),node('span',owner.name));else line.append(node('small','暂无当前负责人'));
@@ -748,7 +769,7 @@ function renderTaskBoard(b){
   card.append(line,node('p','需求：'+(t.requirements??'暂无')),node('p','验收标准：'+(Array.isArray(t.acceptance)?t.acceptance.join('；'):'暂无')),node('p','依赖任务：'+((t.dependencies??[]).map(id=>{const d=b.tasks.find(x=>x.id===id);return d?d.title+'（'+(taskLabels[d.state]??d.state)+'）':id;}).join('；')||'无')),node('small','优先级 '+(t.priority??0)+' · 版本 '+t.revision+' · '+new Date(t.updatedAt??t.createdAt).toLocaleString()));if(t.evidenceId)card.append(node('p','验收凭证：'+t.evidenceId));root.append(card);
  }
  if(!root.childElementCount){const empty=node('div',undefined,'task-empty');empty.append(node('p',b.tasks.length?'没有符合筛选条件的任务':'暂无执行任务。'));
-  const btn=node('button',b.tasks.length?'清除筛选':'前往需求与计划');btn.type='button';btn.onclick=()=>{if(b.tasks.length){$('#taskSearch').value='';$('#taskState').value='';renderTaskBoard(b);}else showTaskTab('planning');};empty.append(btn);root.append(empty);}
+  const btn=node('button',b.tasks.length?'清除筛选':'前往需求与计划');btn.type='button';btn.onclick=()=>{if(b.tasks.length){$('#taskSearch').value='';$('#taskState').value='';renderTaskList(b);}else showTaskTab('planning');};empty.append(btn);root.append(empty);}
 }
 const refreshProviderSettings=bindProviderSettings({root:document.querySelector('[data-panel="providers"]'),load:()=>api('providerConnectionStatus'),onSignal:value=>serviceHealth?.acceptDetails(value),rename:(nodeId,label)=>api('renamePilotProviderNode',{nodeId,label})});
 let documentsCycle=0;
@@ -891,13 +912,23 @@ function showChatRecovery(root,b){
 function renderOverview(b){
  showChatRecovery($('#overviewChatRecovery'),b);
  const root=$('#overviewMetrics');root.replaceChildren();
- for(const [label,n,icon,tone] of [
-  ['项目员工',b.members.length,'people','info'],
-  ['工作中',b.members.filter(m=>m.state==='working').length,'active','success'],
-  ['待验收',b.tasks.filter(t=>t.state==='review').length,'review','warning'],
-  ['已完成',b.tasks.filter(t=>t.state==='completed').length,'completed','accent']
+ for(const [label,n,icon,tone,target,state] of [
+  ['项目员工',b.members.length,'people','info','people',''],
+  ['工作中员工',b.members.filter(m=>m.state==='working').length,'active','success','people','working'],
+  ['待验收任务',b.tasks.filter(t=>t.state==='review').length,'review','warning','tasks','review'],
+  ['已完成任务',b.tasks.filter(t=>t.state==='completed').length,'completed','accent','tasks','completed']
  ]){
-  const card=node('article',undefined,'team-metric');
+  const card=node('button',undefined,'team-metric');
+  card.type='button';card.title='查看'+label;card.setAttribute('aria-label','查看'+label+'（'+n+'）');
+  card.onclick=()=>{
+   if(board!==b||boardProject!==picker.value)return;
+   if(target==='people'){
+    showTeamDirectory(true);$('#memberSearch').value='';$('#memberState').value=state;filterMembers();
+   }else{
+    selectTaskList(state);
+   }
+   location.hash=target;
+  };
   card.append(node('small',label),node('strong',String(n)),moduleIcon(icon,tone));root.append(card);
  }
  const name=id=>b.members.find(m=>m.id===id)?.name??'未分配';
@@ -1087,7 +1118,18 @@ const setMobileChatThread=show=>{const opening=show&&chatLayout.dataset.thread!=
 const chatSearch=$('#workChatSearch');
 function filterWorkContacts(){
  const query=chatSearch.value.trim().toLocaleLowerCase();
- for(const b of $('#workChatPeople').children)b.hidden=!b.textContent.toLocaleLowerCase().includes(query);
+ let matches=0;
+ for(const list of [$('#workChatPeople'),$('#planRoomContacts')]){
+  const buttons=[...list.querySelectorAll('button')];
+  const heading=list.id==='workChatPeople'?$('#directContactHeading'):list.querySelector('h3');
+  const visible=buttons.filter(button=>{
+   button.hidden=!((button.title+' '+button.textContent).toLocaleLowerCase().includes(query));
+   return !button.hidden;
+  }).length;
+  if(heading)heading.hidden=!visible;
+  matches+=visible;
+ }
+ $('#chatSearchEmpty').hidden=!query||matches>0;
 }
 chatSearch.addEventListener('input',filterWorkContacts);
 for(const id of ['#workChatBack','#planRoomBack'])$(id).onclick=()=>{setMobileChatThread(false);chatSearch.focus();};
@@ -1144,7 +1186,7 @@ function populateApprovals(b){
  $('#officeApprovalButton').setAttribute('aria-label','待审批 '+items.length+' 项');
  const planningRoot=$('#leadPlanningNext');
  planningRoot.hidden=!planning.length;
- if(planning.length)renderOwnerInbox(planningRoot,planning,{node,open,limit:planning.length,title:'Lead 分工下一步',icon:moduleIcon('organization','info')});
+ if(planning.length)renderOwnerInbox(planningRoot,planning,{node,open,limit:planning.length,title:'方案分工',icon:moduleIcon('organization','info')});
  const pending=new Set(items.map(({kind,row})=>kind+':'+row.id));
  const history=[...(b.productRequests??[]).filter(r=>['approved','revision_requested','rejected'].includes(r.state)).map(r=>[r,'proposal']),
   ...(b.staffingRequests??[]).filter(r=>r.state!=='pending').map(r=>[r,'hire'])];
@@ -1163,7 +1205,7 @@ $('#closeApproval').onclick=()=>$('#approvalDetails').close();
 const workMessages=$('#workChatMessages'),workScroll=$('#workChatScroll');
 trackChatViewport(workScroll);const planScroll=$('#planRoomThread .im-scroll');if(planScroll)trackChatViewport(planScroll);
 const planRoomUI=createPlanRoomView({api,active:()=>workChatVisible()&&!!boardProject&&boardProject===picker.value,
- getBoard:()=>board,directEnabled:chatLayoutAvailable,roleLabel:memberRole,avatar:employeeAvatar});
+ onContactsChange:filterWorkContacts,getBoard:()=>board,directEnabled:chatLayoutAvailable,roleLabel:memberRole,avatar:employeeAvatar});
 const localChatDrafts=new Map(), ownerSendIntents=new Map();
 function localChatKey(){
  const m=board?.members?.find(row=>row.id===chatMember);
@@ -1320,7 +1362,7 @@ function refreshFormalChat(read=true){
   if(!contacts.length)root.append(node('p','项目还没有员工。','muted'));
   for(const contact of contacts){
    const button=node('button',undefined,'im-contact employee-contact'),title=node('span',undefined,'employee-contact-identity');
-   const name=node('strong',contact.name,'employee-contact-name'),role=node('small',memberRole(contact.role),'employee-contact-role');
+   const name=node('strong',contact.name,'employee-contact-name'),role=node('small',board.roleDetails?.[contact.role]?.label??memberRole(contact.role),'employee-contact-role');
    if(contact.role==='lead')name.append(node('small','置顶','employee-contact-pin'));
    title.append(name,role,createEmployeeStatusBadge(board,contact));
    button.type='button';button.dataset.memberId=contact.id;button.setAttribute('aria-pressed',String(!planRoomUI.selected()&&chatMember===contact.id));
@@ -1539,23 +1581,39 @@ function renderDirectEmployeeHeader(selected){
  const m=board?.members?.find(member=>member.id===selected?.id);
  target.hidden=!m;title.hidden=!!m;
  if(!m){title.textContent=selected?.name??'选择一位员工';target.dataset.headerKey='';target.onclick=null;return;}
- const profile=board.roleProfiles?.find(p=>p.role===m.role);
  const info=board.roleDetails?.[m.role];
  const role=info?.label??board.roles?.find(r=>r.role===m.role)?.label??memberRole(m.role);
- const text=((info&&!info.customized?info.intro:profile?.responsibilities)??'').trim().split(/\r?\n/,1)[0];
- const description=text.length>70?text.slice(0,69)+'…':text;
  const [thinkingLabel,thinkingNote]=employeeThinkingText(board,m);
- const key=JSON.stringify([boardProject,m.id,m.name,m.role,role,description,thinkingLabel,thinkingNote]);
+ const key=JSON.stringify([boardProject,m.id,m.name,m.role,role,thinkingLabel,thinkingNote]);
  if(target.dataset.headerKey!==key){
   target.dataset.headerKey=key;
   const summary=node('span',undefined,'chat-employee-summary');
-  summary.append(node('strong',m.name+' · '+role));if(description)summary.append(node('small',description));
+  summary.append(node('strong',m.name+' · '+role));
   if(thinkingLabel){const thinking=node('small',thinkingLabel,'chat-employee-thinking');thinking.title=thinkingNote;summary.append(thinking);}
-  target.replaceChildren(employeeAvatar(m.role),summary,node('span','›','chat-employee-arrow'));
+  target.replaceChildren(employeeAvatar(m.role),summary,node('span','员工详情 ›','chat-employee-arrow'));
   target.setAttribute('aria-label','查看 '+m.name+' 的员工详情');
  }
  target.onclick=()=>openEmployeeDetail(board,m.id);
 }
+function showTeamDirectory(show){
+ $('#teamDirectory').hidden=!show;
+ $('#teamOrganization').hidden=show;
+ $('#directoryTab').setAttribute('aria-pressed',String(show));
+ $('#organizationTab').setAttribute('aria-pressed',String(!show));
+}
+$('#directoryTab').onclick=()=>showTeamDirectory(true);
+$('#organizationTab').onclick=()=>showTeamDirectory(false);
+function filterMembers(){
+ const query=$('#memberSearch').value.trim().toLowerCase(),state=$('#memberState').value;
+ const cards=$('#members').querySelectorAll('.employee-card');
+ let count=0;
+ for(const card of cards){
+  card.hidden=!(card.dataset.search.includes(query)&&(!state||card.dataset.state===state));
+  if(!card.hidden)count++;
+ }
+ $('#memberResultCount').textContent=!cards.length?'':!count?'没有符合条件的成员':count===cards.length?'共 '+count+' 位成员':'显示 '+count+' / '+cards.length+' 位成员';
+}
+$('#memberSearch').oninput=$('#memberState').onchange=filterMembers;
 function renderMembers(b){
  const root=$('#members');root.className='talent-grid';root.replaceChildren();
  for(const m of b.members??[]){
@@ -1563,8 +1621,8 @@ function renderMembers(b){
   const {card,body:cardBody,actions}=createPersonnelCard({kind:'employee',title:m.name,subtitle:roleLabel,roleLabel,
    statusBadge:createEmployeeStatusBadge(b,m),robot:employeeAvatar(m.role),occupation:navIcon(r?.icon??'roles')});
   card.classList.add('employee-card');
-  const intro=b.roleDetails?.[m.role]?.intro;
-  if(intro)cardBody.append(node('p',intro,'employee-intro'));
+  card.dataset.search=[m.name,m.role,roleLabel].join(' ').toLowerCase();
+  card.dataset.state=m.state==='idle'&&employeeAvailability(b,m).busy?'busy':m.state;
   const work=node('div',undefined,'employee-card-work');
   work.append(node('small','当前任务'),node('p',b.tasks?.find(t=>t.id===m.task_id)?.title??'暂无任务','employee-current-task'));
   cardBody.append(work);
@@ -1573,7 +1631,7 @@ function renderMembers(b){
   line.append(node('small','ChatGPT 会话'),binding?.state==='bound'&&m.state!=='retired'?liveBindingNode(m,'badge'):node('span',labels[binding?.state]??'绑定待核对','pill'));
   let link=null;
   if(binding?.state==='bound'&&/^https:\/\/chatgpt\.com\/g\/g-p-[0-9a-f]{32}\/c\/[0-9a-f-]{36}$/.test(binding.url??'')){
-   link=node('a','打开会话');link.title=binding.title||'打开会话';link.href=binding.url;link.target='_blank';link.rel='noopener noreferrer';link.dataset.liveEmployeeLink='';link.dataset.memberId=m.id;link.dataset.generation=String(m.generation);
+   link=node('a','在 ChatGPT 打开 ↗');link.title=binding.title||'在 ChatGPT 打开';link.href=binding.url;link.target='_blank';link.rel='noopener noreferrer';link.dataset.liveEmployeeLink='';link.dataset.memberId=m.id;link.dataset.generation=String(m.generation);
   }else if(binding?.title)link=node('small',binding.title);
   if(link)line.append(link);
   cardBody.append(line);
@@ -1610,12 +1668,15 @@ function renderMembers(b){
    actions.prepend(enroll);
   }
   actions.append(detail);
-  if(workEnabled()&&binding?.state==='bound'){
-   const chat=node('button','发消息');chat.onclick=()=>{chooseWorkMember(m.id);location.hash='work-chat';};actions.append(chat);
+  if(workEnabled()?binding?.state==='bound':m.state!=='retired'){
+   const chat=node('button','打开私聊');chat.type='button';chat.onclick=()=>{
+    chatSearch.value='';filterWorkContacts();chooseWorkMember(m.id);location.hash='work-chat';
+   };actions.append(chat);
   }
   root.append(card);
  }
  if(!root.childElementCount)root.append(node('p',hiringView().emptyText));
+ filterMembers();
 }
 function capacity(b){return Math.max(0,(b.staffingCapacity?.max??12)-(b.staffingCapacity?.reserved??0)-b.members.length);}
 function hireTotal(){return [...hireCounts.values()].reduce((a,b)=>a+b,0);}
@@ -1856,11 +1917,11 @@ function clearProject(){
  skillReader.close();roleSkillsUI.close();
  if($('#approvalDetails').open)$('#approvalDetails').close();
  ++documentsCycle;closeProjectDocument();
- planRoomUI.reset();setMobileChatThread(false);pendingDraft=null;directChatState=null;showTaskTab('execution');
+ showTeamDirectory(true);planRoomUI.reset();setMobileChatThread(false);pendingDraft=null;directChatState=null;showTaskTab('execution');
  board=null;boardProject=null;chatMember=null;chatSignature='';chatRosterSignature='';clearTimeout(chatTimer);chatCycle++;hireCounts.clear();pendingHire=[];$('#hireDetails').close();$('#employeeDetail').close();
  for(const panel of panels.filter(p=>!['dashboard','talent','providers','runtime','office','secretary'].includes(p.dataset.panel))){
   for(const el of panel.querySelectorAll('input,textarea'))el.value=el.id==='type'?'development':''
-  for(const el of panel.querySelectorAll('select'))if(!['grantKind','taskState'].includes(el.id))el.replaceChildren();else if(el.id==='taskState')el.value=''
+  for(const el of panel.querySelectorAll('select'))if(!['grantKind','taskState','memberState'].includes(el.id))el.replaceChildren();else if(el.id!=='grantKind')el.value=''
   for(const el of panel.querySelectorAll('div[id],p[id],h2[id]'))if(!el.classList.contains('chat-provider-warning')&&!el.querySelector('[id]'))el.replaceChildren()
  }
 }

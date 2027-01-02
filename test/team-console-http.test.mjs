@@ -17,7 +17,7 @@ test('team Console serves assets and protects operator endpoint',async()=>{
  assert.match(html,/<select id="project"/);
  assert.match(html,/id="viewTitle"/);
  const views=[...html.matchAll(/data-view="([^"]+)"/g)].map(m=>m[1]);
- assert.deepEqual(views,['dashboard','projects','talent','secretary','providers','runtime','overview','office','approvals','work-chat','tasks','people','knowledge','behavior','leader','skills','execution','permissions','settings']);
+ assert.deepEqual(views,['dashboard','projects','talent','secretary','providers','runtime','overview','work-chat','tasks','people','office','approvals','knowledge','behavior','leader','skills','execution','permissions','settings']);
  assert.doesNotMatch(html,/<section(?![^>]*hidden)[^>]*data-panel="(?!dashboard)/);
  const js=await fetch(origin+'/team-autonomous.js');assert.equal(js.status,200);
  const secretary=await fetch(origin+'/team-secretary-ui.js');assert.equal(secretary.status,200);assert.match(await secretary.text(),/bindSecretaryInbox/);

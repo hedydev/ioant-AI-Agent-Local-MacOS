@@ -11,7 +11,7 @@ const el=(tag,text,cls)=>{
  return node;
 };
 
-export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel,avatar}){
+export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel,avatar,onContactsChange}){
  const contacts=$('planRoomContacts'),panel=$('planRoomThread'),directPanel=$('workDirectThread'),
   log=$('planRoomTimeline'),form=$('planRoomForm'),box=$('planRoomDraft'),send=$('planRoomSend'),status=$('planRoomStatus'),invitePanel=$('planRoomInvitations');
  let current=null, timer, cycle=0, signature='', roster='', pending=null, inFlight=false, visible=null;
@@ -50,6 +50,7 @@ export function createPlanRoomView({api,active,getBoard,directEnabled,roleLabel,
      button.type='button';button.setAttribute('aria-pressed',String(current===key(room)));
      button.onclick=()=>select(key(room));contacts.append(button);
     }
+    onContactsChange?.();
    }
    if(!card){
     visible=null;$('planRoomTitle').textContent='分工群';
